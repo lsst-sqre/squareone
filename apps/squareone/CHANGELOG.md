@@ -1,5 +1,11 @@
 # squareone
 
+## 0.42.1
+
+### Patch Changes
+
+- [#819](https://github.com/lsst-sqre/squareone/pull/819) [`f1255b4`](https://github.com/lsst-sqre/squareone/commit/f1255b49033071affdea6072c4e5be6f03a8edce) Thanks [@jonathansick](https://github.com/jonathansick)! - Rename two datasets on the `/docs` and `/api-aspect` pages. The `dp2` dataset is now "Early Data Preview 2" (was "Data Preview 2") and the `prompt` dataset is now "Prompt Products Preview" (was "Prompt Products"). The names appear on the dataset cards from `<DatasetDocsCards>` on `/docs` and on the dataset headings on `/api-aspect`.
+
 ## 0.42.0
 
 ### Minor Changes
