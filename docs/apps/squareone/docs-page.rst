@@ -33,14 +33,14 @@ Dataset documentation cards
 The ``<DatasetDocsCards>`` component renders a card for each dataset that Repertoire service discovery lists, so you don't need to update a hand-written card for each environment when datasets change.
 Each card shows:
 
-- The dataset's name, such as "Data Preview 1" for ``dp1``, "Data Preview 0.2" for ``dp02``, or "Prompt Products" for ``prompt``.
+- The dataset's name, such as "Data Preview 1" for ``dp1``, "Data Preview 0.2" for ``dp02``, or "Prompt Products Preview" for ``prompt``.
   A dataset that Squareone doesn't have a name for shows its discovery key, such as ``dr1``.
 - The dataset's discovery ``description``.
 - A link to the dataset's discovery ``docs_url``, which makes the whole card a link.
   A dataset without a ``docs_url`` gets a card with no link.
 
 The cards are ordered with the newest data release first, followed by the data previews from newest to oldest.
-Prompt Products is always the second card.
+Prompt Products Preview is always the second card.
 Datasets that aren't data releases or data previews come last, in the order that discovery lists them.
 
 Put the section heading inside the component, so that the heading is left out along with the cards when there are none:

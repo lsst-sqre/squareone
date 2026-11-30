@@ -64,9 +64,9 @@ export default meta;
 type Story = StoryObj<typeof DatasetDocsCards>;
 
 // Rendered from mock discovery: one card per dataset, newest release first
-// (Data Preview 2 ahead of Data Preview 1) with Prompt Products pinned second.
-// The prompt dataset has no docs_url, so its card renders unlinked while the
-// others link to their docs sites.
+// (Early Data Preview 2 ahead of Data Preview 1) with Prompt Products Preview
+// pinned second. The prompt dataset has no docs_url, so its card renders
+// unlinked while the others link to their docs sites.
 export const FromMockDiscovery: Story = {
   args: {
     result: { status: 'ok', datasets: discoveryDatasets },
@@ -84,8 +84,8 @@ export const FromMockDiscovery: Story = {
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
     ).toEqual([
-      'Data Preview 2',
-      'Prompt Products',
+      'Early Data Preview 2',
+      'Prompt Products Preview',
       'Data Preview 1',
       'Data Preview 0.3',
       'Data Preview 0.2',
@@ -93,7 +93,7 @@ export const FromMockDiscovery: Story = {
 
     // Cards carry the discovery descriptions.
     await expect(
-      within(getCard(canvasElement, 'Data Preview 2')).getByText(
+      within(getCard(canvasElement, 'Early Data Preview 2')).getByText(
         /Data Preview 2 \(Early\) contains catalog products/
       )
     ).toBeInTheDocument();
@@ -105,13 +105,13 @@ export const FromMockDiscovery: Story = {
 
     // A card with a docs_url links to it; the prompt card is unlinked.
     await expect(
-      getCard(canvasElement, 'Data Preview 2').closest('a')
+      getCard(canvasElement, 'Early Data Preview 2').closest('a')
     ).toHaveAttribute('href', 'https://dp2.lsst.io');
     await expect(
       getCard(canvasElement, 'Data Preview 1').closest('a')
     ).toHaveAttribute('href', 'https://dp1.lsst.io');
     await expect(
-      getCard(canvasElement, 'Prompt Products').closest('a')
+      getCard(canvasElement, 'Prompt Products Preview').closest('a')
     ).toBeNull();
   },
 };
