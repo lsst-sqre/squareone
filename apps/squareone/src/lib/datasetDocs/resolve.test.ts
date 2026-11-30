@@ -51,13 +51,13 @@ describe('resolveDatasetDocs', () => {
       datasets: [
         {
           datasetKey: 'dp2',
-          displayName: 'Data Preview 2',
+          displayName: 'Early Data Preview 2',
           description: datasets.dp2.description,
           docsUrl: 'https://dp2.lsst.io',
         },
         {
           datasetKey: 'prompt',
-          displayName: 'Prompt Products',
+          displayName: 'Prompt Products Preview',
           description: datasets.prompt.description,
           // The mock prompt dataset has no docs_url, as on data-dev.
           docsUrl: null,

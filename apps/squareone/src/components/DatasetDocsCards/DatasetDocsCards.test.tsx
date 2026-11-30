@@ -15,7 +15,7 @@ const okResult: DatasetDocsResult = {
     },
     {
       datasetKey: 'prompt',
-      displayName: 'Prompt Products',
+      displayName: 'Prompt Products Preview',
       description: 'Prompt products.',
       docsUrl: null,
     },
@@ -42,7 +42,7 @@ describe('DatasetDocsCards', () => {
       screen
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
-    ).toEqual(['Data Preview 1', 'Prompt Products']);
+    ).toEqual(['Data Preview 1', 'Prompt Products Preview']);
     expect(screen.getByText('Commissioning camera data.')).toBeInTheDocument();
     expect(screen.getByText('Prompt products.')).toBeInTheDocument();
   });
@@ -57,7 +57,7 @@ describe('DatasetDocsCards', () => {
     expect(links[0]).toHaveAccessibleName(/Data Preview 1/);
 
     const promptCard = screen
-      .getByRole('heading', { name: 'Prompt Products' })
+      .getByRole('heading', { name: 'Prompt Products Preview' })
       .closest('article');
     expect(promptCard?.closest('a')).toBeNull();
   });
