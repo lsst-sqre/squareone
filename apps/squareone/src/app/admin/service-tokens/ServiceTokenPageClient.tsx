@@ -73,6 +73,12 @@ type ServiceTokenListingProps = {
  * The service-token list for one set of filters: fetches it from Gafaelfawr
  * and picks the state to render.
  *
+ * Only the first load, with no listing yet, shows a loading message. A new
+ * sort or filters is a new listing query, but while it loads the previous
+ * listing's rows stay in the table as placeholders (marked busy, with "Load
+ * more" and Delete disabled), so the table stays mounted and a header that was
+ * just activated keeps keyboard focus.
+ *
  * Gafaelfawr's failures here are not interchangeable:
  *
  * - **403** means Gafaelfawr disagrees with the `adminPageScopes` mapping that
@@ -103,6 +109,7 @@ function ServiceTokenListing({
     tokens,
     isLoading,
     isLoadingMore,
+    isPlaceholderData,
     error,
     hasMore,
     totalCount,
@@ -162,6 +169,7 @@ function ServiceTokenListing({
       hasMore={hasMore}
       isLoadingMore={isLoadingMore}
       onLoadMore={loadMore}
+      isPlaceholderData={isPlaceholderData}
       emptyContent={
         isFiltered
           ? 'No service tokens match your filters.'

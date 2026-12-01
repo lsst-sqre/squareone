@@ -3,7 +3,7 @@
 /**
  * Hook for listing tokens across all users with pagination.
  */
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 
 import { DEFAULT_GAFAELFAWR_URL } from '../client';
 import type { AuthQueryConfig } from '../query-options';
@@ -25,6 +25,14 @@ export type UseAdminTokensReturn = {
   isFetching: boolean;
   /** Whether loading more pages */
   isLoadingMore: boolean;
+  /**
+   * Whether `tokens`, `totalCount`, and `hasMore` are the previous listing's,
+   * kept on screen as placeholder data while a listing with new filters loads
+   * its first page. `loadMore` does nothing meanwhile, since those pages are
+   * about to be replaced. Always `false` on the first load, which has no
+   * previous listing to show (`isLoading` is `true` instead).
+   */
+  isPlaceholderData: boolean;
   /**
    * Error if the query failed. A `GafaelfawrError` carries the HTTP status in
    * `statusCode`: 403 without `admin:token`, 405 (or 404) from a Gafaelfawr
@@ -49,7 +57,10 @@ export type UseAdminTokensReturn = {
  * which surfaces through `error` rather than being swallowed. Results are
  * flattened into a single `tokens` array in the order Gafaelfawr sorted them.
  * Each distinct set of filters is a separate listing that restarts
- * pagination.
+ * pagination. Until a new listing's first page arrives, the previous
+ * listing's tokens stay in place as placeholder data (`isPlaceholderData`),
+ * so a table can stay mounted across a sort or filter change instead of
+ * dropping back to a loading state.
  *
  * @endpoint GET /auth/api/v1/tokens
  *
@@ -91,13 +102,27 @@ export function useAdminTokens(
     isLoading,
     isFetching,
     isFetchingNextPage,
+    isPlaceholderData,
     hasNextPage,
     fetchNextPage,
     refetch,
-  } = useInfiniteQuery(adminTokensQueryOptions(filters, effectiveUrl, config));
+  } = useInfiniteQuery({
+    ...adminTokensQueryOptions(filters, effectiveUrl, config),
+    placeholderData: keepPreviousData,
+  });
 
   // Every page carries the same total, so read it from the first.
   const totalCount = data?.pages[0]?.totalCount ?? null;
+
+  // TanStack reads `hasNextPage` from the new listing, which has no pages
+  // while the previous one stands in, so take it from the placeholder pages
+  // instead: a "Load more" control stays in place rather than flickering out.
+  // `loadMore` still follows `hasNextPage`, so it never fetches a page of the
+  // new listing from the placeholder's cursor.
+  const lastPage = data?.pages[data.pages.length - 1];
+  const hasMore = isPlaceholderData
+    ? (lastPage?.nextCursor ?? null) !== null
+    : (hasNextPage ?? false);
 
   const loadMore = () => {
     if (hasNextPage && !isFetchingNextPage) {
@@ -110,8 +135,9 @@ export function useAdminTokens(
     isLoading,
     isFetching,
     isLoadingMore: isFetchingNextPage,
+    isPlaceholderData,
     error: error ?? null,
-    hasMore: hasNextPage ?? false,
+    hasMore,
     totalCount,
     loadMore,
     refetch,

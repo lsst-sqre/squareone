@@ -178,6 +178,52 @@ export const ServerSorted: Story = {
   },
 };
 
+/**
+ * While the page loads a new sort or filters, the previous listing's rows stay
+ * on screen as placeholders instead of giving way to a loading message: the
+ * table is marked busy with its rows dimmed, and "Load more" and each row's
+ * Delete are disabled until the new rows arrive. The sort headers stay usable,
+ * so a header that was just activated keeps keyboard focus.
+ */
+export const LoadingNewListing: Story = {
+  name: 'Loading a new listing',
+  args: {
+    tokens: mockServiceTokens,
+    totalCount: 53,
+    hasMore: true,
+    onLoadMore: fn(),
+    sort: 'username',
+    order: 'asc',
+    onSortChange: fn(),
+    onDeleteToken: fn(async () => {}),
+    isPlaceholderData: true,
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole('table', { name: 'Service tokens' });
+
+    await expect(table.closest('[aria-busy]')).toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
+    await expect(
+      canvas.getByText('Showing 8 of 53 tokens')
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole('button', { name: /load more/i })
+    ).toBeDisabled();
+    for (const button of canvas.getAllByRole('button', {
+      name: /^Delete token/,
+    })) {
+      await expect(button).toBeDisabled();
+    }
+
+    // The headers still sort.
+    await userEvent.click(canvas.getByRole('button', { name: /^Created/ }));
+    await expect(args.onSortChange).toHaveBeenCalledWith('created', 'asc');
+  },
+};
+
 /** The token the deletion stories delete: bot-times-square's. */
 const deletedToken = mockServiceTokens[1];
 

@@ -69,3 +69,19 @@
   font-size: 0.875rem;
   color: var(--rsd-component-text-secondary-color);
 }
+
+/* While a new listing loads, the previous listing's rows stay on screen,
+ * dimmed so they read as about to change. The header row keeps full strength:
+ * its sort buttons stay usable, and keep focus. The rows return at once when
+ * the new listing arrives. */
+.container tbody,
+.count {
+  transition: opacity 0.15s ease;
+}
+
+/* Dimming waits a moment, so a quick reply does not flicker the rows. */
+.busy tbody,
+.busy .count {
+  opacity: 0.5;
+  transition: opacity 0.2s ease 0.2s;
+}

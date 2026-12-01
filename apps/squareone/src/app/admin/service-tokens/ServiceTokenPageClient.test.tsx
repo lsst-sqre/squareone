@@ -107,6 +107,7 @@ function mockListing(
     isLoading: false,
     isFetching: false,
     isLoadingMore: false,
+    isPlaceholderData: false,
     error: null,
     hasMore: false,
     totalCount: 0,
@@ -253,6 +254,30 @@ describe('ServiceTokenPageClient listing', () => {
 
     expect(screen.getByText(/loading service tokens/i)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('keeps the previous rows, marked busy, while a new listing loads', () => {
+    vi.mocked(useAdminTokens).mockReturnValue(
+      mockListing({
+        tokens: mockServiceTokens.slice(0, 2),
+        totalCount: 53,
+        hasMore: true,
+        isFetching: true,
+        isPlaceholderData: true,
+      })
+    );
+    render(<ServiceTokenPageClient />);
+
+    const table = screen.getByRole('table', { name: 'Service tokens' });
+    expect(table.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText(mockServiceTokens[0].token)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/loading service tokens/i)
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /load more/i })).toBeDisabled();
+    for (const button of screen.getAllByRole('button', { name: /^Delete/ })) {
+      expect(button).toBeDisabled();
+    }
   });
 
   test('says so when no service tokens exist', () => {
