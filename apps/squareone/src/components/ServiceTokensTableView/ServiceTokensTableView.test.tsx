@@ -411,6 +411,95 @@ describe('ServiceTokensTableView placeholder rows', () => {
   });
 });
 
+describe('ServiceTokensTableView background refetch', () => {
+  /** The row's own Delete button. */
+  function deleteButtonFor(token: TokenInfo): HTMLElement {
+    return within(rowFor(token)).getByRole('button', { name: /^Delete/ });
+  }
+
+  it('keeps the rows as they are, not busy, while they refetch', () => {
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={vi.fn()}
+        isRefetching
+      />
+    );
+
+    expect(
+      screen
+        .getByRole('table', { name: 'Service tokens' })
+        .closest('[aria-busy]')
+    ).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
+  });
+
+  it("makes each row's Delete unavailable, opening no confirmation, while the rows refetch", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={vi.fn()}
+        isRefetching
+      />
+    );
+
+    for (const token of mockServiceTokens) {
+      expect(deleteButtonFor(token)).toHaveAttribute('aria-disabled', 'true');
+    }
+    await user.click(deleteButtonFor(timesSquareToken));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps keyboard focus on a Delete that becomes unavailable, and offers it again after', async () => {
+    const user = userEvent.setup();
+    const props = {
+      tokens: mockServiceTokens,
+      totalCount: 8,
+      onDeleteToken: vi.fn(),
+    };
+    const { rerender } = render(<ServiceTokensTableView {...props} />);
+    deleteButtonFor(timesSquareToken).focus();
+
+    rerender(<ServiceTokensTableView {...props} isRefetching />);
+
+    // A disabled button would lose focus; an unavailable one keeps it.
+    expect(deleteButtonFor(timesSquareToken)).toHaveFocus();
+    expect(deleteButtonFor(timesSquareToken)).toBeEnabled();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    rerender(<ServiceTokensTableView {...props} />);
+
+    expect(deleteButtonFor(timesSquareToken)).not.toHaveAttribute(
+      'aria-disabled'
+    );
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('ignores "Load more", keeping it focusable, while the rows refetch', async () => {
+    const user = userEvent.setup();
+    const onLoadMore = vi.fn();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens.slice(0, 3)}
+        totalCount={53}
+        hasMore
+        onLoadMore={onLoadMore}
+        isRefetching
+      />
+    );
+
+    const loadMore = screen.getByRole('button', { name: /load more/i });
+    expect(loadMore).toBeEnabled();
+    await user.click(loadMore);
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+});
+
 describe('ServiceTokensTableView deletion', () => {
   /** The row's own Delete button. */
   function deleteButtonFor(token: TokenInfo): HTMLElement {

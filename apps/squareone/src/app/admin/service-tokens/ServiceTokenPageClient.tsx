@@ -93,8 +93,13 @@ type ServiceTokenListingProps = {
  * Each row's Delete action revokes the token through Gafaelfawr's per-user
  * token API, as the token's bot user (`DELETE /users/{username}/tokens/{key}`,
  * which a token admin may call for any user). A successful delete invalidates
- * every admin token listing, so this one refetches and the row and count
- * update in place; a failure is shown inline by the table.
+ * every admin token listing, and settles only once this one has refetched, so
+ * the confirmation dialog closes over the updated row and count; a failure is
+ * shown inline by the table. While the loaded pages are refetched in the
+ * background (after a delete, or a token created elsewhere), "Load more" and
+ * each row's Delete wait for the refetch, so neither acts on stale rows: a
+ * next-page fetch then would cancel the refetch and keep a deleted token
+ * listed.
  *
  * Mounting this is what issues the request, so the page renders it only once
  * the filters are valid.
@@ -110,6 +115,7 @@ function ServiceTokenListing({
     isLoading,
     isLoadingMore,
     isPlaceholderData,
+    isRefetching,
     error,
     hasMore,
     totalCount,
@@ -170,6 +176,7 @@ function ServiceTokenListing({
       isLoadingMore={isLoadingMore}
       onLoadMore={loadMore}
       isPlaceholderData={isPlaceholderData}
+      isRefetching={isRefetching}
       emptyContent={
         isFiltered
           ? 'No service tokens match your filters.'

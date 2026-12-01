@@ -22,6 +22,7 @@ import {
 import { GafaelfawrError } from '../errors';
 import { mockServiceTokens } from '../mock-data';
 import { gafaelfawrKeys } from '../query-keys';
+import type { TokenInfo } from '../schemas';
 import type { AdminTokenFilters } from '../types';
 
 import { useAdminTokens } from './useAdminTokens';
@@ -118,6 +119,46 @@ function serveBothOrders(holdDescending: Promise<void>): {
     })
   );
   return { cursors };
+}
+
+/**
+ * Serve a page at a time, as `servePages` does, from a copy of
+ * `mockServiceTokens` that `remove` changes the way a delete would. Every
+ * first-page request after the first, which is a refetch of the loaded pages,
+ * waits for `holdRefetch`.
+ */
+function serveRefetchable(holdRefetch: Promise<void>): {
+  cursors: (string | null)[];
+  remove: (token: TokenInfo) => void;
+} {
+  let tokens = [...mockServiceTokens];
+  let firstPageRequests = 0;
+  const cursors: (string | null)[] = [];
+  server.use(
+    http.get(`${BASE}/tokens`, async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      cursors.push(params.get('cursor'));
+      if (!params.has('cursor') && firstPageRequests++ > 0) {
+        await holdRefetch;
+      }
+      const limit = Number(params.get('limit'));
+      const start = Number(params.get('cursor') ?? '0');
+      const end = start + limit;
+      const headers: Record<string, string> = {
+        'X-Total-Count': String(tokens.length),
+      };
+      if (end < tokens.length) {
+        headers.Link = `<${BASE}/tokens?cursor=${end}&limit=${limit}>; rel="next"`;
+      }
+      return HttpResponse.json(tokens.slice(start, end), { headers });
+    })
+  );
+  return {
+    cursors,
+    remove: (token) => {
+      tokens = tokens.filter((other) => other !== token);
+    },
+  };
 }
 
 /** A promise held open until the returned `release` is called. */
@@ -247,6 +288,120 @@ describe('useAdminTokens', () => {
   });
 });
 
+describe('useAdminTokens background refetch', () => {
+  /**
+   * Load the first page, then delete its first token and invalidate every
+   * admin listing, as `useDeleteToken` does, with the refetch held until the
+   * returned `release`.
+   */
+  async function loadThenRefetch() {
+    const { held, release } = gate();
+    const { cursors, remove } = serveRefetchable(held);
+    const { Wrapper, queryClient } = createWrapper();
+    const hook = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => {
+      expect(hook.result.current.tokens).toHaveLength(5);
+    });
+
+    remove(mockServiceTokens[0]);
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: gafaelfawrKeys.adminTokens(),
+      });
+    });
+    await waitFor(() => {
+      expect(cursors).toEqual([null, null]);
+    });
+    return { ...hook, cursors, release };
+  }
+
+  it('is not refetching on the first load', () => {
+    servePages();
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isRefetching).toBe(false);
+  });
+
+  it('reports a refetch of the loaded pages until it lands', async () => {
+    const { result, release } = await loadThenRefetch();
+
+    expect(result.current.isRefetching).toBe(true);
+    expect(result.current.isLoadingMore).toBe(false);
+    expect(result.current.isPlaceholderData).toBe(false);
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(0, 5));
+
+    release();
+    await waitFor(() => {
+      expect(result.current.isRefetching).toBe(false);
+    });
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(1, 6));
+  });
+
+  it('is not refetching while it loads the next page', async () => {
+    const { held, release } = gate();
+    servePages(held);
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.hasMore).toBe(true);
+    });
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.isLoadingMore).toBe(true);
+    });
+    expect(result.current.isRefetching).toBe(false);
+    release();
+  });
+
+  it('starts no next page, and so does not cancel the refetch, until it lands', async () => {
+    const { result, cursors, release } = await loadThenRefetch();
+
+    act(() => {
+      result.current.loadMore();
+    });
+    expect(result.current.isLoadingMore).toBe(false);
+
+    release();
+    await waitFor(() => {
+      expect(result.current.isRefetching).toBe(false);
+    });
+    // The refetch landed: the deleted token is gone, and no page was appended
+    // to the stale pages.
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(1, 6));
+    expect(result.current.totalCount).toBe(mockServiceTokens.length - 1);
+    expect(cursors).toEqual([null, null]);
+  });
+
+  it('loads the next page again once the refetch has landed', async () => {
+    const { result, cursors, release } = await loadThenRefetch();
+    release();
+    await waitFor(() => {
+      expect(result.current.isRefetching).toBe(false);
+    });
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(mockServiceTokens.length - 1);
+    });
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(1));
+    expect(cursors).toEqual([null, null, '5']);
+  });
+});
+
 describe('useAdminTokens placeholder data', () => {
   const descending: AdminTokenFilters = { ...filters, order: 'desc' };
 
@@ -304,6 +459,17 @@ describe('useAdminTokens placeholder data', () => {
     expect(result.current.tokens).toEqual(
       [...mockServiceTokens].reverse().slice(0, 5)
     );
+  });
+
+  it('is not refetching while the new listing loads', async () => {
+    const { result, release } = await switchToDescending();
+
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.isRefetching).toBe(false);
+    release();
+    await waitFor(() => {
+      expect(result.current.isPlaceholderData).toBe(false);
+    });
   });
 
   it("keeps the placeholder listing's further pages on offer", async () => {

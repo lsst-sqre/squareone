@@ -108,6 +108,7 @@ function mockListing(
     isFetching: false,
     isLoadingMore: false,
     isPlaceholderData: false,
+    isRefetching: false,
     error: null,
     hasMore: false,
     totalCount: 0,

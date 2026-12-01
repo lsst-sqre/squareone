@@ -34,6 +34,15 @@ export type UseAdminTokensReturn = {
    */
   isPlaceholderData: boolean;
   /**
+   * Whether the loaded pages are being refetched in the background, as after a
+   * delete or a creation invalidates the listing, or `refetch`. Not set by the
+   * first load (`isLoading`), a next-page fetch (`isLoadingMore`), or a new
+   * listing loading behind placeholder data (`isPlaceholderData`). The rows
+   * may be stale meanwhile: `loadMore` does nothing, since a next-page fetch
+   * would cancel the refetch and append to the stale pages.
+   */
+  isRefetching: boolean;
+  /**
    * Error if the query failed. A `GafaelfawrError` carries the HTTP status in
    * `statusCode`: 403 without `admin:token`, 405 (or 404) from a Gafaelfawr
    * without the listing endpoint, 422 for conflicting filters or a stale
@@ -44,7 +53,11 @@ export type UseAdminTokensReturn = {
   hasMore: boolean;
   /** Total count of matching tokens (from X-Total-Count header, may be null) */
   totalCount: number | null;
-  /** Load the next page of results */
+  /**
+   * Load the next page of results. Does nothing while any fetch of the
+   * listing is in flight: the first load, a next page, a background refetch
+   * (`isRefetching`), or a new listing behind placeholder data.
+   */
   loadMore: () => void;
   /** Refetch all pages */
   refetch: () => void;
@@ -103,6 +116,7 @@ export function useAdminTokens(
     isFetching,
     isFetchingNextPage,
     isPlaceholderData,
+    isRefetching,
     hasNextPage,
     fetchNextPage,
     refetch,
@@ -124,8 +138,12 @@ export function useAdminTokens(
     ? (lastPage?.nextCursor ?? null) !== null
     : (hasNextPage ?? false);
 
+  // Nothing to load while any fetch of the listing is in flight. That covers a
+  // next page already on its way, and a refetch of the loaded pages (after a
+  // delete, say): `fetchNextPage` would cancel that refetch and append a page
+  // to the stale pages, so a deleted token would stay listed.
   const loadMore = () => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetching) {
       fetchNextPage();
     }
   };
@@ -136,6 +154,9 @@ export function useAdminTokens(
     isFetching,
     isLoadingMore: isFetchingNextPage,
     isPlaceholderData,
+    // TanStack also counts a new listing's first load behind placeholder data
+    // as a refetch; that one is reported as `isPlaceholderData` instead.
+    isRefetching: isRefetching && !isPlaceholderData,
     error: error ?? null,
     hasMore,
     totalCount,

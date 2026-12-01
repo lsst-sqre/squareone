@@ -224,6 +224,53 @@ export const LoadingNewListing: Story = {
   },
 };
 
+/**
+ * While the page refetches the same listing in the background (after a
+ * delete, say), the rows stay as they are, neither dimmed nor busy. Each row's
+ * Delete is unavailable (`aria-disabled`, opening no confirmation) and "Load
+ * more" ignores clicks until the refetch lands, so nobody acts on rows that
+ * may be stale. Both stay enabled, so a focused one keeps keyboard focus.
+ */
+export const RefetchingListing: Story = {
+  name: 'Refetching the listing',
+  args: {
+    tokens: mockServiceTokens,
+    totalCount: 53,
+    hasMore: true,
+    onLoadMore: fn(),
+    sort: 'username',
+    order: 'asc',
+    onSortChange: fn(),
+    onDeleteToken: fn(async () => {}),
+    isRefetching: true,
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole('table', { name: 'Service tokens' });
+
+    await expect(table.closest('[aria-busy]')).toHaveAttribute(
+      'aria-busy',
+      'false'
+    );
+    const loadMore = canvas.getByRole('button', { name: /load more/i });
+    await expect(loadMore).toBeEnabled();
+    await userEvent.click(loadMore);
+    await expect(args.onLoadMore).not.toHaveBeenCalled();
+
+    const deleteButtons = canvas.getAllByRole('button', {
+      name: /^Delete token/,
+    });
+    for (const button of deleteButtons) {
+      await expect(button).toBeEnabled();
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+    }
+    await userEvent.click(deleteButtons[0]);
+    await expect(
+      within(document.body).queryByRole('dialog')
+    ).not.toBeInTheDocument();
+  },
+};
+
 /** The token the deletion stories delete: bot-times-square's. */
 const deletedToken = mockServiceTokens[1];
 
