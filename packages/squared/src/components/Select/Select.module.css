@@ -278,3 +278,26 @@
   outline: 2px solid var(--rsd-color-primary-600);
   outline-offset: 2px;
 }
+
+/* Dark theme adjustments.
+ *
+ * The light highlight, focus and checked tints (`--rsd-color-primary-50` and
+ * `--rsd-color-primary-100` under `--rsd-color-primary-900` text) are fixed
+ * palette steps that render as a near-white block on the dark menu, and no
+ * adaptive token matches them in light theme. So dark theme alone swaps them
+ * for the adaptive surface and text tokens: a dark surface under light text.
+ * The highlighted and checked states share that surface (light theme's two
+ * tints are near-identical too); a checked item is set apart from unchecked
+ * ones by the surface and its check mark, which steps up to
+ * `--rsd-color-primary-400` because the `--rsd-color-primary-600` mark only
+ * just reaches 3:1 contrast on the dark surface. */
+[data-theme="dark"] .item:focus-visible,
+[data-theme="dark"] .item[data-highlighted],
+[data-theme="dark"] .item[data-state="checked"] {
+  background: var(--rsd-component-surface-secondary-background-color);
+  color: var(--rsd-component-text-color);
+}
+
+[data-theme="dark"] .itemIndicator {
+  color: var(--rsd-color-primary-400);
+}

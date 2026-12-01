@@ -169,8 +169,10 @@
   color: var(--rsd-color-primary-600);
 }
 
+/* On a highlighted item the check takes the item's text color, so it stays
+   visible on the highlight in either theme. */
 .item[data-highlighted] .itemIndicator {
-  color: var(--rsd-color-primary-900);
+  color: inherit;
 }
 
 .itemIndicator svg {
@@ -193,4 +195,17 @@
   height: 1px;
   background: var(--rsd-color-gray-200);
   margin: var(--sqo-space-xxxs) var(--sqo-space-xs);
+}
+
+/* Dark theme adjustments.
+ *
+ * The light hover and highlight tints (`--rsd-color-gray-50`, and
+ * `--rsd-color-primary-50` under `--rsd-color-primary-900` text) are fixed
+ * palette steps that render as a near-white block on the dark menu, and no
+ * adaptive token matches them in light theme. So dark theme alone swaps them
+ * for the adaptive surface and text tokens: a dark surface under light text. */
+[data-theme="dark"] .item:hover,
+[data-theme="dark"] .item[data-highlighted] {
+  background: var(--rsd-component-surface-secondary-background-color);
+  color: var(--rsd-component-text-color);
 }
