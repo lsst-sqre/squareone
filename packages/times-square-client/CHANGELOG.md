@@ -1,5 +1,13 @@
 # @lsst-sqre/times-square-client
 
+## 3.2.3
+
+### Patch Changes
+
+- Updated dependencies [[`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd), [`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd), [`b949c7b`](https://github.com/lsst-sqre/squareone/commit/b949c7be89943ce185ee5cfa4f420b76bb9a18e6), [`bb9e6b1`](https://github.com/lsst-sqre/squareone/commit/bb9e6b13ff45fa6691548a522e4b2aa490b948a2), [`9eccffa`](https://github.com/lsst-sqre/squareone/commit/9eccffaead551c3fc26abe06fa2211df734ad4db)]:
+  - @lsst-sqre/api-client-core@0.4.0
+  - @lsst-sqre/repertoire-client@0.6.0
+
 ## 3.2.2
 
 ### Patch Changes

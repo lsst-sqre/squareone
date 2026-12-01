@@ -1,5 +1,46 @@
 # squareone
 
+## 0.43.0
+
+### Minor Changes
+
+- [#808](https://github.com/lsst-sqre/squareone/pull/808) [`2caf0a2`](https://github.com/lsst-sqre/squareone/commit/2caf0a2962bea277ab411385bcecaa8ddf0f3ae1) Thanks [@jonathansick](https://github.com/jonathansick)! - Add a health check endpoint at `GET /healthz`
+
+  The endpoint answers `200` with `{"status": "ok", "version": ..., "revision": ...}`, the same build identity that the `squareone:version` and `squareone:revision` meta tags publish, and sends `Cache-Control: no-store`. It is intended as the target of the Kubernetes liveness and readiness probes.
+
+  The check is deliberately shallow: it makes no requests to Repertoire, Semaphore or Gafaelfawr and does not read the app configuration, so it fails only when the Squareone process itself stops serving. Probing `/` instead server-renders the home page, which makes several upstream requests on every probe, so a slow or reset connection to another service could fail the probe and restart a healthy pod. Switch the Phalanx probes to `/healthz` only after deploying a Squareone release that includes it.
+
+  Requests to `/healthz` are never traced in Sentry, whatever `SENTRY_TRACES_SAMPLE_RATE` is set to, so that environments tracing every request don't record a transaction for every probe. Other requests are sampled as before, at `SENTRY_TRACES_SAMPLE_RATE` or following an upstream service's sampling decision, and error reporting is unchanged.
+
+### Patch Changes
+
+- [#853](https://github.com/lsst-sqre/squareone/pull/853) [`db33931`](https://github.com/lsst-sqre/squareone/commit/db33931e54baf85016f03f722c2cc6f412c494b9) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump cross-spawn from 7.0.6 to 7.1.2
+
+- [#808](https://github.com/lsst-sqre/squareone/pull/808) [`b949c7b`](https://github.com/lsst-sqre/squareone/commit/b949c7be89943ce185ee5cfa4f420b76bb9a18e6) Thanks [@jonathansick](https://github.com/jonathansick)! - A hung Repertoire delays a page render by about 5 seconds at most, and an unavailable one no longer empties service discovery
+
+  Every server-side service discovery lookup is now bounded, not only the layout's discovery prefetch: the lookup for config defaults (`siteName`, `environmentName`, `baseUrl` and `timesSquareUrl`), the broadcasts prefetch and the pages that render from discovery. After a lookup times out, the others in the same render, and in renders over the next 5 seconds, don't wait again, so a render waits for one timeout in total rather than one per lookup.
+
+  While Repertoire is unavailable, the server keeps serving the last discovery document it received, however old, instead of falling back to empty discovery and the config fallbacks. Such failures are still logged, and the discovery prefetch still retries a single connection reset and reports lasting failures to Sentry as before.
+
+- [#836](https://github.com/lsst-sqre/squareone/pull/836) [`f134eaa`](https://github.com/lsst-sqre/squareone/commit/f134eaa9e5def977472aa246bcc69f54261ac7a9) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump github/codeql-action from 4.39.1 to 4.39.5 in the actions group
+
+- [#834](https://github.com/lsst-sqre/squareone/pull/834) [`660cd22`](https://github.com/lsst-sqre/squareone/commit/660cd22c1c8585b79c5b0c36467ebf1e3c5ac7e9) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump glob from 14.0.4 to 14.0.7
+
+- [#838](https://github.com/lsst-sqre/squareone/pull/838) [`76b9dc4`](https://github.com/lsst-sqre/squareone/commit/76b9dc4e2ea025dc8171f576086788914f3730d7) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump node from 24.22.2-alpine to 24.22.3-alpine in /apps/squareone in the docker group across 1 directory
+
+- [#808](https://github.com/lsst-sqre/squareone/pull/808) [`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd) Thanks [@jonathansick](https://github.com/jonathansick)! - Server-side prefetches give up after 5 seconds, and an upstream outage is no longer hydrated into the page
+
+  The server-side prefetches of service discovery, broadcasts, user info and user scopes now abort a request to Repertoire, Semaphore or Gafaelfawr that hasn't answered within 5 seconds, so a hung service no longer stalls page rendering. The 5 seconds include the single retry of a reset connection, so no prefetch waits longer. The timeout is reported to Sentry as a `QueryTimeoutError`, and it isn't retried. Each upstream's timeouts form their own Sentry issue, fingerprinted by the prefetch's `site` tag, apart from connection resets (`TypeError: fetch failed`).
+
+  When one of these prefetches fails with a timeout, a network error, a 5xx or an invalid response, the failure is logged and reported as before, but its fallback is no longer hydrated into the page as fresh data. Instead the query is left out of the page and the browser fetches it itself. Previously a signed-in user whose Gafaelfawr request was merely slow was hydrated as logged out, and on pages that require a login was sent to log in; a Repertoire outage with no earlier discovery document hydrated empty service discovery, which showed no services until a reload; and a Semaphore outage hid broadcasts until the next poll. An anonymous visitor's 401 from Gafaelfawr still hydrates as logged out, and while Repertoire is unavailable the last discovery document the server received is still hydrated.
+
+- Updated dependencies [[`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd), [`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd), [`b949c7b`](https://github.com/lsst-sqre/squareone/commit/b949c7be89943ce185ee5cfa4f420b76bb9a18e6), [`bb9e6b1`](https://github.com/lsst-sqre/squareone/commit/bb9e6b13ff45fa6691548a522e4b2aa490b948a2), [`9eccffa`](https://github.com/lsst-sqre/squareone/commit/9eccffaead551c3fc26abe06fa2211df734ad4db)]:
+  - @lsst-sqre/api-client-core@0.4.0
+  - @lsst-sqre/repertoire-client@0.6.0
+  - @lsst-sqre/semaphore-client@0.8.0
+  - @lsst-sqre/gafaelfawr-client@3.4.0
+  - @lsst-sqre/times-square-client@3.2.3
+
 ## 0.42.1
 
 ### Patch Changes
