@@ -1,0 +1,204 @@
+/**
+ * Tests for the admin token listing hook.
+ *
+ * Drives msw rather than a `fetch` stub so the hook exercises real cursor
+ * pagination through the `Link` and `X-Total-Count` headers.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { HttpResponse, http } from 'msw';
+import { setupServer } from 'msw/node';
+import type { ReactNode } from 'react';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { GafaelfawrError } from '../errors';
+import { mockServiceTokens } from '../mock-data';
+import { gafaelfawrKeys } from '../query-keys';
+import type { AdminTokenFilters } from '../types';
+
+import { useAdminTokens } from './useAdminTokens';
+
+// The hook falls back to the relative default base URL when no repertoire URL
+// is given; jsdom resolves that against its own origin.
+const BASE = 'http://localhost:3000/auth/api/v1';
+
+const server = setupServer();
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+/** A silent logger so expected failures do not spam the test output. */
+const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+const filters: AdminTokenFilters = { tokenType: 'service', limit: 5 };
+
+function createWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return { Wrapper, queryClient };
+}
+
+/**
+ * Serve `mockServiceTokens` a page at a time. The cursor is the index of the
+ * page's first token, and the `cursor` of every request is recorded. Pages
+ * after the first wait for `holdLaterPages`, when given, so a test can observe
+ * the hook mid-fetch.
+ */
+function servePages(holdLaterPages?: Promise<void>): {
+  cursors: (string | null)[];
+} {
+  const cursors: (string | null)[] = [];
+  server.use(
+    http.get(`${BASE}/tokens`, async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      cursors.push(params.get('cursor'));
+      if (params.has('cursor')) {
+        await holdLaterPages;
+      }
+      const limit = Number(params.get('limit'));
+      const start = Number(params.get('cursor') ?? '0');
+      const end = start + limit;
+      const headers: Record<string, string> = {
+        'X-Total-Count': String(mockServiceTokens.length),
+      };
+      if (end < mockServiceTokens.length) {
+        headers.Link = `<${BASE}/tokens?cursor=${end}&limit=${limit}>; rel="next"`;
+      }
+      return HttpResponse.json(mockServiceTokens.slice(start, end), {
+        headers,
+      });
+    })
+  );
+  return { cursors };
+}
+
+describe('useAdminTokens', () => {
+  it('loads the first page with its total count', async () => {
+    servePages();
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(5);
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(0, 5));
+    expect(result.current.totalCount).toBe(mockServiceTokens.length);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('caches the listing under its admin token list key', async () => {
+    servePages();
+    const { Wrapper, queryClient } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => {
+      expect(result.current.tokens).toBeDefined();
+    });
+    expect(
+      queryClient.getQueryData(
+        gafaelfawrKeys.adminTokensList('/auth/api/v1', filters)
+      )
+    ).toBeTruthy();
+  });
+
+  it('loads the next cursor and flattens the pages', async () => {
+    let releaseNextPage = () => {};
+    const nextPageGate = new Promise<void>((resolve) => {
+      releaseNextPage = resolve;
+    });
+    const { cursors } = servePages(nextPageGate);
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.hasMore).toBe(true);
+    });
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.isLoadingMore).toBe(true);
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    releaseNextPage();
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(mockServiceTokens.length);
+    });
+
+    expect(result.current.tokens).toEqual(mockServiceTokens);
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.isLoadingMore).toBe(false);
+    expect(cursors).toEqual([null, '5']);
+  });
+
+  it('surfaces a failure as an error whose status the caller can read', async () => {
+    server.use(
+      http.get(`${BASE}/tokens`, () =>
+        HttpResponse.json(
+          { detail: [{ msg: 'Permission denied', type: 'permission_denied' }] },
+          { status: 403 }
+        )
+      )
+    );
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(
+      () => useAdminTokens(filters, undefined, { logger }),
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(result.current.error).toBeTruthy();
+    });
+    expect(result.current.error).toBeInstanceOf(GafaelfawrError);
+    expect((result.current.error as GafaelfawrError).statusCode).toBe(403);
+    expect(result.current.error?.message).toBe('Permission denied');
+    expect(result.current.tokens).toBeUndefined();
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.totalCount).toBeNull();
+  });
+
+  it('refetches the listing', async () => {
+    const { cursors } = servePages();
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.tokens).toBeDefined();
+    });
+
+    await act(async () => {
+      await result.current.refetch();
+    });
+
+    expect(cursors).toEqual([null, null]);
+  });
+});

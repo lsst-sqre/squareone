@@ -63,6 +63,54 @@ export type TokenHistoryPage = {
 };
 
 /**
+ * Field by which Gafaelfawr sorts an admin token listing.
+ *
+ * Ties are broken the same way every time: `created` sorts by creation time
+ * and then token key; `username` sorts by username (by code point), then
+ * creation time, then token key.
+ */
+export type TokenSort = 'created' | 'username';
+
+/** Direction of a sorted listing. */
+export type SortOrder = 'asc' | 'desc';
+
+/**
+ * Filters for the admin token listing, `GET /auth/api/v1/tokens`.
+ *
+ * Every filter is optional and they combine with AND. `username` and
+ * `usernamePrefix` are mutually exclusive in the API; if both are set,
+ * `username` wins and `usernamePrefix` is not sent. Unset `sort` / `order`
+ * fall back to Gafaelfawr's defaults (`created`, `desc`).
+ */
+export type AdminTokenFilters = {
+  /** Only list tokens of this type (e.g. `service`) */
+  tokenType?: import('./schemas').TokenType;
+  /** Only list tokens of this exact username */
+  username?: string;
+  /** Only list tokens whose username starts with this prefix */
+  usernamePrefix?: string;
+  /** Only list tokens holding every one of these scopes */
+  scopes?: string[];
+  /** Sort field */
+  sort?: TokenSort;
+  /** Sort direction */
+  order?: SortOrder;
+  /** Maximum number of tokens per page */
+  limit?: number;
+};
+
+/**
+ * One page of the admin token listing.
+ */
+export type AdminTokenListPage = {
+  tokens: import('./schemas').TokenInfo[];
+  /** Cursor for the next page, or `null` on the last page */
+  nextCursor: string | null;
+  /** Total number of matching tokens (from `X-Total-Count`), when known */
+  totalCount: number | null;
+};
+
+/**
  * Filters for the GitHub project listing, `GET /auth/api/v1/github/projects`.
  *
  * Every filter is an optional exact match (`repository` is compared

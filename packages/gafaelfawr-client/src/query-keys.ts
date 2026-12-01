@@ -7,7 +7,7 @@
  * - ['gafaelfawr', 'tokens', 'list', username] - Token list for user
  * - etc.
  */
-import type { GitHubProjectFilters } from './types';
+import type { AdminTokenFilters, GitHubProjectFilters } from './types';
 
 /**
  * Query key factory for Gafaelfawr queries.
@@ -54,6 +54,25 @@ export const gafaelfawrKeys = {
   /** Token detail for a specific token */
   tokenDetail: (username: string, tokenKey: string) =>
     [...gafaelfawrKeys.tokens(), 'detail', username, tokenKey] as const,
+
+  /**
+   * Root key for every admin token listing (tokens across all users).
+   *
+   * Nested under {@link gafaelfawrKeys.tokens}, so invalidating all token data
+   * also refreshes the listings; invalidate this key to refresh every listing
+   * at once, whatever its filters, after a token is created or deleted.
+   */
+  adminTokens: () => [...gafaelfawrKeys.tokens(), 'admin'] as const,
+
+  /**
+   * One admin token listing.
+   *
+   * The base URL is part of the key because it is resolved at runtime from
+   * repertoire service discovery, and the filters because each combination is
+   * a separate paginated result set.
+   */
+  adminTokensList: (baseUrl: string, filters: AdminTokenFilters) =>
+    [...gafaelfawrKeys.adminTokens(), baseUrl, filters] as const,
 
   /** Root key for token history data */
   tokenHistory: () => [...gafaelfawrKeys.all, 'token-history'] as const,

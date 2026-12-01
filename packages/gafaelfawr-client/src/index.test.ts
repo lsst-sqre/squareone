@@ -75,6 +75,25 @@ describe('OpenID Connect client exports', () => {
   });
 });
 
+describe('admin token listing exports', () => {
+  it('exports the client fn, query options, and mock service tokens', () => {
+    expect(packageIndex.fetchAdminTokens).toBeDefined();
+    expect(packageIndex.adminTokensQueryOptions).toBeDefined();
+    expect(packageIndex.mockServiceTokens).toBeDefined();
+    expect(packageIndex.gafaelfawrKeys.adminTokens()).toEqual([
+      'gafaelfawr',
+      'tokens',
+      'admin',
+    ]);
+  });
+
+  it('exports the hook from both the package and hooks indexes', () => {
+    for (const index of [packageIndex, hooksIndex]) {
+      expect(index.useAdminTokens).toBeDefined();
+    }
+  });
+});
+
 describe('GitHub project exports', () => {
   it('exports the schemas and their client functions', () => {
     expect(packageIndex.GitHubProjectSchema).toBeDefined();

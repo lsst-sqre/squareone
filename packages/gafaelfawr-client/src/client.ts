@@ -41,6 +41,8 @@ import {
   UserInfoSchema,
 } from './schemas';
 import type {
+  AdminTokenFilters,
+  AdminTokenListPage,
   GitHubProjectFilters,
   GitHubProjectProvisionResult,
   TokenHistoryFilters,
@@ -287,6 +289,26 @@ function parseCursorFromLink(linkHeader: string | null): string | null {
 }
 
 /**
+ * Read the pagination info Gafaelfawr sends with a limited or cursored
+ * listing: the next page's cursor from the `Link` header and the total number
+ * of matching entries from `X-Total-Count`.
+ *
+ * @param headers - Response headers
+ * @returns The next cursor (`null` on the last page) and the total count
+ *   (`null` when the header is absent)
+ */
+function parsePaginationHeaders(headers: Headers): {
+  nextCursor: string | null;
+  totalCount: number | null;
+} {
+  const totalCountHeader = headers.get('X-Total-Count');
+  return {
+    nextCursor: parseCursorFromLink(headers.get('Link')),
+    totalCount: totalCountHeader ? parseInt(totalCountHeader, 10) : null,
+  };
+}
+
+/**
  * Fetch token change history with pagination.
  *
  * @param username - Username to fetch history for
@@ -355,15 +377,85 @@ export async function fetchTokenChangeHistory(
     github_project_id: entry.github_project_id ?? null,
   }));
 
-  // Parse pagination info from headers
-  const nextCursor = parseCursorFromLink(response.headers.get('Link'));
-  const totalCountHeader = response.headers.get('X-Total-Count');
-  const totalCount = totalCountHeader ? parseInt(totalCountHeader, 10) : null;
-
   return {
     entries: normalizedEntries,
-    nextCursor,
-    totalCount,
+    ...parsePaginationHeaders(response.headers),
+  };
+}
+
+// =============================================================================
+// Admin Token List
+// =============================================================================
+
+/**
+ * Page size {@link fetchAdminTokens} requests when the filters set no
+ * `limit`.
+ */
+const DEFAULT_ADMIN_TOKENS_LIMIT = 50;
+
+/**
+ * List tokens across all users through the admin endpoint.
+ *
+ * Calls `GET {base}/tokens`, which requires the `admin:token` scope. The
+ * request always carries a `limit` (the filters' own, or a default page size)
+ * because Gafaelfawr only sends the `Link` and `X-Total-Count` pagination
+ * headers when a `limit` or `cursor` is given.
+ *
+ * @param filters - Listing filters, plus the `cursor` of the page to fetch
+ *   (omitted or `null` for the first page)
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns One page of tokens with its pagination info
+ * @throws GafaelfawrError if the request fails, carrying the HTTP status and
+ *   Gafaelfawr's error message when the body is an `ErrorModel` (403 without
+ *   `admin:token`, 405 from a Gafaelfawr without the endpoint, 422 for
+ *   conflicting filters or a stale cursor)
+ */
+export async function fetchAdminTokens(
+  filters: AdminTokenFilters & { cursor?: string | null },
+  baseUrl: string
+): Promise<AdminTokenListPage> {
+  const params = new URLSearchParams();
+
+  if (filters.tokenType) {
+    params.set('token_type', filters.tokenType);
+  }
+  if (filters.username) {
+    params.set('username', filters.username);
+  } else if (filters.usernamePrefix) {
+    params.set('username_prefix', filters.usernamePrefix);
+  }
+  for (const scope of filters.scopes ?? []) {
+    params.append('scope', scope);
+  }
+  if (filters.sort) {
+    params.set('sort', filters.sort);
+  }
+  if (filters.order) {
+    params.set('order', filters.order);
+  }
+  params.set('limit', String(filters.limit ?? DEFAULT_ADMIN_TOKENS_LIMIT));
+  if (filters.cursor) {
+    params.set('cursor', filters.cursor);
+  }
+
+  const url = `${normalizeUrl(baseUrl)}/tokens?${params.toString()}`;
+
+  const response = await fetch(url, {
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    const message = await readErrorMessage(
+      response,
+      `Failed to list tokens: ${response.status} ${response.statusText}`
+    );
+    throw new GafaelfawrError(message, response.status);
+  }
+
+  const data = await response.json();
+  return {
+    tokens: z.array(TokenInfoSchema).parse(data),
+    ...parsePaginationHeaders(response.headers),
   };
 }
 
@@ -520,30 +612,6 @@ export async function deleteToken(
 // =============================================================================
 // OpenID Connect Clients
 // =============================================================================
-
-/**
- * Read the most specific error message a failed response offers.
- *
- * Gafaelfawr returns an `ErrorModel` (`{ detail: [...] }`) with 403/404/422, so
- * prefer that over the bare status line. Falls back to `fallback` when the body
- * is missing, unparseable, or shaped differently (e.g. an ingress-generated
- * error page).
- */
-async function readErrorMessage(
-  response: Response,
-  fallback: string
-): Promise<string> {
-  try {
-    const errorData = await response.json();
-    const parsed = ErrorResponseSchema.safeParse(errorData);
-    if (parsed.success) {
-      return formatValidationError(parsed.data.detail);
-    }
-  } catch {
-    // Ignore JSON parse errors and use the fallback message.
-  }
-  return fallback;
-}
 
 /**
  * Throw the right error for a failed OIDC-client response.
@@ -1220,6 +1288,30 @@ export async function provisionGitHubProject(
 // =============================================================================
 // Utilities
 // =============================================================================
+
+/**
+ * Read the most specific error message a failed response offers.
+ *
+ * Gafaelfawr returns an `ErrorModel` (`{ detail: [...] }`) with 403/404/422, so
+ * prefer that over the bare status line. Falls back to `fallback` when the body
+ * is missing, unparseable, or shaped differently (e.g. an ingress-generated
+ * error page).
+ */
+async function readErrorMessage(
+  response: Response,
+  fallback: string
+): Promise<string> {
+  try {
+    const errorData = await response.json();
+    const parsed = ErrorResponseSchema.safeParse(errorData);
+    if (parsed.success) {
+      return formatValidationError(parsed.data.detail);
+    }
+  } catch {
+    // Ignore JSON parse errors and use the fallback message.
+  }
+  return fallback;
+}
 
 /**
  * Normalize URL by removing trailing slashes.

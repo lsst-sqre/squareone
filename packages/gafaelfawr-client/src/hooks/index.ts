@@ -4,6 +4,7 @@
  * All hooks support repertoire service discovery for dynamic URL resolution.
  */
 
+export { type UseAdminTokensReturn, useAdminTokens } from './useAdminTokens';
 export {
   type UseCreateGitHubProjectReturn,
   useCreateGitHubProject,
