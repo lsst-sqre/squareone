@@ -49,6 +49,15 @@ describe('next.config phase-aware pageExtensions', () => {
 });
 
 describe('next.config dev rewrites', () => {
+  it('routes the Gafaelfawr admin token listing to its mock in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    expect(await config.rewrites()).toContainEqual({
+      source: '/auth/api/v1/tokens',
+      destination: '/api/dev/gafaelfawr/v1/tokens',
+    });
+  });
+
   it('routes the Gafaelfawr token change history to its mock in development', async () => {
     const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
 
