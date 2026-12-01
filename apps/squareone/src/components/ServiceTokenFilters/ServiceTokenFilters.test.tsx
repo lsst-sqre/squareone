@@ -788,6 +788,70 @@ describe('ServiceTokenFilters scopes ahead of the URL', () => {
     expect(selectedScopes()).not.toBeInTheDocument();
   });
 
+  it('drops a tick ahead of the URL from "Clear filters"', async () => {
+    const rendered = renderFilters({ filters: { usernamePrefix: 'bot-mo' } });
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+    await closePicker();
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+
+    expect(rendered.onClearFilters).toHaveBeenCalledTimes(1);
+    expect(selectedScopes()).not.toBeInTheDocument();
+    await userEvent.click(scopesTrigger());
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'false');
+
+    // The tick's navigation is dropped for the clear's, so the URL's scopes
+    // never change; nothing is left showing once the clear lands.
+    setUrlFilters(rendered, {});
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'false');
+    await closePicker();
+    expect(selectedScopes()).not.toBeInTheDocument();
+  });
+
+  it('drops the URL scopes from the badges as soon as "Clear filters" is pressed', async () => {
+    const rendered = renderFilters({ filters: { scopes: ['read:tap'] } });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+
+    expect(selectedScopes()).not.toBeInTheDocument();
+    expect(rendered.onScopesChange).not.toHaveBeenCalled();
+
+    // The URL catching up to the clear leaves nothing selected.
+    setUrlFilters(rendered, {});
+    expect(selectedScopes()).not.toBeInTheDocument();
+  });
+
+  it('builds the next tick on the selection "Clear filters" emptied', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['read:tap'] },
+    });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('exec:notebook'));
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith(['exec:notebook']);
+  });
+
+  it('follows Back to the scopes "Clear filters" removed', async () => {
+    const rendered = renderFilters({ filters: { scopes: ['read:tap'] } });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+    setUrlFilters(rendered, {});
+    setUrlFilters(rendered, { scopes: ['read:tap'] });
+
+    expect(badgeScopes()).toEqual(['read:tap']);
+  });
+
   it('follows a later URL change once the ticks return to the URL in place', async () => {
     const rendered = renderFilters({ filters: { scopes: ['read:tap'] } });
 

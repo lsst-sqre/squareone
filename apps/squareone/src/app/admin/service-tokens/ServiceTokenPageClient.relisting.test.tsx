@@ -38,7 +38,8 @@ import {
 // App Router's is, so a header click or a filter re-renders the page with the
 // new query string. `holdPushes()` stands in for the navigation's server round
 // trip: pushes from then on wait in order until `commitNextPush()` applies the
-// oldest.
+// oldest, or `commitLatestPush()` applies the newest and drops the rest, as
+// Next.js drops a navigation still in flight when another starts.
 const location = vi.hoisted(() => {
   let search = new URLSearchParams();
   let heldPushes: string[] | null = null;
@@ -64,6 +65,12 @@ const location = vi.hoisted(() => {
     commitNextPush: () => {
       const href = heldPushes?.shift();
       if (href === undefined) throw new Error('No push is waiting');
+      apply(href);
+    },
+    commitLatestPush: () => {
+      const href = heldPushes?.pop();
+      if (href === undefined) throw new Error('No push is waiting');
+      heldPushes = [];
       apply(href);
     },
     releasePushes: () => {
@@ -601,5 +608,79 @@ describe('ServiceTokenPageClient ticking scopes before the URL follows', () => {
         gafaelfawr.listingRequests().at(-1)?.searchParams.getAll('scope')
       ).toEqual(['read:tap', 'exec:notebook'])
     );
+  });
+});
+
+describe('ServiceTokenPageClient changing the sort and filters before the URL follows', () => {
+  /** Tick `name` in the "Scopes" picker, then close it. */
+  async function tickScope(user: UserEvent, name: string) {
+    await user.click(screen.getByRole('button', { name: 'Scopes' }));
+    await user.click(
+      await within(scopePicker()).findByRole('checkbox', { name })
+    );
+    // The open picker hides the rest of the page from assistive technology.
+    await user.keyboard('{Escape}');
+  }
+
+  /** The text of each selected-scope badge, in order. */
+  function badgeScopes(): (string | null)[] {
+    const list = screen.queryByRole('list', { name: /selected scopes/i });
+    return list
+      ? within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent)
+      : [];
+  }
+
+  test('keeps a scope tick when a header is clicked before the URL follows', async () => {
+    const user = userEvent.setup();
+    const gafaelfawr = await renderLoaded();
+
+    location.holdPushes();
+    await tickScope(user, 'read:tap');
+    await user.click(screen.getByRole('button', { name: /^Created/ }));
+    act(() => location.commitLatestPush());
+
+    expect(location.getSearch().getAll('scope')).toEqual(['read:tap']);
+    expect(location.getSearch().get('sort')).toBe('created');
+    expect(badgeScopes()).toEqual(['read:tap']);
+    await waitFor(() => {
+      const request = gafaelfawr.listingRequests().at(-1);
+      expect(request?.searchParams.getAll('scope')).toEqual(['read:tap']);
+      expect(request?.searchParams.get('sort')).toBe('created');
+    });
+  });
+
+  test('keeps a sort when a bot-user filter is applied before the URL follows', async () => {
+    const user = userEvent.setup();
+    await renderLoaded();
+
+    location.holdPushes();
+    await user.click(screen.getByRole('button', { name: /^Created/ }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Bot user' }),
+      'bot-mo{Enter}'
+    );
+    act(() => location.commitLatestPush());
+
+    expect(location.getSearch().get('sort')).toBe('created');
+    expect(location.getSearch().get('username_prefix')).toBe('bot-mo');
+  });
+
+  test('leaves no scope selected after "Clear filters" drops a tick still on its way', async () => {
+    const user = userEvent.setup();
+    await renderLoaded('username_prefix=bot-mo&sort=created');
+
+    location.holdPushes();
+    await tickScope(user, 'read:tap');
+    await user.click(screen.getByRole('button', { name: /clear filters/i }));
+    act(() => location.commitLatestPush());
+
+    expect(location.getSearch().toString()).toBe('sort=created');
+    expect(badgeScopes()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Scopes' }));
+    expect(
+      within(scopePicker()).getByRole('checkbox', { name: 'read:tap' })
+    ).toHaveAttribute('aria-checked', 'false');
   });
 });

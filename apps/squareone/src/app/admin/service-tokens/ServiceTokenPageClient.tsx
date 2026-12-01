@@ -270,9 +270,11 @@ function ServiceTokenListing({
  *
  * The filters and sort are held in the URL ({@link useServiceTokenFilters})
  * and applied by Gafaelfawr, so they cover every token, not just the loaded
- * page. A submitted filter or a header click pushes into the URL; the changed
- * filters are a new listing query, which restarts pagination at the first
- * page. A bot-user filter that fails validation (from a hand-edited URL) is
+ * page. A submitted filter or a header click pushes into the URL, without
+ * scrolling the page, and builds on any earlier change still on its way there,
+ * so quick changes in a row all land; the changed filters are a new listing
+ * query, which restarts pagination at the first page. A bot-user filter that
+ * fails validation (from a hand-edited URL) is
  * shown as an inline error in the filter bar and the list is not requested at
  * all. Reading the URL needs `useSearchParams()`, so `page.tsx` renders this
  * under `<Suspense>`.
