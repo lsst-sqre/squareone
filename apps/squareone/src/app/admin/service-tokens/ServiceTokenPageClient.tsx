@@ -60,6 +60,95 @@ function newServiceTokenHref(
   return `${NEW_SERVICE_TOKEN_URL}?${params.toString()}`;
 }
 
+type ListingFailureProps = {
+  /** Why the listing failed. */
+  error: Error;
+  /** Fetch the listing again. */
+  onRetry: () => void;
+};
+
+/**
+ * What takes the table's place when the listing failed with no rows to show:
+ * the first load's failure, or a new listing's (its placeholder rows go once
+ * it fails). The failures here are not interchangeable:
+ *
+ * - **403** means Gafaelfawr disagrees with the `adminPageScopes` mapping that
+ *   let the reader through the page gate. Not retryable, so it names the scope
+ *   the API wants instead.
+ * - **405 / 404** means this environment's Gafaelfawr predates the listing
+ *   endpoint. That is a deployment fact, not a fault, so it renders as an
+ *   informational note, again without a retry that could never succeed.
+ * - Anything else — a 5xx, a 422, a network failure — may succeed on a second
+ *   try, so it gets Gafaelfawr's message and a Retry button.
+ */
+function ListingFailure({ error, onRetry }: ListingFailureProps) {
+  const { status } = toGafaelfawrErrorInfo(error);
+  if (status === 403) {
+    return (
+      <Note type="warning">
+        Gafaelfawr refused this request: your account does not hold the{' '}
+        <code>{TOKEN_ADMIN_API_SCOPE}</code> scope that listing service tokens
+        requires. Contact your administrator to request it.
+      </Note>
+    );
+  }
+  if (status === 405 || status === 404) {
+    return (
+      <Note type="info">
+        This environment&rsquo;s Gafaelfawr does not support listing service
+        tokens yet. The list will appear here once Gafaelfawr is upgraded.
+      </Note>
+    );
+  }
+  return (
+    <div className={styles.state}>
+      <ErrorMessage
+        strategy="dynamic"
+        message="Failed to load service tokens"
+      />
+      <p className={styles.errorDetail}>{error.message}</p>
+      <Button appearance="outline" tone="secondary" size="sm" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
+type LoadedListingFailureProps = ListingFailureProps & {
+  /** Whether the next page failed ("Load more"), not a background refetch. */
+  isLoadMoreError: boolean;
+};
+
+/**
+ * A failed fetch over a listing already on screen, shown beneath its table:
+ * a failed "Load more", or a failed background refetch of the loaded pages
+ * (after a delete, or when the browser tab regains focus). The rows stay, so
+ * whatever the status, this is Gafaelfawr's message and a Retry button, which
+ * repeats what failed (`onRetry`).
+ */
+function LoadedListingFailure({
+  error,
+  isLoadMoreError,
+  onRetry,
+}: LoadedListingFailureProps) {
+  return (
+    <div className={styles.loadedFailure}>
+      <ErrorMessage
+        strategy="dynamic"
+        message={
+          isLoadMoreError
+            ? 'Failed to load more service tokens'
+            : 'Failed to refresh service tokens'
+        }
+      />
+      <p className={styles.errorDetail}>{error.message}</p>
+      <Button appearance="outline" tone="secondary" size="sm" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 type ServiceTokenListingProps = {
   /** The listing's filters and sort, already validated. */
   filters: ServiceTokenFilterState;
@@ -80,16 +169,13 @@ type ServiceTokenListingProps = {
  * table stays mounted and a header that was just activated keeps keyboard
  * focus.
  *
- * Gafaelfawr's failures here are not interchangeable:
- *
- * - **403** means Gafaelfawr disagrees with the `adminPageScopes` mapping that
- *   let the reader through the page gate. Not retryable, so it names the scope
- *   the API wants instead.
- * - **405 / 404** means this environment's Gafaelfawr predates the listing
- *   endpoint. That is a deployment fact, not a fault, so it renders as an
- *   informational note, again without a retry that could never succeed.
- * - Anything else — a 5xx, a 422, a network failure — may succeed on a second
- *   try, so it gets Gafaelfawr's message and a Retry button.
+ * A failure takes the table's place ({@link ListingFailure}) only when there
+ * are no rows to show: the first load's, or a new listing's. A failed "Load
+ * more" or background refetch leaves TanStack Query's loaded pages in place,
+ * so the table stays and the failure is shown beneath it
+ * ({@link LoadedListingFailure}), with a Retry that asks for the next page
+ * again or refetches the loaded pages, whichever failed. It clears once a
+ * later fetch of the listing succeeds.
  *
  * Each row's Delete action revokes the token through Gafaelfawr's per-user
  * token API, as the token's bot user (`DELETE /users/{username}/tokens/{key}`,
@@ -118,6 +204,7 @@ function ServiceTokenListing({
     isPlaceholderData,
     isRefetching,
     error,
+    isLoadMoreError,
     hasMore,
     totalCount,
     loadMore,
@@ -128,68 +215,42 @@ function ServiceTokenListing({
   const handleDeleteToken = (token: TokenInfo) =>
     deleteToken(token.username, token.token);
 
-  const errorStatus = error ? toGafaelfawrErrorInfo(error).status : null;
-
   // `isPending`, not `isLoading`: a first load paused for want of a network
   // connection is not loading, but has no listing to show either.
   if (isPending) {
     return <div className={styles.state}>Loading service tokens…</div>;
   }
-  if (errorStatus === 403) {
-    return (
-      <Note type="warning">
-        Gafaelfawr refused this request: your account does not hold the{' '}
-        <code>{TOKEN_ADMIN_API_SCOPE}</code> scope that listing service tokens
-        requires. Contact your administrator to request it.
-      </Note>
-    );
-  }
-  if (errorStatus === 405 || errorStatus === 404) {
-    return (
-      <Note type="info">
-        This environment&rsquo;s Gafaelfawr does not support listing service
-        tokens yet. The list will appear here once Gafaelfawr is upgraded.
-      </Note>
-    );
-  }
-  if (error) {
-    return (
-      <div className={styles.state}>
-        <ErrorMessage
-          strategy="dynamic"
-          message="Failed to load service tokens"
-        />
-        <p className={styles.errorDetail}>{error.message}</p>
-        <Button
-          appearance="outline"
-          tone="secondary"
-          size="sm"
-          onClick={() => refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    );
+  if (error && tokens === undefined) {
+    return <ListingFailure error={error} onRetry={() => refetch()} />;
   }
   return (
-    <ServiceTokensTableView
-      tokens={tokens ?? []}
-      totalCount={totalCount}
-      hasMore={hasMore}
-      isLoadingMore={isLoadingMore}
-      onLoadMore={loadMore}
-      isPlaceholderData={isPlaceholderData}
-      isRefetching={isRefetching}
-      emptyContent={
-        isFiltered
-          ? 'No service tokens match your filters.'
-          : 'No service tokens exist.'
-      }
-      sort={filters.sort}
-      order={filters.order}
-      onSortChange={onSortChange}
-      onDeleteToken={handleDeleteToken}
-    />
+    <>
+      <ServiceTokensTableView
+        tokens={tokens ?? []}
+        totalCount={totalCount}
+        hasMore={hasMore}
+        isLoadingMore={isLoadingMore}
+        onLoadMore={loadMore}
+        isPlaceholderData={isPlaceholderData}
+        isRefetching={isRefetching}
+        emptyContent={
+          isFiltered
+            ? 'No service tokens match your filters.'
+            : 'No service tokens exist.'
+        }
+        sort={filters.sort}
+        order={filters.order}
+        onSortChange={onSortChange}
+        onDeleteToken={handleDeleteToken}
+      />
+      {error && (
+        <LoadedListingFailure
+          error={error}
+          isLoadMoreError={isLoadMoreError}
+          onRetry={isLoadMoreError ? loadMore : () => refetch()}
+        />
+      )}
+    </>
   );
 }
 

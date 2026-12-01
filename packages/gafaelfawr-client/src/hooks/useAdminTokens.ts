@@ -57,15 +57,32 @@ export type UseAdminTokensReturn = {
    */
   isRefetching: boolean;
   /**
-   * Error if the query failed. A `GafaelfawrError` carries the HTTP status in
-   * `statusCode`: 403 without `admin:token`, 405 (or 404) from a Gafaelfawr
-   * without the listing endpoint, 422 for conflicting filters or a stale
-   * cursor.
+   * Error if the latest fetch of the listing failed. A `GafaelfawrError`
+   * carries the HTTP status in `statusCode`: 403 without `admin:token`, 405
+   * (or 404) from a Gafaelfawr without the listing endpoint, 422 for
+   * conflicting filters or a stale cursor.
+   *
+   * A failure does not always leave nothing to show. Without `tokens`, the
+   * first load failed (or a new listing's, which drops the placeholder data).
+   * With `tokens`, the pages already loaded are kept: either the next page
+   * failed (`isLoadMoreError`; `loadMore` asks for it again) or a background
+   * refetch of the loaded pages did (`refetch` repeats it). The error clears
+   * once a later fetch of the listing succeeds.
    */
   error: Error | null;
+  /**
+   * Whether `error` is from a next-page fetch ("Load more"), with the pages
+   * before it still in `tokens`. `loadMore` asks for that page again.
+   */
+  isLoadMoreError: boolean;
   /** Whether there are more pages to load */
   hasMore: boolean;
-  /** Total count of matching tokens (from X-Total-Count header, may be null) */
+  /**
+   * Total count of matching tokens, from the newest loaded page's
+   * `X-Total-Count` header (`null` when it has none). Tokens created or
+   * deleted between page fetches change the total, so the newest page's is the
+   * most current.
+   */
   totalCount: number | null;
   /**
    * Load the next page of results. Does nothing while any fetch of the
@@ -131,6 +148,7 @@ export function useAdminTokens(
     isLoading,
     isFetching,
     isFetchingNextPage,
+    isFetchNextPageError,
     isPlaceholderData,
     isRefetching,
     hasNextPage,
@@ -141,15 +159,19 @@ export function useAdminTokens(
     placeholderData: keepPreviousData,
   });
 
-  // Every page carries the same total, so read it from the first.
-  const totalCount = data?.pages[0]?.totalCount ?? null;
+  const lastPage = data?.pages[data.pages.length - 1];
+
+  // Each page carries the total as it stood when that page was fetched, so a
+  // page fetched after tokens were created or deleted carries a different one
+  // from the pages before it. Read it from the newest page, or the count could
+  // claim fewer tokens than are already shown.
+  const totalCount = lastPage?.totalCount ?? null;
 
   // TanStack reads `hasNextPage` from the new listing, which has no pages
   // while the previous one stands in, so take it from the placeholder pages
   // instead: a "Load more" control stays in place rather than flickering out.
   // `loadMore` still follows `hasNextPage`, so it never fetches a page of the
   // new listing from the placeholder's cursor.
-  const lastPage = data?.pages[data.pages.length - 1];
   const hasMore = isPlaceholderData
     ? (lastPage?.nextCursor ?? null) !== null
     : (hasNextPage ?? false);
@@ -175,6 +197,7 @@ export function useAdminTokens(
     // as a refetch; that one is reported as `isPlaceholderData` instead.
     isRefetching: isRefetching && !isPlaceholderData,
     error: error ?? null,
+    isLoadMoreError: isFetchNextPageError,
     hasMore,
     totalCount,
     loadMore,

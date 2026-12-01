@@ -10,8 +10,9 @@
  * They can also hold the URL itself, which follows a push only after the
  * navigation's server round trip, to see that changes made meanwhile build on
  * each other, or take the browser offline, to see that a paused first load
- * still reads as loading. The other page states, which need no network, are in
- * `ServiceTokenPageClient.test.tsx`.
+ * still reads as loading. A held reply can also fail, to see that a failed
+ * "Load more" keeps the listing already on screen. The other page states,
+ * which need no network, are in `ServiceTokenPageClient.test.tsx`.
  */
 import {
   onlineManager,
@@ -456,6 +457,40 @@ describe('ServiceTokenPageClient loading a new listing', () => {
     expect(screen.getByText('Invalid cursor')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('ServiceTokenPageClient when "Load more" fails', () => {
+  test('keeps the loaded rows, with the error beside them, until Retry loads the next page', async () => {
+    const user = userEvent.setup();
+    const gafaelfawr = await renderLoaded();
+    const firstPage = rowKeys();
+
+    const release = gafaelfawr.holdListings();
+    await user.click(screen.getByRole('button', { name: /load more/i }));
+    release({ status: 422, message: 'Invalid cursor' });
+
+    expect(
+      await screen.findByText(/failed to load more service tokens/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Invalid cursor')).toBeInTheDocument();
+    expect(rowKeys()).toEqual(firstPage);
+    expect(screen.getByText('Showing 50 of 53 tokens')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /retry/i }));
+
+    expect(
+      await screen.findByText('Showing 53 of 53 tokens')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/failed to load more service tokens/i)
+    ).not.toBeInTheDocument();
+    // The first page, the failed next page, then the next page again.
+    expect(
+      gafaelfawr
+        .listingRequests()
+        .map((request) => request.searchParams.has('cursor'))
+    ).toEqual([false, true, true]);
   });
 });
 

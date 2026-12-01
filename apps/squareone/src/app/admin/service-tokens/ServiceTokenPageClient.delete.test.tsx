@@ -321,7 +321,7 @@ describe('ServiceTokenPageClient deletion', () => {
     expect(gafaelfawr.listingRequests()).toHaveLength(1);
   });
 
-  test('reports a failed refresh after a delete as a listing failure, not a failed delete', async () => {
+  test('reports a failed refresh after a delete beside the kept table, not as a failed delete', async () => {
     const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
     renderPage();
     await screen.findByText('Showing 8 of 8 tokens');
@@ -332,15 +332,19 @@ describe('ServiceTokenPageClient deletion', () => {
     release({ status: 422, message: 'Invalid cursor' });
 
     expect(
-      await screen.findByText(/failed to load service tokens/i)
+      await screen.findByText(/failed to refresh service tokens/i)
     ).toBeInTheDocument();
     expect(screen.getByText('Invalid cursor')).toBeInTheDocument();
+    // The loaded rows stay, as they were before the refresh.
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
     expect(
       screen.queryByText(/could not delete token/i)
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // The token was deleted all the same: a retry lists the rest.
+    // The token was deleted all the same: a retry lists the rest, and the
+    // error clears.
     await userEvent
       .setup()
       .click(screen.getByRole('button', { name: /retry/i }));
@@ -348,6 +352,9 @@ describe('ServiceTokenPageClient deletion', () => {
       await screen.findByText('Showing 7 of 7 tokens')
     ).toBeInTheDocument();
     expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/failed to refresh service tokens/i)
+    ).not.toBeInTheDocument();
   });
 });
 

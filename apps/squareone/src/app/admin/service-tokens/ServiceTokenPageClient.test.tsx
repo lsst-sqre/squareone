@@ -111,6 +111,7 @@ function mockListing(
     isPlaceholderData: false,
     isRefetching: false,
     error: null,
+    isLoadMoreError: false,
     hasMore: false,
     totalCount: 0,
     loadMore: vi.fn(),
@@ -670,5 +671,103 @@ describe('ServiceTokenPageClient failures', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ServiceTokenPageClient failures over a loaded listing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /**
+   * Render the page over two loaded tokens of 53 whose latest fetch failed
+   * with `error`: the next page when `isLoadMoreError`, otherwise a background
+   * refetch. TanStack Query keeps the loaded pages either way.
+   */
+  function renderLoadedWithError(
+    error: Error,
+    overrides: Partial<UseAdminTokensReturn> = {}
+  ) {
+    vi.mocked(useAdminTokens).mockReturnValue(
+      mockListing({
+        tokens: mockServiceTokens.slice(0, 2),
+        totalCount: 53,
+        hasMore: true,
+        error,
+        ...overrides,
+      })
+    );
+    render(<ServiceTokenPageClient />);
+  }
+
+  test('keeps the loaded rows when "Load more" fails, with the error beside them', () => {
+    renderLoadedWithError(new GafaelfawrError('Bad Gateway', 502), {
+      isLoadMoreError: true,
+    });
+
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText(mockServiceTokens[0].token)).toBeInTheDocument();
+    expect(screen.getByText('Showing 2 of 53 tokens')).toBeInTheDocument();
+    expect(
+      screen.getByText(/failed to load more service tokens/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Bad Gateway')).toBeInTheDocument();
+  });
+
+  test('retries a failed "Load more" by loading the next page', async () => {
+    const loadMore = vi.fn();
+    const refetch = vi.fn();
+    renderLoadedWithError(new GafaelfawrError('Bad Gateway', 502), {
+      isLoadMoreError: true,
+      loadMore,
+      refetch,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a server error', new GafaelfawrError('Bad Gateway', 502)],
+    ['a 403', new GafaelfawrError('Permission denied', 403)],
+    ['a 405', new GafaelfawrError('Method Not Allowed', 405)],
+    ['a network failure', new TypeError('Failed to fetch')],
+  ])(
+    'keeps the loaded rows when a refresh fails with %s, with the error beside them',
+    (_label, error) => {
+      renderLoadedWithError(error);
+
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(screen.getByText(mockServiceTokens[0].token)).toBeInTheDocument();
+      expect(screen.getByText('Showing 2 of 53 tokens')).toBeInTheDocument();
+      expect(
+        screen.getByText(/failed to refresh service tokens/i)
+      ).toBeInTheDocument();
+      expect(screen.getByText(error.message)).toBeInTheDocument();
+      // Not the full-page states for a listing that never loaded.
+      expect(
+        screen.queryByText(/failed to load service tokens/i)
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('admin:token')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/does not support listing service tokens yet/i)
+      ).not.toBeInTheDocument();
+    }
+  );
+
+  test('retries a failed refresh by refetching the listing', async () => {
+    const loadMore = vi.fn();
+    const refetch = vi.fn();
+    renderLoadedWithError(new GafaelfawrError('Bad Gateway', 502), {
+      loadMore,
+      refetch,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(loadMore).not.toHaveBeenCalled();
   });
 });

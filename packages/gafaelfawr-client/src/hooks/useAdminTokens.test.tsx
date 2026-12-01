@@ -169,6 +169,29 @@ function serveRefetchable(holdRefetch: Promise<void>): {
   };
 }
 
+/**
+ * Answer the next request for a `page` of the listing — the first page, as a
+ * refetch asks for it, or a next page (one with a cursor) — with a 422, ahead
+ * of the handler that serves the listing. Every other request passes through
+ * to that handler.
+ */
+function failNextRequest(page: 'first' | 'next'): void {
+  let failed = false;
+  server.use(
+    http.get(`${BASE}/tokens`, ({ request }) => {
+      const isNextPage = new URL(request.url).searchParams.has('cursor');
+      if (failed || isNextPage !== (page === 'next')) {
+        return undefined;
+      }
+      failed = true;
+      return HttpResponse.json(
+        { detail: [{ msg: 'Invalid cursor', type: 'invalid_cursor' }] },
+        { status: 422 }
+      );
+    })
+  );
+}
+
 /** A promise held open until the returned `release` is called. */
 function gate(): { held: Promise<void>; release: () => void } {
   let release = () => {};
@@ -272,6 +295,29 @@ describe('useAdminTokens', () => {
     expect(result.current.hasMore).toBe(false);
     expect(result.current.isLoadingMore).toBe(false);
     expect(cursors).toEqual([null, '5']);
+  });
+
+  it('takes the total count from the newest page', async () => {
+    const { remove } = serveRefetchable(gate().held);
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(5);
+    });
+    expect(result.current.totalCount).toBe(mockServiceTokens.length);
+
+    // A token on the next page is deleted before that page is fetched, so the
+    // next page reports a smaller total than the first did.
+    remove(mockServiceTokens[mockServiceTokens.length - 1]);
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(mockServiceTokens.length - 1);
+    });
+    expect(result.current.totalCount).toBe(mockServiceTokens.length - 1);
   });
 
   it('surfaces a failure as an error whose status the caller can read', async () => {
@@ -431,6 +477,81 @@ describe('useAdminTokens background refetch', () => {
     });
     expect(result.current.tokens).toEqual(mockServiceTokens.slice(1));
     expect(cursors).toEqual([null, null, '5']);
+  });
+});
+
+describe('useAdminTokens failures over loaded pages', () => {
+  /** Load the first page, then fail the next page that `loadMore` asks for. */
+  async function loadThenFailNextPage() {
+    const { cursors } = servePages();
+    const { Wrapper } = createWrapper();
+    const hook = renderHook(
+      () => useAdminTokens(filters, undefined, { logger }),
+      { wrapper: Wrapper }
+    );
+    await waitFor(() => {
+      expect(hook.result.current.hasMore).toBe(true);
+    });
+
+    failNextRequest('next');
+    act(() => {
+      hook.result.current.loadMore();
+    });
+    await waitFor(() => {
+      expect(hook.result.current.error).toBeTruthy();
+    });
+    return { ...hook, cursors };
+  }
+
+  it('keeps the loaded pages when the next page fails, reporting it as a "Load more" failure', async () => {
+    const { result } = await loadThenFailNextPage();
+
+    expect(result.current.error?.message).toBe('Invalid cursor');
+    expect(result.current.isLoadMoreError).toBe(true);
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(0, 5));
+    expect(result.current.totalCount).toBe(mockServiceTokens.length);
+    expect(result.current.hasMore).toBe(true);
+  });
+
+  it('asks for the failed next page again from loadMore, clearing the error', async () => {
+    const { result, cursors } = await loadThenFailNextPage();
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(mockServiceTokens.length);
+    });
+    expect(result.current.tokens).toEqual(mockServiceTokens);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoadMoreError).toBe(false);
+    // The failed request never reached the listing; the retry did.
+    expect(cursors).toEqual([null, '5']);
+  });
+
+  it('keeps the loaded pages when a refetch fails, reporting it as no "Load more" failure', async () => {
+    servePages();
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => useAdminTokens(filters, undefined, { logger }),
+      { wrapper: Wrapper }
+    );
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(5);
+    });
+
+    failNextRequest('first');
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(result.current.error).toBeTruthy();
+    });
+
+    expect(result.current.error?.message).toBe('Invalid cursor');
+    expect(result.current.isLoadMoreError).toBe(false);
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(0, 5));
+    expect(result.current.totalCount).toBe(mockServiceTokens.length);
   });
 });
 
