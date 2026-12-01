@@ -445,7 +445,10 @@ export const UnlistedScope: Story = {
   },
 };
 
-/** "Clear filters" also clears the scopes, together with the bot user. */
+/**
+ * "Clear filters" also clears the scopes, together with the bot user, and
+ * removes their badges at once rather than once the URL follows.
+ */
 export const ClearScopes: Story = {
   name: 'Clear filters with scopes',
   args: {
@@ -459,6 +462,9 @@ export const ClearScopes: Story = {
     );
     await expect(args.onClearFilters).toHaveBeenCalledTimes(1);
     await expect(args.onScopesChange).not.toHaveBeenCalled();
+    await expect(
+      canvas.queryByRole('list', { name: /selected scopes/i })
+    ).toBeNull();
   },
 };
 

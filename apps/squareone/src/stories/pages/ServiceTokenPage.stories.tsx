@@ -340,7 +340,8 @@ export const SortFromHeader: Story = {
     await userEvent.click(canvas.getByRole('button', { name: /^Created/ }));
     await waitFor(() =>
       expect(getRouter().push).toHaveBeenCalledWith(
-        '/admin/service-tokens?sort=created'
+        '/admin/service-tokens?sort=created',
+        { scroll: false }
       )
     );
   },
@@ -490,7 +491,8 @@ export const FilterFromBox: Story = {
     await userEvent.type(box, '{Enter}');
     await waitFor(() =>
       expect(getRouter().push).toHaveBeenCalledWith(
-        '/admin/service-tokens?sort=created&username_prefix=bot-mo'
+        '/admin/service-tokens?sort=created&username_prefix=bot-mo',
+        { scroll: false }
       )
     );
   },
@@ -611,7 +613,9 @@ export const UnlistedAndMalformedScopes: Story = {
       canvas.getByRole('button', { name: 'Remove scope some:unlisted' })
     );
     await waitFor(() =>
-      expect(getRouter().push).toHaveBeenCalledWith('/admin/service-tokens')
+      expect(getRouter().push).toHaveBeenCalledWith('/admin/service-tokens', {
+        scroll: false,
+      })
     );
   },
 };
@@ -651,7 +655,8 @@ export const PickScope: Story = {
     );
     await waitFor(() =>
       expect(getRouter().push).toHaveBeenCalledWith(
-        '/admin/service-tokens?scope=read%3Atap'
+        '/admin/service-tokens?scope=read%3Atap',
+        { scroll: false }
       )
     );
   },
@@ -685,7 +690,8 @@ export const ClearFilters: Story = {
     );
     await waitFor(() =>
       expect(getRouter().push).toHaveBeenCalledWith(
-        '/admin/service-tokens?order=desc'
+        '/admin/service-tokens?order=desc',
+        { scroll: false }
       )
     );
   },

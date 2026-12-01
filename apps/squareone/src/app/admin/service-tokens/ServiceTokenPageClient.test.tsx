@@ -348,7 +348,10 @@ describe('ServiceTokenPageClient sorting', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /^Created/ }));
 
-    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?sort=created');
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?sort=created',
+      { scroll: false }
+    );
   });
 
   test('falls back to the default sort for unknown URL values', () => {
@@ -422,7 +425,8 @@ describe('ServiceTokenPageClient bot-user filter', () => {
     );
 
     expect(mockPush).toHaveBeenCalledWith(
-      '/admin/service-tokens?username_prefix=bot-mo'
+      '/admin/service-tokens?username_prefix=bot-mo',
+      { scroll: false }
     );
   });
 
@@ -437,7 +441,10 @@ describe('ServiceTokenPageClient bot-user filter', () => {
       screen.getByRole('button', { name: /clear filters/i })
     );
 
-    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?sort=created');
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?sort=created',
+      { scroll: false }
+    );
   });
 
   test.each([
@@ -586,7 +593,8 @@ describe('ServiceTokenPageClient scope filter', () => {
     );
 
     expect(mockPush).toHaveBeenCalledWith(
-      '/admin/service-tokens?username_prefix=bot-mo&scope=read%3Atap&scope=exec%3Anotebook'
+      '/admin/service-tokens?username_prefix=bot-mo&scope=read%3Atap&scope=exec%3Anotebook',
+      { scroll: false }
     );
   });
 
@@ -605,7 +613,8 @@ describe('ServiceTokenPageClient scope filter', () => {
     );
 
     expect(mockPush).toHaveBeenCalledWith(
-      '/admin/service-tokens?scope=read%3Atap'
+      '/admin/service-tokens?scope=read%3Atap',
+      { scroll: false }
     );
   });
 
@@ -621,7 +630,9 @@ describe('ServiceTokenPageClient scope filter', () => {
       screen.getByRole('button', { name: /clear filters/i })
     );
 
-    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?order=desc');
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?order=desc', {
+      scroll: false,
+    });
   });
 
   test('says no token matches when a scope-filtered list is empty', () => {

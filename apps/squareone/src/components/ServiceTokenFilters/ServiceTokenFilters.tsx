@@ -33,7 +33,11 @@ export type ServiceTokenFiltersProps = {
    * empty list removes the filter.
    */
   onScopesChange: (scopes: string[]) => void;
-  /** Remove every filter at once. */
+  /**
+   * Remove every filter at once, including any reported through
+   * `onScopesChange` or `onBotUserChange` that `filters` does not show yet.
+   * The bot-user box and the scope selection are emptied at once.
+   */
   onClearFilters: () => void;
 };
 
@@ -179,8 +183,18 @@ function reportScopes(
  * before the URL catches up keeps the first. `onScopesChange` still gets the
  * whole new selection each time. The URL catching up to an earlier selection
  * leaves the later ticks in place, while any other change to `filters.scopes`
- * (Back / Forward, "Clear filters", a hand-edited URL) re-seeds the selection
- * from it, as the bot-user box does.
+ * (Back / Forward, a hand-edited URL) re-seeds the selection from it, as the
+ * bot-user box does.
+ *
+ * "Clear filters" empties the selection at once, as it empties the bot-user
+ * box, including a tick that has not reached the URL yet: the clear's
+ * navigation drops the tick's, so `filters.scopes` would never change to
+ * re-seed it, and the badge would stay over a list it does not filter. Any
+ * other change made before the URL catches up — a sort, a bot-user filter —
+ * is expected to carry the ticks still on their way (as
+ * {@link useServiceTokenFilters} does), so the URL then reaches the selection
+ * shown. Either way, once no navigation is in flight the selection matches the
+ * URL.
  *
  * Other filter controls belong in the `controls` row, between the "Scopes"
  * picker and "Clear filters".
@@ -273,10 +287,15 @@ export default function ServiceTokenFilters({
     scopesTriggerRef.current?.focus();
   };
 
+  // The scope selection is emptied at once, as a report of no scopes, so a
+  // tick whose navigation the clear's drops is not left showing over a list
+  // that ignores it, and the URL reaching the clear is not taken for a change
+  // from outside.
   const handleClear = () => {
     setDraft('');
     setExact(false);
     setError(null);
+    setScopeSelection((selection) => reportScopes(selection, NO_SCOPES));
     onClearFilters();
   };
 
