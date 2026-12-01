@@ -6,11 +6,13 @@
  * Every sort or filter change is a new listing query. These tests hold that
  * listing's reply to see what the page shows meanwhile: the previous rows, in
  * a table that stays mounted and is marked busy, not "Loading service
- * tokens…". The other page states, which need no network, are in
+ * tokens…". They can also hold the URL itself, which follows a push only after
+ * the navigation's server round trip, to see that changes made meanwhile build
+ * on each other. The other page states, which need no network, are in
  * `ServiceTokenPageClient.test.tsx`.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -27,18 +29,39 @@ import {
 
 // The page's URL, held outside React and updated by `router.push` the way the
 // App Router's is, so a header click or a filter re-renders the page with the
-// new query string.
+// new query string. `holdPushes()` stands in for the navigation's server round
+// trip: pushes from then on wait in order until `commitNextPush()` applies the
+// oldest.
 const location = vi.hoisted(() => {
   let search = new URLSearchParams();
+  let heldPushes: string[] | null = null;
   const listeners = new Set<() => void>();
   const set = (query: string) => {
     search = new URLSearchParams(query);
     for (const listener of listeners) listener();
   };
+  const apply = (href: string) => set(new URL(href, 'http://localhost').search);
   return {
     getSearch: () => search,
     set,
-    push: (href: string) => set(new URL(href, 'http://localhost').search),
+    push: (href: string) => {
+      if (heldPushes) {
+        heldPushes.push(href);
+      } else {
+        apply(href);
+      }
+    },
+    holdPushes: () => {
+      heldPushes = [];
+    },
+    commitNextPush: () => {
+      const href = heldPushes?.shift();
+      if (href === undefined) throw new Error('No push is waiting');
+      apply(href);
+    },
+    releasePushes: () => {
+      heldPushes = null;
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -107,11 +130,13 @@ function json(body: unknown, status = 200, headers?: HeadersInit): Response {
  *
  * `holdListings()` holds every listing request from then on until the
  * function it returns is called, which answers them, or answers them with
- * `failure` instead when given.
+ * `failure` instead when given. `listingRequests()` gives the URL of every
+ * listing request so far, in order.
  */
 function fakeGafaelfawr() {
   let held: Promise<{ status: number; message: string } | undefined> | null =
     null;
+  const listingRequests: URL[] = [];
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const url = new URL(String(input), 'http://localhost');
@@ -120,6 +145,7 @@ function fakeGafaelfawr() {
         return json(loginInfo);
       }
       if (method === 'GET' && url.pathname === `${BASE_PATH}/tokens`) {
+        listingRequests.push(url);
         const failure = held ? await held : undefined;
         if (failure) {
           return json(
@@ -140,6 +166,7 @@ function fakeGafaelfawr() {
   vi.stubGlobal('fetch', fetchMock);
 
   return {
+    listingRequests: (): readonly URL[] => listingRequests,
     holdListings(): (failure?: { status: number; message: string }) => void {
       let release: (failure?: { status: number; message: string }) => void =
         () => {};
@@ -205,6 +232,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  location.releasePushes();
   vi.unstubAllGlobals();
 });
 
@@ -372,5 +400,37 @@ describe('ServiceTokenPageClient loading a new listing', () => {
     expect(screen.getByText('Invalid cursor')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('ServiceTokenPageClient ticking scopes before the URL follows', () => {
+  test('keeps both of two quick scope ticks, in the URL and the listing', async () => {
+    const user = userEvent.setup();
+    const gafaelfawr = await renderLoaded();
+    const scopeItem = (name: string) =>
+      screen.getByRole('menuitemcheckbox', { name });
+
+    location.holdPushes();
+    await user.click(screen.getByRole('button', { name: 'Scopes' }));
+    await user.click(
+      await screen.findByRole('menuitemcheckbox', { name: 'read:tap' })
+    );
+    await user.click(scopeItem('exec:notebook'));
+
+    // The URL reaches the first tick while the second is still on its way.
+    act(() => location.commitNextPush());
+    expect(location.getSearch().getAll('scope')).toEqual(['read:tap']);
+    expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'true');
+
+    act(() => location.commitNextPush());
+    expect(location.getSearch().getAll('scope')).toEqual([
+      'read:tap',
+      'exec:notebook',
+    ]);
+    await waitFor(() =>
+      expect(
+        gafaelfawr.listingRequests().at(-1)?.searchParams.getAll('scope')
+      ).toEqual(['read:tap', 'exec:notebook'])
+    );
   });
 });
