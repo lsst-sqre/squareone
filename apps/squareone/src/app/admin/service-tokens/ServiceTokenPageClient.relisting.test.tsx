@@ -450,7 +450,7 @@ describe('ServiceTokenPageClient loading a new listing', () => {
     expect(isBusy()).toBe(false);
   });
 
-  test('disables "Load more" and Delete until the new rows arrive', async () => {
+  test('holds back "Load more" and Delete until the new rows arrive', async () => {
     const user = userEvent.setup();
     const gafaelfawr = await renderLoaded();
     const loadMore = () => screen.getByRole('button', { name: /load more/i });
@@ -460,13 +460,16 @@ describe('ServiceTokenPageClient loading a new listing', () => {
     const release = gafaelfawr.holdListings();
     await user.click(screen.getByRole('button', { name: /^Created/ }));
 
-    expect(loadMore()).toBeDisabled();
+    // "Load more" is pending, which keeps it focusable; Delete is disabled.
+    expect(loadMore()).toHaveAttribute('aria-disabled', 'true');
     for (const button of deleteButtons()) {
       expect(button).toBeDisabled();
     }
 
     release();
-    await waitFor(() => expect(loadMore()).toBeEnabled());
+    await waitFor(() =>
+      expect(loadMore()).not.toHaveAttribute('aria-disabled')
+    );
     for (const button of deleteButtons()) {
       expect(button).toBeEnabled();
     }

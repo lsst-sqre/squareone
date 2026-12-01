@@ -378,7 +378,7 @@ describe('ServiceTokensTableView placeholder rows', () => {
     expect(listing()).toHaveAttribute('aria-busy', 'false');
   });
 
-  it('disables "Load more" while the rows are placeholders', async () => {
+  it('shows "Load more" pending, ignoring it, while the rows are placeholders', async () => {
     const user = userEvent.setup();
     const onLoadMore = vi.fn();
     render(
@@ -391,8 +391,10 @@ describe('ServiceTokensTableView placeholder rows', () => {
       />
     );
 
+    // Pending (aria-disabled), not natively disabled, so it keeps focus.
     const loadMore = screen.getByRole('button', { name: /load more/i });
-    expect(loadMore).toBeDisabled();
+    expect(loadMore).toHaveAttribute('aria-disabled', 'true');
+    expect(loadMore).toHaveAttribute('aria-busy', 'true');
     await user.click(loadMore);
     expect(onLoadMore).not.toHaveBeenCalled();
   });

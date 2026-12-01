@@ -165,8 +165,8 @@ type ServiceTokenListingProps = {
  * Only the first load, with no listing yet, shows a loading message, including
  * while its request waits offline. A new sort or filters is a new listing
  * query, but while it loads the previous listing's rows stay in the table as
- * placeholders (marked busy, with "Load more" and Delete disabled), so the
- * table stays mounted and a header that was just activated keeps keyboard
+ * placeholders (marked busy, with "Load more" pending and Delete disabled), so
+ * the table stays mounted and a header that was just activated keeps keyboard
  * focus.
  *
  * A failure takes the table's place ({@link ListingFailure}) only when there

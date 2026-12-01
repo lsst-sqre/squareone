@@ -37,8 +37,9 @@ export type ServiceTokensTableViewProps = {
    * Whether `tokens` are the previous listing's, kept on screen while the
    * caller loads a listing with a new sort or filters. The table stays
    * mounted, so a header keeps focus, but is marked busy (`aria-busy`) with
-   * its rows dimmed, and "Load more" and each row's Delete are disabled until
-   * the caller passes the new listing's rows. When the previous listing was
+   * its rows dimmed, "Load more" is pending (ignoring presses, but keeping
+   * focus), and each row's Delete is disabled until the caller passes the new
+   * listing's rows. When the previous listing was
    * empty, the table body says the listing is loading rather than showing
    * `emptyContent`, which would describe the new listing before it arrives.
    */
@@ -393,8 +394,9 @@ function makeColumns(
  * the caller loads a new sort or filters. The table stays mounted rather than
  * giving way to a loading message, so a header that was just activated keeps
  * keyboard focus, and the sort headers stay usable. The table is marked busy
- * (`aria-busy`) and its rows dimmed, and "Load more" (shown pending) and each
- * row's Delete are disabled, so nobody acts on rows about to be replaced. With
+ * (`aria-busy`) and its rows dimmed, "Load more" is pending (it ignores
+ * presses but keeps keyboard focus), and each row's Delete is disabled, so
+ * nobody acts on rows about to be replaced. With
  * no placeholder rows (the previous listing was empty), the table body says
  * "Loading service tokens…" instead of `emptyContent`, so leaving an empty
  * filtered listing never claims the next listing is empty too.
@@ -590,8 +592,8 @@ export default function ServiceTokensTableView({
             : {})}
           getRowId={(token) => token.token}
           hasMore={hasMore}
-          // Pending, and so disabled, while the rows are placeholders: their
-          // next page belongs to a listing that is about to be replaced.
+          // Pending, so ignoring presses, while the rows are placeholders:
+          // their next page belongs to a listing that is about to be replaced.
           isLoadingMore={isLoadingMore || isPlaceholderData}
           onLoadMore={handleLoadMore}
           aria-label="Service tokens"

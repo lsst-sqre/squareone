@@ -135,11 +135,18 @@ export type DataTableProps<TData extends RowData> = {
    * Invoked when the user activates "Load more". The caller owns fetching
    * the next page and appending it to `data`; the table never loads data
    * itself.
+   *
+   * Keyboard focus survives paging: when the footer goes away (no more pages)
+   * while its button holds focus, the table moves focus to the first row that
+   * last "Load more" appended, so the next Tab continues into the new rows.
    */
   onLoadMore?: () => void;
   /**
    * Whether a "Load more" request is currently in flight. Loading is owned
-   * by the caller; the table only reflects it on the button.
+   * by the caller; the table only reflects it on the button, which shows a
+   * spinner and is marked `aria-disabled` and `aria-busy`. It stays focusable
+   * (not natively `disabled`, which would drop keyboard focus) and ignores
+   * activation until this clears.
    */
   isLoadingMore?: boolean;
   /** Label for the "Load more" button. */
@@ -246,6 +253,17 @@ function createSelectionColumn<TData extends RowData>(
       />
     ),
   };
+}
+
+/**
+ * The table's body rows that can take focus, one per data row in display
+ * order: every row, or each detail-row pair's primary row. They carry
+ * `tabIndex={-1}`, so script can focus them but Tab passes over them.
+ */
+function focusableBodyRows(table: HTMLTableElement): HTMLTableRowElement[] {
+  return Array.from(table.tBodies).flatMap((tbody) =>
+    Array.from(tbody.rows).filter((row) => row.hasAttribute('tabindex'))
+  );
 }
 
 /** Body-cell class, honoring the column's `meta.align` opt-in. */
@@ -384,6 +402,49 @@ export function DataTable<TData extends RowData>({
   const columnCount = table.getAllLeafColumns().length || 1;
   const showLoadMore = hasMore && typeof onLoadMore === 'function';
 
+  const tableRef = React.useRef<HTMLTableElement>(null);
+  // How many rows were loaded when "Load more" was last activated: the rows
+  // from that index on are the ones it appended.
+  const appendFromRef = React.useRef<number | null>(null);
+  // Whether "Load more" held keyboard focus as the footer went away.
+  const loadMoreHadFocusRef = React.useRef(false);
+
+  const handleLoadMore = () => {
+    appendFromRef.current = data.length;
+    onLoadMore?.();
+  };
+
+  // A ref's cleanup runs as the button unmounts but before it leaves the
+  // page, so it can still tell whether the button holds focus. The button
+  // stays mounted, and keeps its focus, while a page loads (it is only marked
+  // pending), so this matters only when the footer goes away.
+  const loadMoreRef = React.useCallback((button: HTMLButtonElement | null) => {
+    if (button === null) return undefined;
+    return () => {
+      loadMoreHadFocusRef.current =
+        button === button.ownerDocument.activeElement;
+    };
+  }, []);
+
+  // When the footer goes away (the last page has arrived) while its button
+  // held focus, focus would otherwise drop to the page body. Move it to the
+  // first appended row instead (the last row, if none was appended), so the
+  // next Tab continues into the new rows.
+  React.useLayoutEffect(() => {
+    if (showLoadMore) return;
+    const hadFocus = loadMoreHadFocusRef.current;
+    const appendFrom = appendFromRef.current ?? rows.length;
+    loadMoreHadFocusRef.current = false;
+    appendFromRef.current = null;
+    if (!hadFocus || tableRef.current === null) return;
+
+    // Appended rows are the ones past `appendFrom` in `data`, which a
+    // client-side sort may have spread through the table.
+    const appended = rows.findIndex((row) => row.index >= appendFrom);
+    const position = appended === -1 ? rows.length - 1 : appended;
+    focusableBodyRows(tableRef.current)[position]?.focus();
+  }, [showLoadMore, rows]);
+
   const wrapperClassName = [styles.wrapper, className]
     .filter(Boolean)
     .join(' ');
@@ -391,6 +452,7 @@ export function DataTable<TData extends RowData>({
   return (
     <div className={wrapperClassName}>
       <table
+        ref={tableRef}
         className={styles.table}
         aria-label={caption ? undefined : ariaLabel}
       >
@@ -463,7 +525,8 @@ export function DataTable<TData extends RowData>({
           // the pair reads as one unit.
           rows.map((row) => (
             <tbody key={row.id} className={styles.rowGroup}>
-              <tr className={styles.primaryRow}>
+              {/* Focusable from script only; see focusableBodyRows. */}
+              <tr className={styles.primaryRow} tabIndex={-1}>
                 {row.getAllCells().map((cell) => (
                   <td key={cell.id} className={bodyCellClassName(cell)}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -480,7 +543,8 @@ export function DataTable<TData extends RowData>({
         ) : (
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} className={styles.row}>
+              // Focusable from script only; see focusableBodyRows.
+              <tr key={row.id} className={styles.row} tabIndex={-1}>
                 {row.getAllCells().map((cell) => (
                   <td key={cell.id} className={bodyCellClassName(cell)}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -495,11 +559,15 @@ export function DataTable<TData extends RowData>({
       {showLoadMore ? (
         <div className={styles.footer}>
           <Button
+            ref={loadMoreRef}
             appearance="outline"
             tone="secondary"
             size="sm"
-            onClick={onLoadMore}
+            onClick={handleLoadMore}
             loading={isLoadingMore}
+            // Pending, not disabled, while a page loads: a disabled button
+            // drops keyboard focus.
+            focusableWhenLoading
           >
             {loadMoreLabel}
           </Button>
