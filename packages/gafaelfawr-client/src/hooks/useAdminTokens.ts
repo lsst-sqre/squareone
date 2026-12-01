@@ -19,7 +19,19 @@ import { useGafaelfawrUrl } from './useGafaelfawrUrl';
 export type UseAdminTokensReturn = {
   /** Flattened array of all loaded tokens */
   tokens: TokenInfo[] | undefined;
-  /** Whether the initial query is loading */
+  /**
+   * Whether there is no listing to show yet: no `tokens` and no `error`. Set
+   * from the first load until its first page arrives or it fails, including
+   * while that request is paused for want of a network connection, when
+   * `isLoading` is `false`. Gate a loading state on this rather than on
+   * `isLoading`, or an offline first load reads as an empty listing. Not set
+   * while placeholder data stands in for a new listing (`isPlaceholderData`).
+   */
+  isPending: boolean;
+  /**
+   * Whether the first load's request is in flight. Unlike `isPending`, not
+   * set while that request is paused offline.
+   */
   isLoading: boolean;
   /** Whether any page is currently loading */
   isFetching: boolean;
@@ -30,13 +42,15 @@ export type UseAdminTokensReturn = {
    * kept on screen as placeholder data while a listing with new filters loads
    * its first page. `loadMore` does nothing meanwhile, since those pages are
    * about to be replaced. Always `false` on the first load, which has no
-   * previous listing to show (`isLoading` is `true` instead).
+   * previous listing to show (`isPending` is `true` instead). The previous
+   * listing may have been empty, so an empty `tokens` here says nothing about
+   * the new listing.
    */
   isPlaceholderData: boolean;
   /**
    * Whether the loaded pages are being refetched in the background, as after a
    * delete or a creation invalidates the listing, or `refetch`. Not set by the
-   * first load (`isLoading`), a next-page fetch (`isLoadingMore`), or a new
+   * first load (`isPending`), a next-page fetch (`isLoadingMore`), or a new
    * listing loading behind placeholder data (`isPlaceholderData`). The rows
    * may be stale meanwhile: `loadMore` does nothing, since a next-page fetch
    * would cancel the refetch and append to the stale pages.
@@ -73,7 +87,8 @@ export type UseAdminTokensReturn = {
  * pagination. Until a new listing's first page arrives, the previous
  * listing's tokens stay in place as placeholder data (`isPlaceholderData`),
  * so a table can stay mounted across a sort or filter change instead of
- * dropping back to a loading state.
+ * dropping back to a loading state. Until the first listing arrives,
+ * `isPending` is set, even while the request waits for the network.
  *
  * @endpoint GET /auth/api/v1/tokens
  *
@@ -85,10 +100,10 @@ export type UseAdminTokensReturn = {
  * @example
  * ```tsx
  * function ServiceTokens() {
- *   const { tokens, isLoading, error, hasMore, loadMore, totalCount } =
+ *   const { tokens, isPending, error, hasMore, loadMore, totalCount } =
  *     useAdminTokens({ tokenType: 'service', sort: 'username', order: 'asc' });
  *
- *   if (isLoading) return <div>Loading…</div>;
+ *   if (isPending) return <div>Loading…</div>;
  *   if (error) return <div>{error.message}</div>;
  *
  *   return (
@@ -112,6 +127,7 @@ export function useAdminTokens(
   const {
     data,
     error,
+    isPending,
     isLoading,
     isFetching,
     isFetchingNextPage,
@@ -150,6 +166,7 @@ export function useAdminTokens(
 
   return {
     tokens: data?.pages.flatMap((page) => page.tokens),
+    isPending,
     isLoading,
     isFetching,
     isLoadingMore: isFetchingNextPage,

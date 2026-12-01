@@ -6,13 +6,19 @@
  * Every sort or filter change is a new listing query. These tests hold that
  * listing's reply to see what the page shows meanwhile: the previous rows, in
  * a table that stays mounted and is marked busy, not "Loading service
- * tokens…". They can also hold the URL itself, which follows a push only after
- * the navigation's server round trip, to see that changes made meanwhile build
- * on each other. The other page states, which need no network, are in
+ * tokens…", and never an empty-list message for a listing still on its way.
+ * They can also hold the URL itself, which follows a push only after the
+ * navigation's server round trip, to see that changes made meanwhile build on
+ * each other, or take the browser offline, to see that a paused first load
+ * still reads as loading. The other page states, which need no network, are in
  * `ServiceTokenPageClient.test.tsx`.
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -234,6 +240,8 @@ beforeEach(() => {
 afterEach(() => {
   location.releasePushes();
   vi.unstubAllGlobals();
+  // A test that takes the browser offline must not leave it so.
+  onlineManager.setOnline(true);
 });
 
 describe('ServiceTokenPageClient loading a new listing', () => {
@@ -250,6 +258,26 @@ describe('ServiceTokenPageClient loading a new listing', () => {
       await screen.findByText('Showing 50 of 53 tokens')
     ).toBeInTheDocument();
     expect(isBusy()).toBe(false);
+  });
+
+  test('shows "Loading service tokens…", not an empty list, while the first load waits offline', async () => {
+    location.set('');
+    fakeGafaelfawr();
+    // TanStack Query pauses, rather than sends or fails, a request made
+    // offline.
+    onlineManager.setOnline(false);
+    renderPage();
+
+    expect(screen.getByText(/loading service tokens/i)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No service tokens exist.')
+    ).not.toBeInTheDocument();
+
+    act(() => onlineManager.setOnline(true));
+    expect(
+      await screen.findByText('Showing 50 of 53 tokens')
+    ).toBeInTheDocument();
   });
 
   test('keeps the previous rows on screen, busy, while a header click re-sorts', async () => {
@@ -363,6 +391,34 @@ describe('ServiceTokenPageClient loading a new listing', () => {
       await waitFor(() => expect(isBusy()).toBe(false));
     }
   );
+
+  test('says the new listing is loading, not empty, after leaving an empty filtered one', async () => {
+    const user = userEvent.setup();
+    const gafaelfawr = await renderLoaded('username_prefix=bot-zz');
+    expect(
+      within(table()).getByText('No service tokens match your filters.')
+    ).toBeInTheDocument();
+
+    const release = gafaelfawr.holdListings();
+    await user.click(screen.getByRole('button', { name: /clear filters/i }));
+
+    // The previous listing's emptiness stands in, but is not reported as the
+    // new listing's.
+    expect(isBusy()).toBe(true);
+    expect(within(table()).getByText(/loading service tokens/i)).toBeVisible();
+    expect(
+      screen.queryByText('No service tokens exist.')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No service tokens match your filters.')
+    ).not.toBeInTheDocument();
+
+    release();
+    expect(
+      await screen.findByText('Showing 50 of 53 tokens')
+    ).toBeInTheDocument();
+    expect(isBusy()).toBe(false);
+  });
 
   test('disables "Load more" and Delete until the new rows arrive', async () => {
     const user = userEvent.setup();

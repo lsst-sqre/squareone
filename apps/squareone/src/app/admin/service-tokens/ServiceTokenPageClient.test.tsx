@@ -104,6 +104,7 @@ function mockListing(
 ): UseAdminTokensReturn {
   return {
     tokens: [],
+    isPending: false,
     isLoading: false,
     isFetching: false,
     isLoadingMore: false,
@@ -249,12 +250,34 @@ describe('ServiceTokenPageClient listing', () => {
 
   test('shows a loading state before the first page arrives', () => {
     vi.mocked(useAdminTokens).mockReturnValue(
-      mockListing({ tokens: undefined, totalCount: null, isLoading: true })
+      mockListing({
+        tokens: undefined,
+        totalCount: null,
+        isPending: true,
+        isLoading: true,
+      })
     );
     render(<ServiceTokenPageClient />);
 
     expect(screen.getByText(/loading service tokens/i)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('shows the loading state, not an empty list, while the first load is paused offline', () => {
+    vi.mocked(useAdminTokens).mockReturnValue(
+      mockListing({
+        tokens: undefined,
+        totalCount: null,
+        isPending: true,
+        isLoading: false,
+      })
+    );
+    render(<ServiceTokenPageClient />);
+
+    expect(screen.getByText(/loading service tokens/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText('No service tokens exist.')
+    ).not.toBeInTheDocument();
   });
 
   test('keeps the previous rows, marked busy, while a new listing loads', () => {

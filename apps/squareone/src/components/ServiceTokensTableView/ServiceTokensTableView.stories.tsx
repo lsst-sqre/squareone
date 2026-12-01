@@ -225,6 +225,40 @@ export const LoadingNewListing: Story = {
 };
 
 /**
+ * Leaving an empty listing (a filter that matched nothing, say): the previous
+ * listing has no rows to stand in, so the busy table's body says the new
+ * listing is loading, not the empty-listing message, which would speak for the
+ * new listing before it arrives.
+ */
+export const LoadingAfterEmptyListing: Story = {
+  name: 'Loading a new listing after an empty one',
+  args: {
+    tokens: [],
+    totalCount: 0,
+    sort: 'username',
+    order: 'asc',
+    onSortChange: fn(),
+    emptyContent: 'No service tokens match your filters.',
+    isPlaceholderData: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole('table', { name: 'Service tokens' });
+
+    await expect(table.closest('[aria-busy]')).toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
+    await expect(
+      within(table).getByText('Loading service tokens…')
+    ).toBeInTheDocument();
+    await expect(
+      canvas.queryByText('No service tokens match your filters.')
+    ).toBeNull();
+  },
+};
+
+/**
  * While the page refetches the same listing in the background (after a
  * delete, say), the rows stay as they are, neither dimmed nor busy. Each row's
  * Delete is unavailable (`aria-disabled`, opening no confirmation) and "Load

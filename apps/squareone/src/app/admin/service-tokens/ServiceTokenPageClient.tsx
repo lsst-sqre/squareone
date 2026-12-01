@@ -73,11 +73,12 @@ type ServiceTokenListingProps = {
  * The service-token list for one set of filters: fetches it from Gafaelfawr
  * and picks the state to render.
  *
- * Only the first load, with no listing yet, shows a loading message. A new
- * sort or filters is a new listing query, but while it loads the previous
- * listing's rows stay in the table as placeholders (marked busy, with "Load
- * more" and Delete disabled), so the table stays mounted and a header that was
- * just activated keeps keyboard focus.
+ * Only the first load, with no listing yet, shows a loading message, including
+ * while its request waits offline. A new sort or filters is a new listing
+ * query, but while it loads the previous listing's rows stay in the table as
+ * placeholders (marked busy, with "Load more" and Delete disabled), so the
+ * table stays mounted and a header that was just activated keeps keyboard
+ * focus.
  *
  * Gafaelfawr's failures here are not interchangeable:
  *
@@ -112,7 +113,7 @@ function ServiceTokenListing({
   const repertoireUrl = useRepertoireUrl();
   const {
     tokens,
-    isLoading,
+    isPending,
     isLoadingMore,
     isPlaceholderData,
     isRefetching,
@@ -129,7 +130,9 @@ function ServiceTokenListing({
 
   const errorStatus = error ? toGafaelfawrErrorInfo(error).status : null;
 
-  if (isLoading) {
+  // `isPending`, not `isLoading`: a first load paused for want of a network
+  // connection is not loading, but has no listing to show either.
+  if (isPending) {
     return <div className={styles.state}>Loading service tokens…</div>;
   }
   if (errorStatus === 403) {
