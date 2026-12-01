@@ -8,9 +8,10 @@
 // persona's own tokens, seeded lazily on first access.
 //
 // The store also holds service tokens for a set of bot users, seeded on first
-// use of the store, which back the dev mock of the admin token listing
-// (`GET /auth/api/v1/tokens`). They live in the same per-username collections
-// so the per-user mocks can delete and create bot tokens against them.
+// use of the store, which back the dev mocks of the admin token listing and
+// creation (`GET` / `POST /auth/api/v1/tokens`). They live in the same
+// per-username collections so the per-user mocks can delete bot tokens, and a
+// service token created through the admin mock is listed beside them.
 //
 // Beside them sits a `github` token minted by GitHub Actions token exchange,
 // owned by the bot user of a project the dev GitHub projects store seeds, so
@@ -20,6 +21,7 @@
 // production build.
 
 import {
+  type AdminTokenRequest,
   type CreateTokenRequest,
   mockGitHubTokens,
   type TokenInfo,
@@ -328,6 +330,40 @@ export function addDevUserToken(
     parent: null,
   };
   collection(username).unshift(record);
+  return record;
+}
+
+/**
+ * Create a new service token for a bot user and return the created record.
+ *
+ * Mirrors `POST /auth/api/v1/tokens` (the admin token creation) for a service
+ * token: the server assigns the key and creation time, and a service token
+ * never has a name. A bot user seen for the first time gets a collection
+ * holding just this token, not a persona's seeded tokens, so it is listed like
+ * the seeded bots. Callers that need the one-time full token string derive it
+ * from the returned key.
+ */
+export function addDevServiceToken(request: AdminTokenRequest): TokenInfo {
+  ensureBotTokensSeeded();
+  const now = Math.floor(Date.now() / 1000);
+  const record: TokenInfo = {
+    username: request.username,
+    token_type: 'service',
+    service: null,
+    scopes: [...request.scopes],
+    created: now,
+    expires: request.expires ?? null,
+    token: generateTokenKey(),
+    token_name: null,
+    last_used: null,
+    parent: null,
+  };
+  const tokens = tokensByUser.get(request.username);
+  if (tokens) {
+    tokens.unshift(record);
+  } else {
+    tokensByUser.set(request.username, [record]);
+  }
   return record;
 }
 

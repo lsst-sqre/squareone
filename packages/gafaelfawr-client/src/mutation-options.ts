@@ -90,8 +90,9 @@ export const createTokenMutationConfig = {
  *
  * Mirrors {@link createTokenMutationConfig} but targets the admin
  * `POST {base}/tokens` route (the bot username travels in the body) and forwards
- * optional identity metadata for the bot user. On success, only the bot user's
- * token list needs invalidating — the admin's own token history is unaffected.
+ * optional identity metadata for the bot user. On success, the bot user's token
+ * list and every admin token listing need invalidating, so the new token shows
+ * up in the service-token list; the admin's own token history is unaffected.
  *
  * Usage with useMutation:
  * ```ts
@@ -140,9 +141,14 @@ export const createServiceTokenMutationConfig = {
   /**
    * Returns mutation keys to invalidate on success.
    * The caller should use these to invalidate the query cache.
+   *
+   * The admin token listings are named by their root key, which covers every
+   * listing whatever its filters, since the new token may belong in any of
+   * them.
    */
   getInvalidateKeys: (username: string) => [
     gafaelfawrKeys.tokensList(username),
+    gafaelfawrKeys.adminTokens(),
   ],
 };
 

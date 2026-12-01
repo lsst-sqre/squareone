@@ -1,9 +1,10 @@
 /**
- * Mock of the Gafaelfawr admin token listing.
- * GET /auth/api/v1/tokens
+ * Mock of the Gafaelfawr admin token endpoints.
+ * GET  /auth/api/v1/tokens  (list every user's tokens)
+ * POST /auth/api/v1/tokens  (create a service token)
  * (rewritten to /api/dev/gafaelfawr/v1/tokens)
  *
- * Lists the tokens of every user in the dev token store — the seeded bot
+ * GET lists the tokens of every user in the dev token store — the seeded bot
  * service tokens plus the tokens of the personas used so far — the way the
  * handler added in lsst-sqre/gafaelfawr#1540 does, so `useAdminTokens()` and
  * the `/admin/service-tokens` list work without a live Gafaelfawr:
@@ -20,11 +21,20 @@
  *
  * The listing logic lives in `@/lib/mocks/adminTokenListing`.
  *
+ * POST creates a service token for a bot user in the same store, so a token
+ * created on `/admin/service-tokens/new` shows up in the list: 401 when logged
+ * out, 403 without `admin:token`, 422 for a body that fails
+ * `AdminTokenRequestSchema`, and otherwise 201 with the one-time token string
+ * (`NewToken`) and a `Location` header naming the new token.
+ *
  * This file is only built into the development server (see `next.config.js`
  * `pageExtensions`), so it never reaches the production bundle.
  */
 
-import type { TokenInfo } from '@lsst-sqre/gafaelfawr-client';
+import {
+  AdminTokenRequestSchema,
+  type TokenInfo,
+} from '@lsst-sqre/gafaelfawr-client';
 import { NextResponse } from 'next/server';
 
 import {
@@ -35,7 +45,10 @@ import {
   listAdminTokens,
   parseAdminTokenListParams,
 } from '@/lib/mocks/adminTokenListing';
-import { getAllDevTokens } from '@/lib/mocks/userTokensStore';
+import {
+  addDevServiceToken,
+  getAllDevTokens,
+} from '@/lib/mocks/userTokensStore';
 
 import { denyUnlessTokenAdmin, errorResponse } from './authz.dev';
 
@@ -80,4 +93,51 @@ export async function GET(request: Request) {
     headers.set('X-Total-Count', String(result.totalCount));
   }
   return NextResponse.json(result.tokens.map(withoutNulls), { headers });
+}
+
+export async function POST(request: Request) {
+  const denied = denyUnlessTokenAdmin();
+  if (denied) {
+    return denied;
+  }
+
+  // Gafaelfawr answers a malformed or schema-invalid body with a 422, so parse
+  // defensively rather than letting request.json() throw a 500 or storing an
+  // unvalidated token.
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return errorResponse(422, 'Invalid JSON body', 'value_error', ['body']);
+  }
+
+  const parsed = AdminTokenRequestSchema.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return errorResponse(
+      422,
+      issue?.message ?? 'Invalid token creation request',
+      issue?.code ?? 'value_error',
+      [
+        'body',
+        ...(issue?.path ?? []).filter(
+          (segment): segment is string | number => typeof segment !== 'symbol'
+        ),
+      ]
+    );
+  }
+
+  const created = addDevServiceToken(parsed.data);
+
+  // Gafaelfawr returns the one-time full token string, not the stored record.
+  // The stored 22-character key stands in for the key half of `gt-<key>.<secret>`.
+  return NextResponse.json(
+    { token: `gt-${created.token}.mock-secret-value` },
+    {
+      status: 201,
+      headers: {
+        Location: `/auth/api/v1/users/${encodeURIComponent(created.username)}/tokens/${created.token}`,
+      },
+    }
+  );
 }

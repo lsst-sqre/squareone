@@ -1,4 +1,8 @@
 import {
+  type AdminTokenRequest,
+  CreateTokenResponseSchema,
+  createServiceToken,
+  ErrorResponseSchema,
   fetchAdminTokens,
   type TokenInfo,
   TokenInfoSchema,
@@ -12,7 +16,7 @@ import {
   resetDevUserTokens,
 } from '@/lib/mocks/userTokensStore';
 
-import { GET } from './route.dev';
+import { GET, POST } from './route.dev';
 
 const ORIGIN = 'http://localhost:3000';
 // Next.js hands the handler the rewritten URL.
@@ -212,6 +216,147 @@ describe('GET /api/dev/gafaelfawr/v1/tokens listing', () => {
     ).json()) as TokenInfo[];
 
     expect(tokens.map((token) => token.token)).not.toContain(mobu.token);
+  });
+});
+
+/** POST `body` to the mock, as JSON unless it is already a string. */
+function post(body: unknown) {
+  return POST(
+    new Request(ROUTE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+  );
+}
+
+/** A valid service-token creation request, as the /new page sends it. */
+const SERVICE_TOKEN_REQUEST: AdminTokenRequest = {
+  username: 'bot-new-service',
+  token_type: 'service',
+  scopes: ['exec:notebook', 'read:tap'],
+  expires: null,
+};
+
+describe('POST /api/dev/gafaelfawr/v1/tokens authorization', () => {
+  it('answers 401 when the dev session is logged out', async () => {
+    setDevState({ loggedIn: false });
+
+    const response = await post(SERVICE_TOKEN_REQUEST);
+
+    expect(response.status).toBe(401);
+  });
+
+  it('answers 403 with an ErrorModel body without admin:token', async () => {
+    setDevState({ scopes: ['admin:oidc', 'read:tap'] });
+
+    const response = await post(SERVICE_TOKEN_REQUEST);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      detail: [
+        { loc: null, msg: 'Permission denied', type: 'permission_denied' },
+      ],
+    });
+    expect(
+      getAllDevTokens().some((token) => token.username === 'bot-new-service')
+    ).toBe(false);
+  });
+});
+
+describe('POST /api/dev/gafaelfawr/v1/tokens creation', () => {
+  it('creates a service token and returns the one-time token string', async () => {
+    const response = await post(SERVICE_TOKEN_REQUEST);
+
+    expect(response.status).toBe(201);
+    const { token } = CreateTokenResponseSchema.parse(await response.json());
+    const [created] = getAllDevTokens().filter(
+      (stored) => stored.username === 'bot-new-service'
+    );
+    // The token string is `gt-<key>.<secret>`, its key the stored token's.
+    expect(token).toMatch(new RegExp(`^gt-${created.token}\\.[^.]+$`));
+    expect(response.headers.get('Location')).toBe(
+      `/auth/api/v1/users/bot-new-service/tokens/${created.token}`
+    );
+  });
+
+  it('lists the created token in the admin listing', async () => {
+    await post({ ...SERVICE_TOKEN_REQUEST, expires: 2000000000 });
+
+    const tokens = (await (
+      await get('token_type=service&username=bot-new-service')
+    ).json()) as TokenInfo[];
+
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0]).toMatchObject({
+      username: 'bot-new-service',
+      token_type: 'service',
+      scopes: ['exec:notebook', 'read:tap'],
+      expires: 2000000000,
+    });
+  });
+
+  it('works end to end through the client’s createServiceToken', async () => {
+    // Route the real client's requests to the mock, as the dev rewrite does.
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+      POST(new Request(String(input), init))
+    );
+
+    const { token } = await createServiceToken(
+      { username: 'bot-mobu', token_type: 'service', scopes: ['read:tap'] },
+      'csrf-token',
+      `${ORIGIN}/auth/api/v1`
+    );
+
+    expect(token).toMatch(/^gt-/);
+    const mobu = getAllDevTokens().filter(
+      (stored) => stored.username === 'bot-mobu'
+    );
+    expect(mobu.some((stored) => token.startsWith(`gt-${stored.token}.`))).toBe(
+      true
+    );
+  });
+});
+
+describe('POST /api/dev/gafaelfawr/v1/tokens validation', () => {
+  it.each([
+    ['a user token type', { ...SERVICE_TOKEN_REQUEST, token_type: 'user' }],
+    ['no username', { token_type: 'service', scopes: [] }],
+    ['an empty username', { ...SERVICE_TOKEN_REQUEST, username: '' }],
+    ['scopes that are not a list', { ...SERVICE_TOKEN_REQUEST, scopes: 'x' }],
+    ['a zero uid', { ...SERVICE_TOKEN_REQUEST, uid: 0 }],
+  ])(
+    'answers 422 for a body with %s, storing nothing',
+    async (_label, body) => {
+      const before = getAllDevTokens().length;
+
+      const response = await post(body);
+
+      expect(response.status).toBe(422);
+      const detail = ErrorResponseSchema.parse(await response.json()).detail;
+      expect(Array.isArray(detail)).toBe(true);
+      expect(getAllDevTokens()).toHaveLength(before);
+    }
+  );
+
+  it('points the 422 at the offending body field', async () => {
+    const response = await post({
+      ...SERVICE_TOKEN_REQUEST,
+      token_type: 'user',
+    });
+
+    const body = (await response.json()) as {
+      detail: { loc: (string | number)[] }[];
+    };
+    expect(body.detail[0].loc).toEqual(['body', 'token_type']);
+  });
+
+  it('answers 422 for a body that is not JSON', async () => {
+    const response = await post('not json');
+
+    expect(response.status).toBe(422);
+    const body = (await response.json()) as { detail: { loc: string[] }[] };
+    expect(body.detail[0].loc).toEqual(['body']);
   });
 });
 

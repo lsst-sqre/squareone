@@ -63,7 +63,8 @@ module.exports = (phase) => {
           destination:
             '/api/dev/gafaelfawr/v1/users/:username/token-change-history',
         },
-        // Mock Gafaelfawr admin token listing (all users' tokens)
+        // Mock Gafaelfawr admin token listing (all users' tokens) / service
+        // token create
         {
           source: '/auth/api/v1/tokens',
           destination: '/api/dev/gafaelfawr/v1/tokens',

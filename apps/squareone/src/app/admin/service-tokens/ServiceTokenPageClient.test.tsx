@@ -401,6 +401,35 @@ describe('ServiceTokenPageClient bot-user filter', () => {
     ).toHaveAccessibleDescription(/.+/);
   });
 
+  test('pre-fills the exact bot user on the "Create a service token" link', () => {
+    mockSearchParams = new URLSearchParams({
+      username: 'bot-mobu',
+      sort: 'created',
+      scope: 'read:tap',
+    });
+    renderWithTokens(mockServiceTokens);
+
+    expect(
+      screen.getByRole('link', { name: 'Create a service token' })
+    ).toHaveAttribute('href', '/admin/service-tokens/new?username=bot-mobu');
+  });
+
+  test.each([
+    ['a prefix filter', { username_prefix: 'bot-mobu' }],
+    ['an invalid exact bot user', { username: 'mobu' }],
+    ['only a scope filter', { scope: 'read:tap' }],
+  ])(
+    'leaves the "Create a service token" link empty with %s',
+    (_label, params) => {
+      mockSearchParams = new URLSearchParams(params);
+      renderWithTokens(mockServiceTokens);
+
+      expect(
+        screen.getByRole('link', { name: 'Create a service token' })
+      ).toHaveAttribute('href', '/admin/service-tokens/new');
+    }
+  );
+
   test('says no token matches when a filtered list is empty', () => {
     mockSearchParams = new URLSearchParams({ username_prefix: 'bot-zz' });
     renderWithTokens([]);

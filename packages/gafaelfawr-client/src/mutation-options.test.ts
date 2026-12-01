@@ -107,7 +107,15 @@ describe('createServiceTokenMutationConfig', () => {
   it('invalidates the bot user token list on success', () => {
     expect(
       createServiceTokenMutationConfig.getInvalidateKeys('bot-example')
-    ).toEqual([gafaelfawrKeys.tokensList('bot-example')]);
+    ).toContainEqual(gafaelfawrKeys.tokensList('bot-example'));
+  });
+
+  it('invalidates every admin token listing on success', () => {
+    // A service token created on /admin/service-tokens/new must show up in the
+    // service-token list on returning to it, whatever that list's filters.
+    expect(
+      createServiceTokenMutationConfig.getInvalidateKeys('bot-example')
+    ).toContainEqual(gafaelfawrKeys.adminTokens());
   });
 });
 

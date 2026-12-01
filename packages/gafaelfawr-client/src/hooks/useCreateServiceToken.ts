@@ -61,8 +61,9 @@ export type UseCreateServiceTokenReturn = {
  * Mirrors {@link useCreateToken} but targets the admin
  * `POST /auth/api/v1/tokens` route (which requires the `admin:token` scope) and
  * creates `token_type: "service"` tokens for bot users. The CSRF token is
- * sourced from {@link useLoginInfo}, and the bot user's token list is
- * invalidated on success.
+ * sourced from {@link useLoginInfo}. On success, the bot user's token list and
+ * every admin token listing (`useAdminTokens`) are invalidated, so the
+ * new token shows up in the service-token list.
  *
  * @endpoint POST /auth/api/v1/tokens
  *
@@ -97,7 +98,7 @@ export function useCreateServiceToken(
   const mutation = useMutation({
     mutationFn: createServiceTokenMutationConfig.mutationFn,
     onSuccess: (_data, variables) => {
-      // Invalidate the bot user's token list
+      // Invalidate the bot user's token list and the admin token listings
       const keysToInvalidate =
         createServiceTokenMutationConfig.getInvalidateKeys(variables.username);
       keysToInvalidate.forEach((key) => {
