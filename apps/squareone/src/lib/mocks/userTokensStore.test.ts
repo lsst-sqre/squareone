@@ -81,6 +81,26 @@ describe('userTokensStore', () => {
     expect(a.token).not.toBe(b.token);
   });
 
+  it('gives every seeded persona token a distinct 22-character key', () => {
+    getDevUserTokens('vera');
+    getDevUserTokens('someone-else');
+    getDevUserTokens('rachel');
+    const keys = getAllDevTokens().map((token) => token.token);
+
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const key of keys) {
+      expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    }
+  });
+
+  it('seeds a persona the same keys again after a reset', () => {
+    getDevUserTokens('someone-else');
+    const keys = getDevUserTokens('vera').map((token) => token.token);
+    resetDevUserTokens();
+
+    expect(getDevUserTokens('vera').map((token) => token.token)).toEqual(keys);
+  });
+
   it('deletes a token by key and reports whether one was removed', () => {
     const [first] = getDevUserTokens('vera');
 
@@ -89,6 +109,14 @@ describe('userTokensStore', () => {
 
     // A second delete of the same key is a no-op.
     expect(deleteDevUserToken('vera', first.token)).toBe(false);
+  });
+
+  it('does not seed tokens for a username a delete names for the first time', () => {
+    const [veraToken] = getDevUserTokens('vera');
+    const before = getAllDevTokens();
+
+    expect(deleteDevUserToken('nobody', veraToken.token)).toBe(false);
+    expect(getAllDevTokens()).toEqual(before);
   });
 });
 

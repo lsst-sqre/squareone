@@ -5,7 +5,7 @@
 // `/settings/tokens/new` render and their list / create / detail / delete
 // flows are exercisable end-to-end without a live Gafaelfawr. The store is
 // keyed by username so switching personas from the `/dev` panel yields that
-// persona's own tokens, seeded lazily on first access.
+// persona's own tokens, seeded lazily on first access other than a delete.
 //
 // The store also holds service tokens for a set of bot users, seeded on first
 // use of the store, which back the dev mocks of the admin token listing and
@@ -22,7 +22,7 @@ import type {
   TokenInfo,
 } from '@lsst-sqre/gafaelfawr-client';
 
-/** Per-username token collections, seeded lazily on first access. */
+/** Per-username token collections, seeded lazily (see `collection`). */
 const tokensByUser = new Map<string, TokenInfo[]>();
 
 /** Whether the bot users' service tokens have been seeded into the store. */
@@ -121,6 +121,29 @@ function seededRandom(seed: number): () => number {
 }
 
 /**
+ * Return a generator of realistic-looking 22-character token keys, drawn from
+ * a seeded pseudo-random stream so the same seed yields the same keys.
+ */
+function seededKeyGenerator(seed: number): () => string {
+  const random = seededRandom(seed);
+  return () =>
+    Array.from(
+      { length: 22 },
+      () => KEY_ALPHABET[Math.floor(random() * KEY_ALPHABET.length)]
+    ).join('');
+}
+
+/** Hash a string to a 32-bit seed (FNV-1a). */
+function hashString(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
  * Build the bot users' service tokens.
  *
  * Bots are interleaved round-robin and each consecutive pair of tokens shares
@@ -130,12 +153,7 @@ function seededRandom(seed: number): () => number {
  */
 function seedServiceTokens(): TokenInfo[] {
   const now = Math.floor(Date.now() / 1000);
-  const random = seededRandom(57284);
-  const generateKey = () =>
-    Array.from(
-      { length: 22 },
-      () => KEY_ALPHABET[Math.floor(random() * KEY_ALPHABET.length)]
-    ).join('');
+  const generateKey = seededKeyGenerator(57284);
 
   const maxCount = Math.max(...SERVICE_TOKEN_BOTS.map((bot) => bot.count));
   const tokens: TokenInfo[] = [];
@@ -199,9 +217,16 @@ function generateTokenKey(): string {
   return key.slice(0, 22);
 }
 
-/** Build the seed set of tokens for a freshly-encountered username. */
+/**
+ * Build the seed set of tokens for a freshly-encountered username.
+ *
+ * The keys are derived from the username, so each persona's keys differ from
+ * every other user's (barring a 32-bit hash collision) and a persona gets the
+ * same keys whichever users the store saw first, and again after a reset.
+ */
 function seedTokens(username: string): TokenInfo[] {
   const now = Math.floor(Date.now() / 1000);
+  const generateKey = seededKeyGenerator(hashString(username));
   return [
     {
       username,
@@ -210,7 +235,7 @@ function seedTokens(username: string): TokenInfo[] {
       scopes: ['read:tap'],
       created: now - 86400 * 30,
       expires: now + 86400 * 335,
-      token: 'gtuser1234567890ab1cd0',
+      token: generateKey(),
       token_name: 'TAP access token',
       last_used: now - 3600,
       parent: null,
@@ -222,7 +247,7 @@ function seedTokens(username: string): TokenInfo[] {
       scopes: ['read:tap', 'read:image'],
       created: now - 86400 * 7,
       expires: null,
-      token: 'gtmytoken12345678abcd0',
+      token: generateKey(),
       token_name: 'CI Pipeline Token',
       last_used: null,
       parent: null,
@@ -234,7 +259,7 @@ function seedTokens(username: string): TokenInfo[] {
       scopes: ['read:tap', 'exec:notebook', 'read:image'],
       created: now - 86400,
       expires: now + 86400 * 6,
-      token: 'gtsession1234567890abc',
+      token: generateKey(),
       token_name: null,
       last_used: now - 60,
       parent: null,
@@ -352,10 +377,16 @@ export function addDevServiceToken(request: AdminTokenRequest): TokenInfo {
 /**
  * Delete (revoke) a token by key. Returns true if a token was removed.
  *
- * Mirrors `DELETE /auth/api/v1/users/:username/tokens/:key`.
+ * Mirrors `DELETE /auth/api/v1/users/:username/tokens/:key`. Unlike a read, a
+ * delete never seeds a persona's tokens: a username the store has not seen has
+ * no tokens to remove.
  */
 export function deleteDevUserToken(username: string, key: string): boolean {
-  const tokens = collection(username);
+  ensureServiceTokensSeeded();
+  const tokens = tokensByUser.get(username);
+  if (!tokens) {
+    return false;
+  }
   const index = tokens.findIndex((token) => token.token === key);
   if (index === -1) {
     return false;
