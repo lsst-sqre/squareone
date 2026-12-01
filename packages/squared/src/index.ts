@@ -42,6 +42,7 @@ export {
   TimezoneSelector,
 } from './components/DateTimePicker';
 export type {
+  DropdownMenuCheckboxItemProps,
   DropdownMenuContentProps,
   DropdownMenuItemProps,
   DropdownMenuLabelProps,

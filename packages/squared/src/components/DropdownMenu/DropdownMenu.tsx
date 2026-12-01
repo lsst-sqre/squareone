@@ -1,5 +1,5 @@
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import React, { forwardRef } from 'react';
 import styles from './DropdownMenu.module.css';
 
@@ -119,6 +119,62 @@ const DropdownMenuItem = forwardRef<HTMLDivElement, DropdownMenuItemProps>(
 
 DropdownMenuItem.displayName = 'DropdownMenu.Item';
 
+// DropdownMenu.CheckboxItem component
+export type DropdownMenuCheckboxItemProps = {
+  children: React.ReactNode;
+  /** Whether the item is checked. Pair with `onCheckedChange` to control it. */
+  checked?: boolean;
+  /** Called with the item's new checked state each time it is toggled. */
+  onCheckedChange?(checked: boolean): void;
+  /** Make the item inert: it is skipped by keyboard navigation and cannot be
+   * toggled. */
+  disabled?: boolean;
+} & Omit<
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem>,
+  'checked' | 'onCheckedChange' | 'disabled'
+>;
+
+/**
+ * A checkable menu item, so a `DropdownMenu` can act as a multi-pick
+ * checklist (for example, a filter by several values at once).
+ *
+ * Renders with `role="menuitemcheckbox"` and `aria-checked`, and shows a check
+ * mark when `checked`. Clicking the item, or pressing Space or Enter while it
+ * is focused, calls `onCheckedChange` with the toggled state. Unlike
+ * `DropdownMenu.Item`, selecting a checkbox item leaves the menu open so
+ * several items can be toggled in one visit; Escape or a click outside closes
+ * it.
+ */
+const DropdownMenuCheckboxItem = forwardRef<
+  HTMLDivElement,
+  DropdownMenuCheckboxItemProps
+>(({ children, className, onSelect, ...props }, ref) => {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      ref={ref}
+      className={[styles.item, className].filter(Boolean).join(' ')}
+      onSelect={(event) => {
+        onSelect?.(event);
+        // Radix closes the menu after a selection unless the event is
+        // cancelled; keep it open so several items can be toggled in turn.
+        event.preventDefault();
+      }}
+      {...props}
+    >
+      {/* The slot keeps its width whether or not the check is rendered, so
+          labels line up across checked and unchecked items. */}
+      <span className={styles.itemIndicatorSlot} aria-hidden="true">
+        <DropdownMenuPrimitive.ItemIndicator className={styles.itemIndicator}>
+          <Check />
+        </DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.CheckboxItem>
+  );
+});
+
+DropdownMenuCheckboxItem.displayName = 'DropdownMenu.CheckboxItem';
+
 // DropdownMenu.Label component
 export type DropdownMenuLabelProps = {
   children: React.ReactNode;
@@ -165,6 +221,7 @@ export const DropdownMenu = Object.assign(DropdownMenuRoot, {
   Trigger: DropdownMenuTrigger,
   Content: DropdownMenuContent,
   Item: DropdownMenuItem,
+  CheckboxItem: DropdownMenuCheckboxItem,
   Label: DropdownMenuLabel,
   Separator: DropdownMenuSeparator,
 });

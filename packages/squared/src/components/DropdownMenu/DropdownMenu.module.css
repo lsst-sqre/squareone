@@ -144,6 +144,33 @@
   pointer-events: none;
 }
 
+/* Checkbox item indicator: a fixed-width slot before the label, so labels
+   stay aligned whether or not an item shows its check mark. */
+.itemIndicatorSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+.itemIndicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rsd-color-primary-600);
+}
+
+.item[data-highlighted] .itemIndicator {
+  color: var(--rsd-color-primary-900);
+}
+
+.itemIndicator svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 /* Label styles */
 .label {
   padding: var(--sqo-space-xs) var(--sqo-space-sm);
