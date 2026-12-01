@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { RowSelectionState } from '@tanstack/react-table';
-import { useMemo, useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Badge } from '../Badge';
+import { Button } from '../Button';
 import {
   DataTable,
   type DataTableColumnDef,
@@ -177,7 +178,9 @@ export const Empty: Story = {
   },
 };
 
-// Loading is owned by the caller; the table only reflects it on the button.
+// Loading is owned by the caller; the table only reflects it on the button,
+// which shows a spinner and is pending (`aria-disabled`, `aria-busy`) but not
+// natively disabled, so it keeps keyboard focus.
 export const LoadingMore: Story = {
   name: 'Loading more',
   render: () => (
@@ -191,9 +194,10 @@ export const LoadingMore: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('button', { name: /load more/i })
-    ).toBeDisabled();
+    const loadMore = canvas.getByRole('button', { name: /load more/i });
+    await expect(loadMore).toBeEnabled();
+    await expect(loadMore).toHaveAttribute('aria-disabled', 'true');
+    await expect(loadMore).toHaveAttribute('aria-busy', 'true');
   },
 };
 
@@ -434,4 +438,138 @@ export const LoadMore: Story = {
       expect(canvas.getAllByRole('row')).toHaveLength(11);
     });
   },
+};
+
+const pagedRows: NotificationRow[] = Array.from({ length: 9 }, (_, i) => ({
+  recipient: `user-${String(i).padStart(2, '0')}`,
+  sender: 'mobu',
+  created: `2026-06-${String(17 - i).padStart(2, '0')} 12:00 UTC`,
+  summary: `Notification number ${i}`,
+}));
+
+// A per-row action, so keyboard focus has somewhere to go within a row.
+const viewColumn: DataTableColumnDef<NotificationRow> = {
+  id: 'view',
+  header: 'Action',
+  enableSorting: false,
+  cell: ({ row }) => (
+    <Button
+      size="sm"
+      appearance="outline"
+      tone="secondary"
+      aria-label={`View ${row.original.recipient}`}
+    >
+      View
+    </Button>
+  ),
+};
+
+const pagedColumns: DataTableColumnDef<NotificationRow>[] = [
+  ...columns,
+  viewColumn,
+];
+
+// With detail rows, the summary moves out of the columns into the detail row.
+const detailRowPagedColumns: DataTableColumnDef<NotificationRow>[] = [
+  { accessorKey: 'recipient', header: 'Recipient' },
+  { accessorKey: 'sender', header: 'Sender' },
+  { accessorKey: 'created', header: 'Created' },
+  viewColumn,
+];
+
+// A host that loads each page of three after a short delay, as a server
+// would, so the pending "Load more" state is observable. `onRequest` hears
+// every page request the table makes.
+function DelayedLoadMoreDemo({
+  withDetailRow,
+  onRequest,
+}: {
+  withDetailRow: boolean;
+  onRequest?: () => void;
+}) {
+  const pageSize = 3;
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const loadMore = () => {
+    onRequest?.();
+    setIsLoadingMore(true);
+    timer.current = setTimeout(() => {
+      setVisibleCount((count) => count + pageSize);
+      setIsLoadingMore(false);
+    }, 300);
+  };
+
+  return (
+    <DataTable
+      columns={withDetailRow ? detailRowPagedColumns : pagedColumns}
+      data={pagedRows.slice(0, visibleCount)}
+      renderDetailRow={withDetailRow ? (row) => row.summary : undefined}
+      hasMore={visibleCount < pagedRows.length}
+      isLoadingMore={isLoadingMore}
+      onLoadMore={loadMore}
+    />
+  );
+}
+
+// Interaction test: a keyboard user keeps their place through "Load more".
+// While a page loads the button keeps focus, pending and ignoring presses;
+// while more pages remain it keeps focus after the rows arrive; and when the
+// last page arrives, taking the footer with it, focus moves to the first new
+// row, so the next Tab reaches that row's action.
+const playLoadMoreKeyboard: Story['play'] = async ({ args, canvasElement }) => {
+  const canvas = within(canvasElement);
+  const loadMore = canvas.getByRole('button', { name: /load more/i });
+
+  loadMore.focus();
+  await userEvent.keyboard('{Enter}');
+
+  // Pending: still focused, marked busy and unavailable, and a second press
+  // requests nothing.
+  await expect(loadMore).toHaveFocus();
+  await expect(loadMore).toBeEnabled();
+  await expect(loadMore).toHaveAttribute('aria-disabled', 'true');
+  await expect(loadMore).toHaveAttribute('aria-busy', 'true');
+  await userEvent.keyboard('{Enter}');
+  await expect(args.onLoadMore).toHaveBeenCalledTimes(1);
+
+  // More pages remain, so focus stays on "Load more" once the rows arrive.
+  await waitFor(() => expect(canvas.getByText('user-05')).toBeVisible());
+  await expect(loadMore).not.toHaveAttribute('aria-disabled');
+  await expect(loadMore).toHaveFocus();
+
+  // The last page takes the footer with it; focus moves to its first row.
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(canvas.getByText('user-08')).toBeVisible());
+  await expect(args.onLoadMore).toHaveBeenCalledTimes(2);
+  await expect(
+    canvas.queryByRole('button', { name: /load more/i })
+  ).not.toBeInTheDocument();
+  await expect(canvas.getByText('user-06').closest('tr')).toHaveFocus();
+
+  // The next Tab continues into that row.
+  await userEvent.tab();
+  await expect(
+    canvas.getByRole('button', { name: 'View user-06' })
+  ).toHaveFocus();
+};
+
+export const LoadMoreKeyboard: Story = {
+  name: 'Load more (keyboard)',
+  args: { onLoadMore: fn() },
+  render: (args) => (
+    <DelayedLoadMoreDemo withDetailRow={false} onRequest={args.onLoadMore} />
+  ),
+  play: playLoadMoreKeyboard,
+};
+
+export const LoadMoreKeyboardWithDetailRow: Story = {
+  name: 'Load more (keyboard, detail rows)',
+  args: { onLoadMore: fn() },
+  render: (args) => (
+    <DelayedLoadMoreDemo withDetailRow onRequest={args.onLoadMore} />
+  ),
+  play: playLoadMoreKeyboard,
 };

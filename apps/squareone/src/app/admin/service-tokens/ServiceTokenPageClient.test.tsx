@@ -303,7 +303,10 @@ describe('ServiceTokenPageClient listing', () => {
     expect(
       screen.queryByText(/loading service tokens/i)
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /load more/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /load more/i })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
     for (const button of screen.getAllByRole('button', { name: /^Delete/ })) {
       expect(button).toBeDisabled();
     }

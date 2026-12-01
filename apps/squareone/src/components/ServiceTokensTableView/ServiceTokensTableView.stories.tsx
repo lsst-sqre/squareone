@@ -181,9 +181,10 @@ export const ServerSorted: Story = {
 /**
  * While the page loads a new sort or filters, the previous listing's rows stay
  * on screen as placeholders instead of giving way to a loading message: the
- * table is marked busy with its rows dimmed, and "Load more" and each row's
- * Delete are disabled until the new rows arrive. The sort headers stay usable,
- * so a header that was just activated keeps keyboard focus.
+ * table is marked busy with its rows dimmed, "Load more" is pending (ignoring
+ * presses, but keeping keyboard focus), and each row's Delete is disabled
+ * until the new rows arrive. The sort headers stay usable, so a header that
+ * was just activated keeps keyboard focus.
  */
 export const LoadingNewListing: Story = {
   name: 'Loading a new listing',
@@ -209,9 +210,10 @@ export const LoadingNewListing: Story = {
     await expect(
       canvas.getByText('Showing 8 of 53 tokens')
     ).toBeInTheDocument();
+    // "Load more" is pending, which keeps it focusable; Delete is disabled.
     await expect(
       canvas.getByRole('button', { name: /load more/i })
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     for (const button of canvas.getAllByRole('button', {
       name: /^Delete token/,
     })) {

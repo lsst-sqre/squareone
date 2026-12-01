@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DataTable,
   type DataTableColumnDef,
+  type DataTableProps,
   type DataTableSortingState,
 } from './DataTable';
 import styles from './DataTable.module.css';
@@ -135,20 +136,6 @@ describe('DataTable', () => {
     expect(
       screen.queryByRole('button', { name: /load more/i })
     ).not.toBeInTheDocument();
-  });
-
-  it('disables the Load more button while a load is in flight', () => {
-    render(
-      <DataTable
-        columns={columns}
-        data={data}
-        hasMore
-        isLoadingMore
-        onLoadMore={() => {}}
-      />
-    );
-
-    expect(screen.getByRole('button', { name: /load more/i })).toBeDisabled();
   });
 
   it('sorts loaded rows client-side when a sortable header is clicked', async () => {
@@ -407,6 +394,187 @@ describe('DataTable controlled sorting', () => {
     await userEvent.click(screen.getByRole('button', { name: /Name/ }));
 
     expect(bodyRowNames()).toEqual(['Alpha', 'Bravo']);
+  });
+});
+
+// Two pages of a paged listing whose rows each hold a focusable control, so a
+// test can follow keyboard focus from "Load more" into the appended rows.
+const pageOne: Row[] = data;
+const pageTwo: Row[] = [
+  { name: 'Charlie', count: 5 },
+  { name: 'Delta', count: 4 },
+];
+
+const pagedColumns: DataTableColumnDef<Row>[] = [
+  ...columns,
+  {
+    id: 'open',
+    header: 'Open',
+    enableSorting: false,
+    cell: ({ row }) => <button type="button">Open {row.original.name}</button>,
+  },
+];
+
+/** A DataTable over `pagedColumns` with a "Load more" handler by default. */
+function PagedTable({
+  onLoadMore = () => {},
+  ...props
+}: Omit<DataTableProps<Row>, 'columns'>) {
+  return (
+    <DataTable columns={pagedColumns} onLoadMore={onLoadMore} {...props} />
+  );
+}
+
+function loadMoreButton(): HTMLElement {
+  return screen.getByRole('button', { name: /load more/i });
+}
+
+/** The table row (the primary row, with detail rows) showing `name`. */
+function rowOf(name: string): HTMLElement | null {
+  return screen.getByText(name).closest('tr');
+}
+
+describe('DataTable "Load more" focus', () => {
+  it('keeps focus on Load more, ignoring activation, while the next page loads', async () => {
+    const user = userEvent.setup();
+    const onLoadMore = vi.fn();
+    const { rerender } = render(
+      <DataTable
+        columns={columns}
+        data={data}
+        hasMore
+        onLoadMore={onLoadMore}
+      />
+    );
+    const button = screen.getByRole('button', { name: /load more/i });
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <DataTable
+        columns={columns}
+        data={data}
+        hasMore
+        isLoadingMore
+        onLoadMore={onLoadMore}
+      />
+    );
+
+    // Pending, but not natively disabled, which would drop its focus.
+    expect(button).toHaveFocus();
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    // The spinner is the button's only graphic.
+    expect(button.querySelector('svg')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    await user.click(button);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps focus on Load more when the next page arrives and more remain', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PagedTable data={pageOne} hasMore />);
+    const button = loadMoreButton();
+    button.focus();
+    await user.keyboard('{Enter}');
+    rerender(<PagedTable data={pageOne} hasMore isLoadingMore />);
+
+    rerender(<PagedTable data={[...pageOne, ...pageTwo]} hasMore />);
+
+    expect(button).toHaveFocus();
+  });
+
+  it('moves focus to the first appended row when the last page arrives', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PagedTable data={pageOne} hasMore />);
+    loadMoreButton().focus();
+    await user.keyboard('{Enter}');
+    rerender(<PagedTable data={pageOne} hasMore isLoadingMore />);
+
+    // The footer goes away with the last page, taking the button with it.
+    rerender(<PagedTable data={[...pageOne, ...pageTwo]} hasMore={false} />);
+
+    expect(rowOf('Charlie')).toHaveFocus();
+    // The next Tab continues into the new row.
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Open Charlie' })).toHaveFocus();
+  });
+
+  it('moves focus to the first appended primary row with detail rows', async () => {
+    const user = userEvent.setup();
+    const renderDetailRow = (row: Row) => <span>detail: {row.name}</span>;
+    const { rerender } = render(
+      <PagedTable data={pageOne} hasMore renderDetailRow={renderDetailRow} />
+    );
+    loadMoreButton().focus();
+    await user.keyboard('{Enter}');
+
+    rerender(
+      <PagedTable
+        data={[...pageOne, ...pageTwo]}
+        hasMore={false}
+        renderDetailRow={renderDetailRow}
+      />
+    );
+
+    const charlieRow = rowOf('Charlie');
+    expect(charlieRow).toHaveFocus();
+    // The primary row of the pair, not its detail row.
+    expect(charlieRow).toContainElement(
+      screen.getByRole('button', { name: 'Open Charlie' })
+    );
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Open Charlie' })).toHaveFocus();
+  });
+
+  it('moves focus to the first appended row in a client-side sort', async () => {
+    const user = userEvent.setup();
+    const sorting = [{ id: 'name', desc: false }];
+    const { rerender } = render(
+      <PagedTable data={pageOne} hasMore initialSorting={sorting} />
+    );
+    loadMoreButton().focus();
+    await user.keyboard('{Enter}');
+
+    // Sorted by name, "Apple" lands between the loaded Alpha and Bravo.
+    rerender(
+      <PagedTable
+        data={[
+          ...pageOne,
+          { name: 'Delta', count: 4 },
+          { name: 'Apple', count: 6 },
+        ]}
+        hasMore={false}
+        initialSorting={sorting}
+      />
+    );
+
+    expect(bodyRowNames()).toEqual(['Alpha', 'Apple', 'Bravo', 'Delta']);
+    expect(rowOf('Apple')).toHaveFocus();
+  });
+
+  it('leaves focus alone when the footer goes while focus is elsewhere', () => {
+    // A filter change, say, that shortens the list to a single page.
+    const { rerender } = render(
+      <>
+        <input aria-label="Filter" />
+        <PagedTable data={[...pageOne, ...pageTwo]} hasMore />
+      </>
+    );
+    const filter = screen.getByRole('textbox', { name: 'Filter' });
+    filter.focus();
+
+    rerender(
+      <>
+        <input aria-label="Filter" />
+        <PagedTable data={pageOne} hasMore={false} />
+      </>
+    );
+
+    expect(filter).toHaveFocus();
   });
 });
 
