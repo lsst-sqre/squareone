@@ -18,6 +18,17 @@ vi.mock('../../../hooks/useRepertoireUrl', () => ({
   useRepertoireUrl: vi.fn(() => 'https://example.org/.well-known/repertoire'),
 }));
 
+// The listing's sort lives in the URL (useServiceTokenFilters), so the App
+// Router navigation hooks are mocked with a settable query string.
+const mockPush = vi.fn();
+let mockSearchParams = new URLSearchParams();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => '/admin/service-tokens',
+  useSearchParams: () => mockSearchParams,
+}));
+
 // Render next/link as a plain anchor so the "Create a service token" link's
 // href can be asserted.
 vi.mock('next/link', () => ({
@@ -38,6 +49,11 @@ import {
 } from '@lsst-sqre/gafaelfawr-client';
 import { useRepertoireUrl } from '../../../hooks/useRepertoireUrl';
 import ServiceTokenPageClient from './ServiceTokenPageClient';
+
+// Every test starts at the default, clean URL.
+beforeEach(() => {
+  mockSearchParams = new URLSearchParams();
+});
 
 /** A `useAdminTokens` return with everything at its resting value. */
 function mockListing(
@@ -198,6 +214,59 @@ describe('ServiceTokenPageClient listing', () => {
     renderWithTokens([]);
 
     expect(screen.getByText('No service tokens exist.')).toBeInTheDocument();
+  });
+});
+
+describe('ServiceTokenPageClient sorting', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('lists in the sort the URL asks for', () => {
+    mockSearchParams = new URLSearchParams({ sort: 'created', order: 'desc' });
+    renderWithTokens(mockServiceTokens);
+
+    expect(useAdminTokens).toHaveBeenCalledWith(
+      { tokenType: 'service', sort: 'created', order: 'desc', limit: 50 },
+      'https://example.org/.well-known/repertoire'
+    );
+  });
+
+  test('shows the URL sort on the column headers', () => {
+    mockSearchParams = new URLSearchParams({ sort: 'created', order: 'desc' });
+    renderWithTokens(mockServiceTokens);
+
+    expect(
+      screen.getByRole('columnheader', { name: /^Created/ })
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(
+      screen.getByRole('columnheader', { name: /^Bot user/ })
+    ).toHaveAttribute('aria-sort', 'none');
+  });
+
+  test('pushes a header click into the URL', async () => {
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.click(screen.getByRole('button', { name: /^Created/ }));
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?sort=created');
+  });
+
+  test('falls back to the default sort for unknown URL values', () => {
+    mockSearchParams = new URLSearchParams({
+      sort: 'bogus',
+      order: 'sideways',
+    });
+    renderWithTokens(mockServiceTokens);
+
+    expect(useAdminTokens).toHaveBeenCalledWith(
+      { tokenType: 'service', sort: 'username', order: 'asc', limit: 50 },
+      'https://example.org/.well-known/repertoire'
+    );
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: /^Bot user/ })
+    ).toHaveAttribute('aria-sort', 'ascending');
   });
 });
 

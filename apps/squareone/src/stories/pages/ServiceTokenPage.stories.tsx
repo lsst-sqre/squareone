@@ -3,9 +3,15 @@ import {
   type TokenInfo,
 } from '@lsst-sqre/gafaelfawr-client';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { getRouter } from '@storybook/nextjs-vite/navigation.mock';
 import { useEffect, useRef } from 'react';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import ServiceTokenPageClient from '../../app/admin/service-tokens/ServiceTokenPageClient';
+import {
+  buildLinkHeader,
+  listAdminTokens,
+  parseAdminTokenListParams,
+} from '../../lib/mocks/adminTokenListing';
 import { matchesRequest, requestUrl } from '../support/fetchStub';
 
 /** The admin token listing the page calls (Gafaelfawr's default base URL). */
@@ -18,36 +24,34 @@ const TOKENS_PATH = '/auth/api/v1/tokens';
  */
 type ListingResponder = (url: URL, call: number) => Response;
 
-/** The mock service tokens in the page's order: bot username A–Z. */
-const tokensByUsername = [...mockServiceTokens].sort((a, b) =>
-  a.username === b.username
-    ? (b.created ?? 0) - (a.created ?? 0)
-    : a.username < b.username
-      ? -1
-      : 1
-);
+/** Bot usernames of the mock service tokens, A–Z (the default sort). */
+const usernamesAscending = mockServiceTokens.map((t) => t.username).sort();
 
 /**
- * Serve `tokens` the way Gafaelfawr pages the listing: `limit` at a time, the
- * next page's cursor in a `Link` header, and the total in `X-Total-Count`.
- * The cursor here is just the next offset.
+ * Serve `tokens` the way Gafaelfawr answers the listing, using the dev mock's
+ * listing logic: filtered, sorted by the request's `sort` and `order`, `limit`
+ * at a time, with the next page's cursor in a `Link` header and the total in
+ * `X-Total-Count`.
  */
 function pagedListing(tokens: TokenInfo[]): ListingResponder {
   return (url) => {
-    const limit = Number(url.searchParams.get('limit') ?? tokens.length);
-    const offset = Number(url.searchParams.get('cursor') ?? 0);
-    const page = tokens.slice(offset, offset + limit);
+    const { query } = parseAdminTokenListParams(url.searchParams);
+    const page = listAdminTokens(tokens, query);
     const headers = new Headers({
       'Content-Type': 'application/json',
-      'X-Total-Count': String(tokens.length),
+      'X-Total-Count': String(page.totalCount),
+      Link: buildLinkHeader(url, page),
     });
-    if (offset + limit < tokens.length) {
-      const next = new URL(url);
-      next.searchParams.set('cursor', String(offset + limit));
-      headers.set('Link', `<${next.href}>; rel="next"`);
-    }
-    return new Response(JSON.stringify(page), { status: 200, headers });
+    return new Response(JSON.stringify(page.tokens), { status: 200, headers });
   };
+}
+
+/** The bot username shown on each table row, top to bottom. */
+function rowUsernames(canvas: ReturnType<typeof within>): (string | null)[] {
+  return canvas
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => row.querySelector('td span')?.textContent ?? null);
 }
 
 /** Answer with a Gafaelfawr `ErrorModel`. */
@@ -122,7 +126,7 @@ const meta: Meta<typeof ServiceTokenPageClient> = {
       <MockFetchProvider
         responder={
           (context.parameters.tokenListing as ListingResponder | undefined) ??
-          pagedListing(tokensByUsername)
+          pagedListing(mockServiceTokens)
         }
       >
         <Story />
@@ -174,11 +178,86 @@ export const Default: Story = {
     await expect(
       await canvas.findByText('Showing 8 of 8 tokens')
     ).toBeInTheDocument();
-    const usernames = canvas
-      .getAllByRole('row')
-      .slice(1)
-      .map((row) => row.querySelector('td span')?.textContent);
-    await expect(usernames).toEqual(tokensByUsername.map((t) => t.username));
+    await expect(rowUsernames(canvas)).toEqual(usernamesAscending);
+    await expect(
+      canvas.getByRole('columnheader', { name: /^Bot user/ })
+    ).toHaveAttribute('aria-sort', 'ascending');
+  },
+};
+
+/**
+ * A sort in the URL (here `?sort=created&order=desc`, newest first) is sent to
+ * Gafaelfawr and shown on the headers, so a shared or reloaded URL reproduces
+ * the view.
+ */
+export const SortedFromUrl: Story = {
+  name: 'Sorted from the URL',
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/admin/service-tokens',
+        query: { sort: 'created', order: 'desc' },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText('Showing 8 of 8 tokens')
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole('columnheader', { name: /^Created/ })
+    ).toHaveAttribute('aria-sort', 'descending');
+    const newestFirst = [...mockServiceTokens]
+      .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+      .map((t) => t.username);
+    await expect(rowUsernames(canvas)).toEqual(newestFirst);
+  },
+};
+
+/** An unknown `sort` / `order` in the URL falls back to the default sort. */
+export const UnknownSortInUrl: Story = {
+  name: 'Unknown sort in the URL',
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/admin/service-tokens',
+        query: { sort: 'bogus', order: 'sideways' },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText('Showing 8 of 8 tokens')
+    ).toBeInTheDocument();
+    await expect(rowUsernames(canvas)).toEqual(usernamesAscending);
+    await expect(
+      canvas.getByRole('columnheader', { name: /^Bot user/ })
+    ).toHaveAttribute('aria-sort', 'ascending');
+  },
+};
+
+/**
+ * Clicking a sortable header pushes the new sort into the URL (a history
+ * entry), which is what re-requests the listing.
+ */
+export const SortFromHeader: Story = {
+  name: 'Sort from a header',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByText('Showing 8 of 8 tokens');
+    await userEvent.click(canvas.getByRole('button', { name: /^Created/ }));
+    await waitFor(() =>
+      expect(getRouter().push).toHaveBeenCalledWith(
+        '/admin/service-tokens?sort=created'
+      )
+    );
   },
 };
 
@@ -264,7 +343,7 @@ export const ErrorWithRetry: Story = {
     tokenListing: ((url, call) =>
       call === 0
         ? errorListing(422, 'Invalid cursor')(url, call)
-        : pagedListing(tokensByUsername)(url, call)) as ListingResponder,
+        : pagedListing(mockServiceTokens)(url, call)) as ListingResponder,
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
