@@ -66,6 +66,13 @@ export { default as Label } from './components/Label';
 export type { ModalProps, ModalSize } from './components/Modal';
 export { Modal } from './components/Modal';
 export { Note, type NoteProps, type NoteType } from './components/Note';
+export type {
+  PopoverCloseProps,
+  PopoverContentProps,
+  PopoverProps,
+  PopoverTriggerProps,
+} from './components/Popover';
+export { Popover } from './components/Popover';
 export {
   default as PrimaryNavigation,
   type PrimaryNavigationType as PrimaryNavigationComponent,

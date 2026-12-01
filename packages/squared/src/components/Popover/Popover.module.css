@@ -1,0 +1,139 @@
+/**
+ * Popover styles
+ *
+ * The trigger and the content surface follow DropdownMenu: a button-like
+ * trigger with a chevron, and a portaled surface with the same border, radius,
+ * shadow and open/close animation. Colors use the adaptive `--rsd-component-*`
+ * tokens and the shadow the `--sqo-elevation-*` token, which all re-map under
+ * `data-theme="dark"`.
+ */
+
+/* Trigger (default button) styles */
+.trigger {
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sqo-space-xs);
+
+  padding: var(--sqo-space-xxxs) var(--sqo-space-xs);
+  min-height: 44px;
+
+  border: 1px solid var(--rsd-component-divider-color);
+  border-radius: var(--sqo-border-radius-1);
+  background: var(--rsd-component-page-background-color);
+  color: var(--rsd-component-text-color);
+  font-size: 1rem;
+
+  cursor: pointer;
+  outline: none;
+  transition: var(--sqo-transition-basic);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--rsd-color-primary-600);
+  outline-offset: 2px;
+  border-color: var(--rsd-color-primary-600);
+}
+
+.trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.trigger[data-state="open"] {
+  border-color: var(--rsd-color-primary-600);
+}
+
+/* Trigger chevron */
+.triggerIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rsd-component-text-secondary-color);
+  transition: var(--sqo-transition-basic);
+  flex-shrink: 0;
+}
+
+.trigger[data-state="open"] .triggerIcon {
+  transform: rotate(180deg);
+}
+
+.triggerIcon svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* Content (popover surface) styles */
+.content {
+  box-sizing: border-box;
+  min-width: 12rem;
+  max-width: var(--radix-popover-content-available-width);
+  background: var(--rsd-component-page-background-color);
+  color: var(--rsd-component-text-color);
+  border: 1px solid var(--rsd-component-divider-color);
+  border-radius: var(--sqo-border-radius-2);
+  box-shadow: var(--sqo-elevation-md);
+  z-index: 50;
+
+  /* Unlike a menu, whose items carry their own padding, a popover holds
+     free-form content (text boxes, checklists, buttons), so the surface pads
+     it to the inset at which DropdownMenu items set their labels. */
+  padding: var(--sqo-space-sm);
+
+  /* Content taller than the space beside its trigger scrolls instead of
+     running off screen, where a modal popover's scroll lock would leave the
+     rest out of reach. Radix measures the space available on the side the
+     popover opens on. */
+  max-height: var(--radix-popover-content-available-height);
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  /* Focus lands on the surface itself only when it holds nothing focusable;
+     the surface needs no ring of its own then. */
+  outline: none;
+
+  /* Animation */
+  transform-origin: var(--radix-popover-content-transform-origin);
+  animation-duration: 0.2s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.content[data-state="open"] {
+  animation-name: contentShow;
+}
+
+.content[data-state="closed"] {
+  animation-name: contentHide;
+}
+
+@keyframes contentShow {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes contentHide {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95) translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .triggerIcon,
+  .content {
+    animation: none;
+    transition: none;
+  }
+}
