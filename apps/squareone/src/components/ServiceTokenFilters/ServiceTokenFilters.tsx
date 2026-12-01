@@ -1,17 +1,12 @@
-import {
-  Button,
-  Checkbox,
-  DropdownMenu,
-  ErrorMessage,
-  TextInput,
-} from '@lsst-sqre/squared';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { Button, Checkbox, ErrorMessage, TextInput } from '@lsst-sqre/squared';
+import { Search, X } from 'lucide-react';
 import type React from 'react';
 import { useId, useRef, useState } from 'react';
 
 import type { ServiceTokenFilters as ServiceTokenFilterState } from '../../hooks/useServiceTokenFilters';
 import { validateBotUserFilter } from '../../lib/tokens/botUserFilter';
 import { TokenScopeBadge } from '../TokenHistory/TokenScopeBadge';
+import ScopePicker from './ScopePicker';
 import styles from './ServiceTokenFilters.module.css';
 
 export type ServiceTokenFiltersProps = {
@@ -21,7 +16,7 @@ export type ServiceTokenFiltersProps = {
     'username' | 'usernamePrefix' | 'scopes'
   >;
   /**
-   * The scopes the "Scopes" menu offers, in order: the scopes configured in
+   * The scopes the "Scopes" picker offers, in order: the scopes configured in
    * Gafaelfawr (its login info's `config.scopes`).
    */
   availableScopes: readonly string[];
@@ -73,7 +68,7 @@ function isSameEntry(next: BotUserEntry, applied: BotUserEntry): boolean {
 const NO_SCOPES: readonly string[] = [];
 
 /**
- * The "Scopes" selection as the menu and the badges show it, which runs ahead
+ * The "Scopes" selection as the picker and the badges show it, which runs ahead
  * of `filters` while the URL catches up to what was reported.
  */
 type ScopeSelection = {
@@ -164,13 +159,15 @@ function reportScopes(
  * The box keeps what the user typed until `filters` changes from outside
  * (Back / Forward, or "Clear filters"), when it re-seeds from the new value.
  *
- * The "Scopes" menu is a checklist of `availableScopes`. Each tick or untick
- * applies at once and the menu stays open, so several scopes can be picked in
- * one visit. A token must hold **all** of the selected scopes (Gafaelfawr ANDs
- * them), which the menu and the selection both say. The selected scopes are
+ * The "Scopes" button opens a picker ({@link ScopePicker}): a checklist of
+ * `availableScopes` under a "Filter scopes" text box that narrows it, which
+ * only helps find a scope and is never applied. Each tick or untick applies at
+ * once and the picker stays open, so several scopes can be picked in one
+ * visit. A token must hold **all** of the selected scopes (Gafaelfawr ANDs
+ * them), which the picker and the selection both say. The selected scopes are
  * shown beneath the controls as badges, each with a remove button; that
  * includes a scope from the URL that is not in `availableScopes`, which the
- * menu does not list.
+ * picker does not list, and a selected scope the picker's text hides.
  *
  * The scopes are shown from a local selection that runs ahead of `filters`.
  * The URL only follows a reported selection after its navigation's server
@@ -183,7 +180,7 @@ function reportScopes(
  * from it, as the bot-user box does.
  *
  * Other filter controls belong in the `controls` row, between the "Scopes"
- * menu and "Clear filters".
+ * picker and "Clear filters".
  */
 export default function ServiceTokenFilters({
   filters,
@@ -262,8 +259,8 @@ export default function ServiceTokenFilters({
     );
   };
 
-  // The removed badge's button goes away with it, so focus moves to the menu
-  // trigger rather than being dropped on the page.
+  // The removed badge's button goes away with it, so focus moves to the
+  // "Scopes" button rather than being dropped on the page.
   const handleRemoveScope = (scope: string) => {
     changeScopes(selectedScopes.filter((selected) => selected !== scope));
     scopesTriggerRef.current?.focus();
@@ -321,39 +318,12 @@ export default function ServiceTokenFilters({
         </form>
 
         <div className={styles.action}>
-          <DropdownMenu>
-            <DropdownMenu.Trigger asChild>
-              <Button
-                ref={scopesTriggerRef}
-                appearance="outline"
-                tone="secondary"
-                size="sm"
-                trailingIcon={ChevronDown}
-              >
-                Scopes
-              </Button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content>
-              <DropdownMenu.Label>Tokens holding all of</DropdownMenu.Label>
-              {availableScopes.length === 0 ? (
-                <DropdownMenu.Item disabled>
-                  No scopes to choose from
-                </DropdownMenu.Item>
-              ) : (
-                availableScopes.map((scope) => (
-                  <DropdownMenu.CheckboxItem
-                    key={scope}
-                    checked={selectedScopes.includes(scope)}
-                    onCheckedChange={(checked) =>
-                      handleScopeCheckedChange(scope, checked)
-                    }
-                  >
-                    {scope}
-                  </DropdownMenu.CheckboxItem>
-                ))
-              )}
-            </DropdownMenu.Content>
-          </DropdownMenu>
+          <ScopePicker
+            triggerRef={scopesTriggerRef}
+            availableScopes={availableScopes}
+            selectedScopes={selectedScopes}
+            onScopeCheckedChange={handleScopeCheckedChange}
+          />
         </div>
 
         <div className={styles.action}>

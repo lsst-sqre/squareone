@@ -208,65 +208,92 @@ function ScopeFilterHarness(args: ServiceTokenFiltersProps) {
   );
 }
 
-/** The "Scopes" menu trigger, and the open menu (portaled to the body). */
+/**
+ * The "Scopes" button, and helpers for the picker it opens (a dialog portaled
+ * to the body, named by its "Tokens holding all of" heading).
+ */
 function scopeControls(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
+  const body = within(canvasElement.ownerDocument.body);
   return {
     canvas,
-    body: within(canvasElement.ownerDocument.body),
+    body,
     trigger: canvas.getByRole('button', { name: 'Scopes' }),
+    /** Wait for the picker to open, and return it. */
+    findPicker: () =>
+      waitFor(() =>
+        body.getByRole('dialog', { name: 'Tokens holding all of' })
+      ),
+    /** Wait for the picker to close. */
+    pickerClosed: () =>
+      waitFor(() => expect(body.queryByRole('dialog')).toBeNull()),
   };
 }
 
+/** The scopes the open picker lists, in order. */
+function listedScopes(picker: HTMLElement): (string | null)[] {
+  return within(picker)
+    .queryAllByRole('listitem')
+    .map((item) => item.textContent);
+}
+
 /**
- * The "Scopes" menu lists the configured scopes as a checklist that says a
- * token must hold all of the selected ones. Each tick applies at once and the
- * menu stays open, so several scopes can be picked in one visit; the selected
- * scopes appear beneath the controls as badges.
+ * The "Scopes" button opens a picker that lists the configured scopes as a
+ * checklist under a "Filter scopes" box, which takes focus, and says a token
+ * must hold all of the selected ones. Each tick applies at once and the picker
+ * stays open, so several scopes can be picked in one visit. Escape closes it
+ * and returns focus to "Scopes"; the selected scopes appear beneath the
+ * controls as badges.
  */
 export const PickScopes: Story = {
   name: 'Pick scopes',
   render: (args) => <ScopeFilterHarness {...args} />,
   play: async ({ args, canvasElement }) => {
-    const { canvas, body, trigger } = scopeControls(canvasElement);
+    const { canvas, trigger, findPicker, pickerClosed } =
+      scopeControls(canvasElement);
 
     await expect(
       canvas.queryByRole('list', { name: 'Selected scopes' })
     ).toBeNull();
 
     await userEvent.click(trigger);
-    const menu = await waitFor(() => body.getByRole('menu'));
-    // Present rather than visible: the menu fades in from transparent.
-    await expect(within(menu).getByText(/holding all of/i)).toBeInTheDocument();
-    const items = within(menu).getAllByRole('menuitemcheckbox');
-    await expect(items.map((item) => item.textContent)).toEqual(
-      configuredScopes
-    );
+    const picker = await findPicker();
+    const filterBox = within(picker).getByRole('textbox', {
+      name: 'Filter scopes',
+    });
+    await waitFor(() => expect(filterBox).toHaveFocus());
+    // Present rather than visible: the picker fades in from transparent.
+    await expect(
+      within(picker).getByText(/holding all of/i)
+    ).toBeInTheDocument();
+    await expect(listedScopes(picker)).toEqual(configuredScopes);
 
     await userEvent.click(
-      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
+      within(picker).getByRole('checkbox', { name: 'read:tap' })
     );
     await expect(args.onScopesChange).toHaveBeenLastCalledWith(['read:tap']);
     await userEvent.click(
-      body.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
+      within(picker).getByRole('checkbox', { name: 'exec:notebook' })
     );
     await expect(args.onScopesChange).toHaveBeenLastCalledWith([
       'read:tap',
       'exec:notebook',
     ]);
 
-    // Both are ticked and the menu is still open.
+    // Both are ticked and the picker is still open.
     await expect(
-      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
-    ).toHaveAttribute('aria-checked', 'true');
+      within(picker).getByRole('checkbox', { name: 'read:tap' })
+    ).toBeChecked();
     await expect(
-      body.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
-    ).toHaveAttribute('aria-checked', 'true');
+      within(picker).getByRole('checkbox', { name: 'exec:notebook' })
+    ).toBeChecked();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    // Escape closes the menu; the picks are shown as badges.
+    // Escape closes the picker and returns focus to "Scopes"; the picks are
+    // shown as badges.
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await pickerClosed();
+    await expect(trigger).toHaveFocus();
     const badges = canvas.getByRole('list', { name: 'Selected scopes' });
     await expect(
       within(badges)
@@ -278,9 +305,70 @@ export const PickScopes: Story = {
 };
 
 /**
+ * Typing in "Filter scopes" narrows the checklist to the scopes containing the
+ * text, ignoring case, and says so when none does; the text itself applies
+ * nothing. A selected scope the text hides (`read:tap` here, from the URL)
+ * stays selected, so ticking another scope keeps it, and it keeps its badge.
+ * The story ends with the picker open on a filtered list.
+ */
+export const FilterScopes: Story = {
+  name: 'Filter scopes',
+  args: {
+    filters: { scopes: ['read:tap'] },
+  },
+  render: (args) => <ScopeFilterHarness {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const { canvas, trigger, findPicker } = scopeControls(canvasElement);
+
+    await userEvent.click(trigger);
+    const picker = await findPicker();
+    const filterBox = within(picker).getByRole('textbox', {
+      name: 'Filter scopes',
+    });
+    await waitFor(() => expect(filterBox).toHaveFocus());
+
+    await userEvent.keyboard('TAP');
+    await expect(listedScopes(picker)).toEqual(['read:tap']);
+
+    await userEvent.clear(filterBox);
+    await userEvent.type(filterBox, 'nothing');
+    await expect(listedScopes(picker)).toEqual([]);
+    await expect(within(picker).getByText(/no scopes match/i)).toBeVisible();
+
+    await userEvent.clear(filterBox);
+    await expect(listedScopes(picker)).toEqual(configuredScopes);
+
+    await userEvent.type(filterBox, 'exec');
+    await expect(listedScopes(picker)).toEqual([
+      'exec:notebook',
+      'exec:portal',
+    ]);
+    await expect(args.onScopesChange).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      within(picker).getByRole('checkbox', { name: 'exec:notebook' })
+    );
+    await expect(args.onScopesChange).toHaveBeenCalledExactlyOnceWith([
+      'read:tap',
+      'exec:notebook',
+    ]);
+    // The open picker hides the rest of the page from assistive technology.
+    const badges = canvas.getByRole('list', {
+      name: 'Selected scopes',
+      hidden: true,
+    });
+    await expect(
+      within(badges)
+        .getAllByRole('listitem', { hidden: true })
+        .map((item) => item.textContent)
+    ).toEqual(['read:tap', 'exec:notebook']);
+  },
+};
+
+/**
  * Scopes from the URL (`?scope=read:tap&scope=exec:notebook`) are ticked in
- * the menu and shown as badges. Removing a badge widens the filter again, and
- * unticking a scope in the menu does the same.
+ * the picker and shown as badges. Removing a badge widens the filter again,
+ * and unticking a scope in the picker does the same.
  */
 export const RemoveScopes: Story = {
   name: 'Remove scopes',
@@ -289,7 +377,8 @@ export const RemoveScopes: Story = {
   },
   render: (args) => <ScopeFilterHarness {...args} />,
   play: async ({ args, canvasElement }) => {
-    const { canvas, body, trigger } = scopeControls(canvasElement);
+    const { canvas, trigger, findPicker, pickerClosed } =
+      scopeControls(canvasElement);
 
     await userEvent.click(
       canvas.getByRole('button', { name: 'Remove scope read:tap' })
@@ -300,22 +389,24 @@ export const RemoveScopes: Story = {
     await expect(
       canvas.queryByRole('button', { name: 'Remove scope read:tap' })
     ).toBeNull();
-    // Focus moves to the menu trigger rather than being lost with the badge.
+    // Focus moves to the "Scopes" button rather than being lost with the
+    // badge.
     await expect(trigger).toHaveFocus();
 
     await userEvent.click(trigger);
-    const execNotebook = await waitFor(() =>
-      body.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
-    );
-    await expect(execNotebook).toHaveAttribute('aria-checked', 'true');
+    const picker = await findPicker();
+    const execNotebook = within(picker).getByRole('checkbox', {
+      name: 'exec:notebook',
+    });
+    await expect(execNotebook).toBeChecked();
     await expect(
-      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
-    ).toHaveAttribute('aria-checked', 'false');
+      within(picker).getByRole('checkbox', { name: 'read:tap' })
+    ).not.toBeChecked();
     await userEvent.click(execNotebook);
     await expect(args.onScopesChange).toHaveBeenLastCalledWith([]);
 
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await pickerClosed();
     await expect(
       canvas.queryByRole('list', { name: 'Selected scopes' })
     ).toBeNull();
@@ -324,8 +415,8 @@ export const RemoveScopes: Story = {
 
 /**
  * A scope from the URL that Gafaelfawr is not configured with
- * (`?scope=some:unlisted`) is not in the menu, but still shows as a removable
- * badge.
+ * (`?scope=some:unlisted`) is not in the picker, but still shows as a
+ * removable badge.
  */
 export const UnlistedScope: Story = {
   name: 'Unlisted scope from the URL',
@@ -333,18 +424,19 @@ export const UnlistedScope: Story = {
     filters: { scopes: ['some:unlisted'] },
   },
   play: async ({ args, canvasElement }) => {
-    const { canvas, body, trigger } = scopeControls(canvasElement);
+    const { canvas, trigger, findPicker, pickerClosed } =
+      scopeControls(canvasElement);
 
     const badges = canvas.getByRole('list', { name: 'Selected scopes' });
     await expect(within(badges).getByText('some:unlisted')).toBeVisible();
 
     await userEvent.click(trigger);
-    await waitFor(() => body.getByRole('menu'));
+    const picker = await findPicker();
     await expect(
-      body.queryByRole('menuitemcheckbox', { name: 'some:unlisted' })
+      within(picker).queryByRole('checkbox', { name: 'some:unlisted' })
     ).toBeNull();
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await pickerClosed();
 
     await userEvent.click(
       canvas.getByRole('button', { name: 'Remove scope some:unlisted' })
@@ -367,6 +459,122 @@ export const ClearScopes: Story = {
     );
     await expect(args.onClearFilters).toHaveBeenCalledTimes(1);
     await expect(args.onScopesChange).not.toHaveBeenCalled();
+  },
+};
+
+/** The 18 scopes Phalanx's Gafaelfawr configures. */
+const phalanxScopes = [
+  'admin:jupyterlab',
+  'admin:notifications',
+  'admin:oidc',
+  'admin:token',
+  'admin:userinfo',
+  'exec:admin',
+  'exec:internal-tools',
+  'exec:notebook',
+  'exec:portal',
+  'exec:portal-admin',
+  'read:image',
+  'read:sasquatch',
+  'read:tap',
+  'user:token',
+  'write:files',
+  'write:notifications',
+  'write:obsforge',
+  'write:sasquatch',
+];
+
+/** Assert that `element` shows in full inside `container`'s visible area. */
+function expectInView(element: HTMLElement, container: HTMLElement) {
+  const elementRect = element.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  expect(elementRect.top).toBeGreaterThanOrEqual(containerRect.top);
+  expect(elementRect.bottom).toBeLessThanOrEqual(containerRect.bottom);
+}
+
+/**
+ * Every scope Phalanx configures, on a short laptop screen (1280×700). The
+ * checklist scrolls on its own inside the picker, under the heading and the
+ * "Filter scopes" box, which stay in view. The mouse wheel or scrollbar
+ * reaches the last scope, and so does Tab from the text box, scrolling each
+ * scope into view in turn; Space ticks the focused one. The story ends with
+ * the picker open, scrolled to the end.
+ */
+export const ManyScopes: Story = {
+  name: 'Many scopes',
+  // Pins the viewport global, which in docs mode would resize every story on
+  // the page; keep it out of autodocs.
+  tags: ['!autodocs'],
+  parameters: {
+    viewport: {
+      options: {
+        shortLaptop: {
+          name: 'Short laptop (1280×700)',
+          styles: { width: '1280px', height: '700px' },
+          type: 'desktop',
+        },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'shortLaptop', isRotated: false },
+  },
+  args: {
+    availableScopes: phalanxScopes,
+  },
+  render: (args) => <ScopeFilterHarness {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const { trigger, findPicker } = scopeControls(canvasElement);
+
+    await userEvent.click(trigger);
+    const picker = await findPicker();
+    const checklist = within(picker).getByRole('list');
+    const filterBox = within(picker).getByRole('textbox', {
+      name: 'Filter scopes',
+    });
+    const lastScope = within(picker).getByRole('checkbox', {
+      name: 'write:sasquatch',
+    });
+
+    // The picker fits on screen and the checklist, not the picker as a whole,
+    // scrolls, with the last scope out of view. Measure once Radix has placed
+    // the picker and its open animation, which scales it, has ended.
+    await waitFor(() => {
+      expect(picker.getAnimations()).toHaveLength(0);
+      const rect = picker.getBoundingClientRect();
+      expect(rect.top).toBeGreaterThanOrEqual(0);
+      expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+      expect(picker.scrollHeight).toBeLessThanOrEqual(picker.clientHeight);
+      expect(checklist.scrollHeight).toBeGreaterThan(checklist.clientHeight);
+      expect(lastScope.getBoundingClientRect().bottom).toBeGreaterThan(
+        checklist.getBoundingClientRect().bottom
+      );
+    });
+
+    // Scrolling the checklist to its end (standing in for the wheel or the
+    // scrollbar) brings the last scope into view, where the pointer can tick
+    // it, and leaves the text box in view.
+    checklist.scrollTop = checklist.scrollHeight;
+    await waitFor(() => expectInView(lastScope, checklist));
+    expectInView(filterBox, picker);
+    await userEvent.click(lastScope);
+    await expect(args.onScopesChange).toHaveBeenLastCalledWith([
+      'write:sasquatch',
+    ]);
+    await waitFor(() => expect(lastScope).toBeChecked());
+
+    // From the text box, Tab moves through every scope in turn, scrolling it
+    // into view, and Space toggles the focused one.
+    checklist.scrollTop = 0;
+    filterBox.focus();
+    for (const checkbox of within(picker).getAllByRole('checkbox')) {
+      await userEvent.tab();
+      await expect(checkbox).toHaveFocus();
+    }
+    expectInView(lastScope, checklist);
+    await userEvent.keyboard(' ');
+    await expect(args.onScopesChange).toHaveBeenLastCalledWith([]);
+    await waitFor(() => expect(lastScope).not.toBeChecked());
   },
 };
 
@@ -402,11 +610,12 @@ export const Dark: Story = {
 };
 
 /**
- * The "Scopes" menu open under the dark theme, with some scopes ticked, so the
- * checklist's check marks and highlight can be checked in dark mode.
+ * The "Scopes" picker open under the dark theme, with some scopes ticked, so
+ * the surface, the text box, and the checklist's checkboxes can be checked in
+ * dark mode.
  */
-export const DarkScopesMenu: Story = {
-  name: 'Dark scopes menu',
+export const DarkScopePicker: Story = {
+  name: 'Dark scope picker',
   tags: ['!autodocs'],
   globals: {
     theme: 'dark',
@@ -415,13 +624,20 @@ export const DarkScopesMenu: Story = {
     filters: { scopes: ['read:tap', 'exec:notebook'] },
   },
   play: async ({ canvasElement }) => {
-    const { body, trigger } = scopeControls(canvasElement);
+    const { trigger, findPicker } = scopeControls(canvasElement);
 
     await userEvent.click(trigger);
+    const picker = await findPicker();
     await expect(
-      await waitFor(() =>
-        body.getByRole('menuitemcheckbox', { name: 'read:tap' })
-      )
-    ).toHaveAttribute('aria-checked', 'true');
+      within(picker).getByRole('checkbox', { name: 'read:tap' })
+    ).toBeChecked();
+
+    // The surface uses the dark page background and divider colours, as the
+    // squared Popover's Dark story checks.
+    await waitFor(() => {
+      const style = getComputedStyle(picker);
+      expect(style.backgroundColor).toBe('rgb(31, 33, 33)');
+      expect(style.borderTopColor).toBe('rgb(49, 53, 54)');
+    });
   },
 };

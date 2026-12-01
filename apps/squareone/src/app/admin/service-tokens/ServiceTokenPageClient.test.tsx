@@ -27,8 +27,8 @@ vi.mock('../../../hooks/useRepertoireUrl', () => ({
   useRepertoireUrl: vi.fn(() => 'https://example.org/.well-known/repertoire'),
 }));
 
-// The "Scopes" menu offers the scopes configured in Gafaelfawr, from its login
-// info.
+// The "Scopes" picker offers the scopes configured in Gafaelfawr, from its
+// login info.
 vi.mock('../../../hooks/useLoginInfo', () => ({
   useLoginInfo: vi.fn(),
 }));
@@ -91,6 +91,10 @@ function mockLoginInfo(configuredScopes: string[]): UseLoginInfoReturn {
 
 /** The scopes the mocked Gafaelfawr is configured with. */
 const CONFIGURED_SCOPES = ['admin:token', 'exec:notebook', 'read:tap'];
+
+/** The open "Scopes" picker, named by its "Tokens holding all of" heading. */
+const scopePicker = () =>
+  screen.getByRole('dialog', { name: 'Tokens holding all of' });
 
 // Every test starts at the default, clean URL, signed in as an admin.
 beforeEach(() => {
@@ -540,13 +544,15 @@ describe('ServiceTokenPageClient scope filter', () => {
     );
   });
 
-  test('offers the scopes configured in Gafaelfawr in the Scopes menu', async () => {
+  test('offers the scopes configured in Gafaelfawr in the Scopes picker', async () => {
     renderWithTokens(mockServiceTokens);
 
     await userEvent.click(screen.getByRole('button', { name: 'Scopes' }));
 
     expect(
-      screen.getAllByRole('menuitemcheckbox').map((item) => item.textContent)
+      within(scopePicker())
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
     ).toEqual(CONFIGURED_SCOPES);
   });
 
@@ -560,7 +566,10 @@ describe('ServiceTokenPageClient scope filter', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Scopes' }));
 
-    expect(screen.queryByRole('menuitemcheckbox')).not.toBeInTheDocument();
+    expect(within(scopePicker()).queryByRole('checkbox')).toBeNull();
+    expect(
+      within(scopePicker()).getByText('No scopes to choose from')
+    ).toBeInTheDocument();
   });
 
   test('pushes a ticked scope into the URL, keeping the other filters', async () => {
@@ -572,7 +581,7 @@ describe('ServiceTokenPageClient scope filter', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Scopes' }));
     await userEvent.click(
-      screen.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
+      within(scopePicker()).getByRole('checkbox', { name: 'exec:notebook' })
     );
 
     expect(mockPush).toHaveBeenCalledWith(

@@ -21,7 +21,7 @@ import {
 /** The admin token listing the page calls (Gafaelfawr's default base URL). */
 const TOKENS_PATH = '/auth/api/v1/tokens';
 
-/** Gafaelfawr's login info, whose configured scopes fill the "Scopes" menu. */
+/** Gafaelfawr's login info, whose configured scopes fill the "Scopes" picker. */
 const LOGIN_PATH = '/auth/api/v1/login';
 
 /** The scopes the mocked Gafaelfawr is configured with. */
@@ -617,25 +617,38 @@ export const UnlistedAndMalformedScopes: Story = {
 };
 
 /**
- * The "Scopes" menu lists the scopes configured in Gafaelfawr's login info;
- * ticking one pushes it into the URL as a `scope` parameter (a history entry).
+ * The "Scopes" picker lists the scopes configured in Gafaelfawr's login info
+ * under a "Filter scopes" box. Typing narrows the list without touching the
+ * URL; ticking a scope pushes it into the URL as a `scope` parameter (a
+ * history entry).
  */
-export const PickScopeFromMenu: Story = {
-  name: 'Pick a scope from the menu',
+export const PickScope: Story = {
+  name: 'Pick a scope',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
 
     await canvas.findByText('Showing 8 of 8 tokens');
     await userEvent.click(canvas.getByRole('button', { name: 'Scopes' }));
-    const readTap = await body.findByRole('menuitemcheckbox', {
-      name: 'read:tap',
+    const picker = await body.findByRole('dialog', {
+      name: 'Tokens holding all of',
     });
-    await expect(
-      body.getAllByRole('menuitemcheckbox').map((item) => item.textContent)
-    ).toEqual(configuredScopes);
+    const filterBox = await within(picker).findByRole('textbox', {
+      name: 'Filter scopes',
+    });
+    const listedScopes = () =>
+      within(picker)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    await expect(listedScopes()).toEqual(configuredScopes);
 
-    await userEvent.click(readTap);
+    await userEvent.type(filterBox, 'tap');
+    await expect(listedScopes()).toEqual(['read:tap']);
+    await expect(getRouter().push).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      within(picker).getByRole('checkbox', { name: 'read:tap' })
+    );
     await waitFor(() =>
       expect(getRouter().push).toHaveBeenCalledWith(
         '/admin/service-tokens?scope=read%3Atap'
