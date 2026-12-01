@@ -40,6 +40,16 @@ export type ServiceTokensTableViewProps = {
    * the caller passes the new listing's rows.
    */
   isPlaceholderData?: boolean;
+  /**
+   * Whether the caller is refetching `tokens` in the background, as after a
+   * delete, so the rows may be stale until it lands. The rows stay as they are
+   * (not dimmed or marked busy), but each row's Delete is unavailable
+   * (`aria-disabled`, opening no confirmation) and "Load more" ignores
+   * clicks, so nobody deletes a token that is already gone or appends a page
+   * to stale rows. Neither button is `disabled`, which would drop keyboard
+   * focus from it.
+   */
+  isRefetching?: boolean;
   /** What the table body says when there are no tokens to show. */
   emptyContent?: React.ReactNode;
   /** The field Gafaelfawr sorted `tokens` by (default `username`). */
@@ -139,36 +149,73 @@ function TokenTimestamp({
 }
 
 /**
- * The trailing action column: a Delete button per row that asks for
- * confirmation through `onRequestDelete`, disabled while `disabled`. The
- * button's accessible name carries the token key and bot user, since every
- * row's visible label is the same.
+ * Whether each row's Delete can be used: `available`; `disabled` while the
+ * rows are placeholders for a new listing; or `unavailable` while they are
+ * refetched in the background, when the button stays enabled, so it keeps
+ * keyboard focus, but is marked `aria-disabled` and asks for nothing.
+ */
+type DeleteAvailability = 'available' | 'disabled' | 'unavailable';
+
+/**
+ * Hands {@link DeleteAvailability} to the Delete buttons. A context rather
+ * than a column argument keeps the column definitions, and so each cell's
+ * component, stable when it changes: a new cell renderer would remount every
+ * button, dropping keyboard focus from the one in use.
+ */
+const DeleteAvailabilityContext =
+  React.createContext<DeleteAvailability>('available');
+
+/**
+ * A row's Delete button, asking for confirmation through `onRequestDelete`
+ * as {@link DeleteAvailabilityContext} allows. Its accessible name carries the
+ * token key and bot user, since every row's visible label is the same.
+ */
+function DeleteTokenButton({
+  token,
+  onRequestDelete,
+}: {
+  token: TokenInfo;
+  onRequestDelete: (token: TokenInfo) => void;
+}) {
+  const availability = React.useContext(DeleteAvailabilityContext);
+  const unavailable = availability === 'unavailable';
+  return (
+    <Button
+      type="button"
+      tone="danger"
+      appearance="outline"
+      size="sm"
+      aria-label={`Delete token ${token.token} of ${token.username}`}
+      disabled={availability === 'disabled'}
+      aria-disabled={unavailable || undefined}
+      className={unavailable ? styles.unavailable : undefined}
+      onClick={() => {
+        if (availability === 'available') onRequestDelete(token);
+      }}
+    >
+      Delete
+    </Button>
+  );
+}
+
+/**
+ * The trailing action column: a {@link DeleteTokenButton} per row that asks
+ * for confirmation through `onRequestDelete`.
  */
 function makeDeleteColumn(
-  onRequestDelete: (token: TokenInfo) => void,
-  disabled: boolean
+  onRequestDelete: (token: TokenInfo) => void
 ): DataTableColumnDef<TokenInfo> {
   return {
     id: 'actions',
     header: () => <span className={styles.visuallyHidden}>Actions</span>,
     enableSorting: false,
     meta: { align: 'right' },
-    cell: (info) => {
-      const token = info.row.original;
-      return (
-        <Button
-          type="button"
-          tone="danger"
-          appearance="outline"
-          size="sm"
-          aria-label={`Delete token ${token.token} of ${token.username}`}
-          disabled={disabled}
-          onClick={() => onRequestDelete(token)}
-        >
-          Delete
-        </Button>
-      );
-    },
+    cell: (info) => (
+      <DeleteTokenButton
+        token={info.row.original}
+        onRequestDelete={onRequestDelete}
+      />
+    ),
   };
 }
 
@@ -177,13 +224,11 @@ function makeDeleteColumn(
  * {@link SORTABLE_COLUMNS}) can be sorted, and only when `sortable` — the
  * caller re-sorts on the server. Otherwise no column is, because the table's
  * own sort would reorder only the loaded page. With `onRequestDelete`, a
- * trailing column holds each row's Delete action, disabled while
- * `deleteDisabled`.
+ * trailing column holds each row's Delete action.
  */
 function makeColumns(
   sortable: boolean,
-  onRequestDelete?: (token: TokenInfo) => void,
-  deleteDisabled = false
+  onRequestDelete?: (token: TokenInfo) => void
 ): DataTableColumnDef<TokenInfo>[] {
   const columns: DataTableColumnDef<TokenInfo>[] = [
     {
@@ -245,7 +290,7 @@ function makeColumns(
     },
   ];
   return onRequestDelete
-    ? [...columns, makeDeleteColumn(onRequestDelete, deleteDisabled)]
+    ? [...columns, makeDeleteColumn(onRequestDelete)]
     : columns;
 }
 
@@ -283,6 +328,12 @@ function makeColumns(
  * (`aria-busy`) and its rows dimmed, and "Load more" (shown pending) and each
  * row's Delete are disabled, so nobody acts on rows about to be replaced.
  *
+ * With `isRefetching`, the caller is refetching the same listing in the
+ * background (after a delete, say). The rows stay as they are, neither dimmed
+ * nor busy, but each row's Delete is unavailable and "Load more" ignores
+ * clicks until the refetch lands. Both stay enabled, so a focused one keeps
+ * keyboard focus.
+ *
  * It is fully driven by props so Storybook can exercise it against fixtures;
  * fetching, deleting, and the loading and failure states of the list live in
  * the container (`ServiceTokenPageClient`).
@@ -294,6 +345,7 @@ export default function ServiceTokensTableView({
   isLoadingMore = false,
   onLoadMore,
   isPlaceholderData = false,
+  isRefetching = false,
   emptyContent = 'No service tokens exist.',
   sort = 'username',
   order = 'asc',
@@ -338,14 +390,22 @@ export default function ServiceTokensTableView({
   const sortable = onSortChange !== undefined;
   const deletable = onDeleteToken !== undefined;
   const columns = React.useMemo(
-    () =>
-      makeColumns(
-        sortable,
-        deletable ? requestDelete : undefined,
-        isPlaceholderData
-      ),
-    [sortable, deletable, requestDelete, isPlaceholderData]
+    () => makeColumns(sortable, deletable ? requestDelete : undefined),
+    [sortable, deletable, requestDelete]
   );
+  const deleteAvailability: DeleteAvailability = isPlaceholderData
+    ? 'disabled'
+    : isRefetching
+      ? 'unavailable'
+      : 'available';
+
+  // A click during a background refetch is ignored, rather than the button
+  // disabled, which would drop its keyboard focus.
+  const handleLoadMore =
+    onLoadMore &&
+    (() => {
+      if (!isRefetching) onLoadMore();
+    });
   const sorting: DataTableSortingState = [{ id: sort, desc: order === 'desc' }];
 
   const handleSortingChange = (updater: SortingUpdater) => {
@@ -370,19 +430,23 @@ export default function ServiceTokensTableView({
           message={`Could not delete token ${deleteFailure.token.token} of ${deleteFailure.token.username}: ${deleteFailure.message}`}
         />
       )}
-      <DataTable
-        columns={columns}
-        data={tokens}
-        {...(sortable ? { sorting, onSortingChange: handleSortingChange } : {})}
-        getRowId={(token) => token.token}
-        hasMore={hasMore}
-        // Pending, and so disabled, while the rows are placeholders: their
-        // next page belongs to a listing that is about to be replaced.
-        isLoadingMore={isLoadingMore || isPlaceholderData}
-        onLoadMore={onLoadMore}
-        aria-label="Service tokens"
-        emptyContent={emptyContent}
-      />
+      <DeleteAvailabilityContext.Provider value={deleteAvailability}>
+        <DataTable
+          columns={columns}
+          data={tokens}
+          {...(sortable
+            ? { sorting, onSortingChange: handleSortingChange }
+            : {})}
+          getRowId={(token) => token.token}
+          hasMore={hasMore}
+          // Pending, and so disabled, while the rows are placeholders: their
+          // next page belongs to a listing that is about to be replaced.
+          isLoadingMore={isLoadingMore || isPlaceholderData}
+          onLoadMore={handleLoadMore}
+          aria-label="Service tokens"
+          emptyContent={emptyContent}
+        />
+      </DeleteAvailabilityContext.Provider>
       {shownCount > 0 && (
         <p className={styles.count}>
           Showing {shownCount}

@@ -85,3 +85,11 @@
   opacity: 0.5;
   transition: opacity 0.2s ease 0.2s;
 }
+
+/* During a background refetch each row's Delete is unavailable but keeps its
+ * look and keyboard focus (it is `aria-disabled`, not `disabled`), and the rows
+ * are not dimmed: a refetch is usually quick, and a flash of dimmed buttons
+ * would read as an error. The cursor alone says to wait. */
+.unavailable {
+  cursor: progress;
+}

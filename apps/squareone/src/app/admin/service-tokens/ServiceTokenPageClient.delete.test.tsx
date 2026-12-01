@@ -3,18 +3,31 @@
  * the real Gafaelfawr client hooks and TanStack Query against a fake
  * Gafaelfawr, so the tests see the list refresh the way the browser does:
  * the delete's cache invalidation re-requests the listing, and the page shows
- * what Gafaelfawr answers next. The other page states, which need no network,
- * are in `ServiceTokenPageClient.test.tsx`.
+ * what Gafaelfawr answers next. The fake can hold or slow those listing
+ * replies, to see what the page does while the list is being refreshed. The
+ * other page states, which need no network, are in
+ * `ServiceTokenPageClient.test.tsx`.
  */
 import {
+  gafaelfawrKeys,
   mockServiceTokens,
   type TokenInfo,
 } from '@lsst-sqre/gafaelfawr-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import {
+  buildLinkHeader,
+  listAdminTokens,
+  parseAdminTokenListParams,
+} from '../../../lib/mocks/adminTokenListing';
+import {
+  getAllDevTokens,
+  resetDevUserTokens,
+} from '../../../lib/mocks/userTokensStore';
 
 // No Repertoire URL: the hooks fall back to Gafaelfawr's default base URL,
 // which the fake below answers.
@@ -55,6 +68,9 @@ const loginInfo = {
   config: { scopes: [{ name: 'read:tap', description: 'Table access' }] },
 };
 
+/** A Gafaelfawr error reply: its HTTP status and message. */
+type Failure = { status: number; message: string };
+
 function json(body: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -63,15 +79,30 @@ function json(body: unknown, status = 200, headers?: HeadersInit): Response {
 }
 
 /**
- * Stand in for Gafaelfawr: answer login info, list `tokens` (all in one page,
- * with `X-Total-Count`), and revoke a token with `DELETE` — removing it, or
+ * Stand in for Gafaelfawr: answer login info, list `tokens` the way its admin
+ * listing does (filtered, sorted, and 50 to a page with `Link` and
+ * `X-Total-Count`), and revoke a token with `DELETE` — removing it, or
  * answering `deleteError` instead when given.
+ *
+ * `holdListings()` holds every listing request from then on until the
+ * function it returns is called, which answers them, or answers them with
+ * `failure` instead when given. `delayListings(ms)` makes every listing reply
+ * from then on take `ms`. Either way a reply lists the tokens as they are when
+ * it is sent. `remove(token)` deletes a token behind the page's back, as
+ * another admin would. `listingRequests()` gives the URL of every listing
+ * request so far, in order.
  */
-function fakeGafaelfawr(
-  tokens: TokenInfo[],
-  deleteError?: { status: number; message: string }
-) {
+function fakeGafaelfawr(tokens: TokenInfo[], deleteError?: Failure) {
   let stored = [...tokens];
+  let held: Promise<Failure | undefined> | null = null;
+  let delayMs = 0;
+  const listingRequests: URL[] = [];
+  const remove = (username: string, key: string) => {
+    stored = stored.filter(
+      (token) => !(token.username === username && token.token === key)
+    );
+  };
+
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const url = new URL(String(input), 'http://localhost');
@@ -80,7 +111,23 @@ function fakeGafaelfawr(
         return json(loginInfo);
       }
       if (method === 'GET' && url.pathname === `${BASE_PATH}/tokens`) {
-        return json(stored, 200, { 'X-Total-Count': String(stored.length) });
+        listingRequests.push(url);
+        const failure = held ? await held : undefined;
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+        if (failure) {
+          return json(
+            { detail: [{ msg: failure.message, type: 'invalid_cursor' }] },
+            failure.status
+          );
+        }
+        const { query } = parseAdminTokenListParams(url.searchParams);
+        const result = listAdminTokens(stored, query);
+        return json(result.tokens, 200, {
+          Link: buildLinkHeader(url, result),
+          'X-Total-Count': String(result.totalCount),
+        });
       }
       const match = url.pathname.match(TOKEN_PATH);
       if (method === 'DELETE' && match) {
@@ -93,26 +140,42 @@ function fakeGafaelfawr(
           );
         }
         const [, username, key] = match.map(decodeURIComponent);
-        stored = stored.filter(
-          (token) => !(token.username === username && token.token === key)
-        );
+        remove(username, key);
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected fetch: ${method} ${url.href}`);
     }
   );
   vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+
+  return {
+    fetchMock,
+    listingRequests: (): readonly URL[] => listingRequests,
+    remove: (token: TokenInfo) => remove(token.username, token.token),
+    delayListings: (ms: number) => {
+      delayMs = ms;
+    },
+    holdListings(): (failure?: Failure) => void {
+      let release: (failure?: Failure) => void = () => {};
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+      return (failure) => {
+        held = null;
+        release(failure);
+      };
+    },
+  };
 }
 
-/** The listing requests `fetchMock` has answered so far. */
-function listingCalls(fetchMock: ReturnType<typeof fakeGafaelfawr>) {
-  return fetchMock.mock.calls.filter(([input]) =>
-    String(input).startsWith(`${BASE_PATH}/tokens`)
-  );
+/** Whether each listing request so far asked for a next page (a cursor). */
+function cursorRequests(gafaelfawr: ReturnType<typeof fakeGafaelfawr>) {
+  return gafaelfawr
+    .listingRequests()
+    .map((request) => request.searchParams.has('cursor'));
 }
 
-function renderPage() {
+function renderPage(): QueryClient {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -121,6 +184,7 @@ function renderPage() {
       <ServiceTokenPageClient />
     </QueryClientProvider>
   );
+  return queryClient;
 }
 
 /** The table row holding a token's key. */
@@ -130,17 +194,44 @@ function rowFor(token: TokenInfo): HTMLElement {
   return row;
 }
 
+/** A row's own Delete button. */
+function deleteButtonFor(token: TokenInfo): HTMLElement {
+  return within(rowFor(token)).getByRole('button', { name: /^Delete/ });
+}
+
 /** Choose a row's Delete action and confirm it in the dialog. */
 async function deleteFromRow(token: TokenInfo) {
   const user = userEvent.setup();
-  await user.click(
-    within(rowFor(token)).getByRole('button', { name: /^Delete/ })
-  );
+  await user.click(deleteButtonFor(token));
   await user.click(screen.getByRole('button', { name: 'Delete token' }));
 }
 
-/** The token the tests delete: bot-times-square's, the second fixture. */
+/** The "Load more" button. */
+function loadMoreButton(): HTMLElement {
+  return screen.getByRole('button', { name: /load more/i });
+}
+
+/** The token the single-page tests delete: bot-times-square's fixture. */
 const target = mockServiceTokens[1];
+
+/**
+ * The dev mock's 53 seeded service tokens, more than one 50-token page, and
+ * the first token on the first page, which the paging tests delete.
+ */
+function pagedListing(): { tokens: TokenInfo[]; firstToken: TokenInfo } {
+  const tokens = getAllDevTokens();
+  const [firstToken] = listAdminTokens(tokens, {
+    tokenType: 'service',
+    sort: 'username',
+    order: 'asc',
+    limit: 50,
+  }).tokens;
+  return { tokens, firstToken };
+}
+
+beforeEach(() => {
+  resetDevUserTokens();
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -148,7 +239,7 @@ afterEach(() => {
 
 describe('ServiceTokenPageClient deletion', () => {
   test("revokes the row's token as its bot user, with the CSRF token", async () => {
-    const fetchMock = fakeGafaelfawr(mockServiceTokens);
+    const { fetchMock } = fakeGafaelfawr(mockServiceTokens);
     renderPage();
     await screen.findByText('Showing 8 of 8 tokens');
 
@@ -168,10 +259,10 @@ describe('ServiceTokenPageClient deletion', () => {
   });
 
   test('removes the row and lowers the count without a page reload', async () => {
-    const fetchMock = fakeGafaelfawr(mockServiceTokens);
+    const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
     renderPage();
     await screen.findByText('Showing 8 of 8 tokens');
-    expect(listingCalls(fetchMock)).toHaveLength(1);
+    expect(gafaelfawr.listingRequests()).toHaveLength(1);
 
     await deleteFromRow(target);
 
@@ -180,12 +271,39 @@ describe('ServiceTokenPageClient deletion', () => {
       await screen.findByText('Showing 7 of 7 tokens')
     ).toBeInTheDocument();
     expect(screen.queryByText(target.token)).not.toBeInTheDocument();
-    expect(listingCalls(fetchMock)).toHaveLength(2);
+    expect(gafaelfawr.listingRequests()).toHaveLength(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  test('holds the dialog open, its buttons disabled, until the list has refreshed', async () => {
+    const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
+    renderPage();
+    await screen.findByText('Showing 8 of 8 tokens');
+
+    const release = gafaelfawr.holdListings();
+    await deleteFromRow(target);
+    // Gafaelfawr has deleted the token, and the list is being refetched.
+    await waitFor(() => expect(gafaelfawr.listingRequests()).toHaveLength(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    const dialog = screen.getByRole('dialog');
+    expect(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole('button', { name: 'Delete token' })
+    ).toBeDisabled();
+
+    release();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 7 of 7 tokens')).toBeInTheDocument();
+  });
+
   test('shows why a delete failed and keeps the row and count', async () => {
-    const fetchMock = fakeGafaelfawr(mockServiceTokens, {
+    const gafaelfawr = fakeGafaelfawr(mockServiceTokens, {
       status: 403,
       message: 'Permission denied',
     });
@@ -200,6 +318,100 @@ describe('ServiceTokenPageClient deletion', () => {
     expect(rowFor(target)).toBeInTheDocument();
     expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
     // A failed delete leaves the cached listing as it was.
-    expect(listingCalls(fetchMock)).toHaveLength(1);
+    expect(gafaelfawr.listingRequests()).toHaveLength(1);
+  });
+
+  test('reports a failed refresh after a delete as a listing failure, not a failed delete', async () => {
+    const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
+    renderPage();
+    await screen.findByText('Showing 8 of 8 tokens');
+
+    const release = gafaelfawr.holdListings();
+    await deleteFromRow(target);
+    await waitFor(() => expect(gafaelfawr.listingRequests()).toHaveLength(2));
+    release({ status: 422, message: 'Invalid cursor' });
+
+    expect(
+      await screen.findByText(/failed to load service tokens/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Invalid cursor')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/could not delete token/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // The token was deleted all the same: a retry lists the rest.
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: /retry/i }));
+    expect(
+      await screen.findByText('Showing 7 of 7 tokens')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+  });
+});
+
+describe('ServiceTokenPageClient deletion and "Load more"', () => {
+  test('appends the next page without the deleted token when "Load more" follows the delete at once', async () => {
+    const user = userEvent.setup();
+    const { tokens, firstToken } = pagedListing();
+    const gafaelfawr = fakeGafaelfawr(tokens);
+    renderPage();
+    await screen.findByText('Showing 50 of 53 tokens');
+
+    // Gafaelfawr takes a moment to list, so the refetch after the delete is
+    // still on its way if the dialog closes before it lands.
+    gafaelfawr.delayListings(100);
+    await deleteFromRow(firstToken);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    await user.click(loadMoreButton());
+
+    expect(
+      await screen.findByText('Showing 52 of 52 tokens')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(firstToken.token)).not.toBeInTheDocument();
+    // The first page, its refetch after the delete, then the next page.
+    expect(cursorRequests(gafaelfawr)).toEqual([false, false, true]);
+  });
+
+  test('starts no next page, and opens no delete, while the list is refetched', async () => {
+    const user = userEvent.setup();
+    const { tokens, firstToken } = pagedListing();
+    const gafaelfawr = fakeGafaelfawr(tokens);
+    const queryClient = renderPage();
+    await screen.findByText('Showing 50 of 53 tokens');
+
+    // Another admin deletes a token, and the listing is invalidated (as a
+    // delete or a creation does) while its refetch is held.
+    gafaelfawr.remove(firstToken);
+    const release = gafaelfawr.holdListings();
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: gafaelfawrKeys.adminTokens(),
+      });
+    });
+    await waitFor(() => expect(gafaelfawr.listingRequests()).toHaveLength(2));
+
+    await user.click(loadMoreButton());
+    await user.click(deleteButtonFor(firstToken));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cursorRequests(gafaelfawr)).toEqual([false, false]);
+
+    // The refetch was not cancelled: it lands, without the deleted token.
+    release();
+    expect(
+      await screen.findByText('Showing 50 of 52 tokens')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(firstToken.token)).not.toBeInTheDocument();
+
+    // "Load more" works again.
+    await user.click(loadMoreButton());
+    expect(
+      await screen.findByText('Showing 52 of 52 tokens')
+    ).toBeInTheDocument();
+    expect(cursorRequests(gafaelfawr)).toEqual([false, false, true]);
   });
 });
