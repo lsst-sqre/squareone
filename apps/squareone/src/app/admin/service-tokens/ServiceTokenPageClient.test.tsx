@@ -443,6 +443,7 @@ describe('ServiceTokenPageClient bot-user filter', () => {
   test.each([
     ['prefix', { username_prefix: 'Bot_X' }],
     ['exact username', { username: 'mobu' }],
+    ['exact username that is too long', { username: `bot-${'a'.repeat(61)}` }],
   ])('sends no request for an invalid %s in the URL', (_label, params) => {
     mockSearchParams = new URLSearchParams(params);
     vi.mocked(useAdminTokens).mockReturnValue(mockListing());

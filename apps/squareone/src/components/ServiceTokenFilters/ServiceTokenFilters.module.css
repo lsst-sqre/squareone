@@ -21,7 +21,12 @@
   gap: var(--sqo-space-xxs);
 }
 
-.filterLabel {
+/*
+ * A filter group's label, and the empty label row of a control without one
+ * (.action), which share these metrics so that their rows line up.
+ */
+.filterLabel,
+.action::before {
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--rsd-component-text-secondary-color);
@@ -37,13 +42,26 @@
 
 /*
  * A control that sits on the input row without a label of its own, such as
- * "Clear filters". The min-height matches the small TextInput's, so the control
- * is centred on the inputs rather than aligned to their bottom edge.
+ * "Clear filters". It is laid out like a filter group, under an empty label
+ * row, and stretches to the height of the groups beside it. The control is
+ * centred in the space below that row, so it is centred on their inputs,
+ * whatever their height, rather than aligned to their bottom edge.
  */
 .action {
   display: flex;
-  align-items: center;
-  min-height: 36px;
+  flex-direction: column;
+  align-self: stretch;
+  align-items: start;
+  gap: var(--sqo-space-xxs);
+}
+
+.action::before {
+  /* A non-breaking space, so the row is one line tall. */
+  content: "\00a0";
+}
+
+.action > * {
+  margin-block: auto;
 }
 
 /* The selected scopes, as removable badges under an "all of" label */
@@ -103,9 +121,16 @@
   height: 1em;
 }
 
-/* Responsive layout: full width on mobile */
+/*
+ * Responsive layout: full width on mobile. The controls without a label then
+ * wrap onto a line of their own, where they need no empty label row.
+ */
 @media (max-width: 768px) {
   .filterGroup {
     width: 100%;
+  }
+
+  .action::before {
+    display: none;
   }
 }

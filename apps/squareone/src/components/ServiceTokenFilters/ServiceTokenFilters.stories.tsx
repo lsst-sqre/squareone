@@ -462,6 +462,54 @@ export const ClearScopes: Story = {
   },
 };
 
+/** The vertical centre of `element`'s box, from the top of the viewport. */
+function verticalCentre(element: HTMLElement): number {
+  const { top, bottom } = element.getBoundingClientRect();
+  return (top + bottom) / 2;
+}
+
+/**
+ * On a desktop screen (1280×800) the controls without a label of their own,
+ * "Scopes" and "Clear filters", sit on the "Bot user" input row, centred on the
+ * text box as the "Filter" button is, rather than aligned to its bottom edge.
+ */
+export const DesktopLayout: Story = {
+  name: 'Desktop layout',
+  // Pins the viewport global, which in docs mode would resize every story on
+  // the page; keep it out of autodocs.
+  tags: ['!autodocs'],
+  parameters: {
+    viewport: {
+      options: {
+        desktop: {
+          name: 'Desktop (1280×800)',
+          styles: { width: '1280px', height: '800px' },
+          type: 'desktop',
+        },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'desktop', isRotated: false },
+  },
+  play: async ({ canvasElement }) => {
+    const { canvas, box } = botUserControls(canvasElement);
+    const buttons = [
+      canvas.getByRole('button', { name: 'Filter' }),
+      canvas.getByRole('button', { name: 'Scopes' }),
+      canvas.getByRole('button', { name: /clear filters/i }),
+    ];
+
+    // Measured once the viewport global has been applied.
+    await waitFor(() => {
+      const boxCentre = verticalCentre(box);
+      for (const button of buttons) {
+        expect(Math.abs(verticalCentre(button) - boxCentre)).toBeLessThan(0.5);
+      }
+    });
+  },
+};
+
 /** The 18 scopes Phalanx's Gafaelfawr configures. */
 const phalanxScopes = [
   'admin:jupyterlab',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_USERNAME_PREFIX_LENGTH,
+  MAX_BOT_USER_FILTER_LENGTH,
   validateBotUserFilter,
 } from './botUserFilter';
 
@@ -22,19 +22,19 @@ describe('validateBotUserFilter as a prefix', () => {
   );
 
   it('accepts a prefix of the maximum length', () => {
-    const prefix = 'a'.repeat(MAX_USERNAME_PREFIX_LENGTH);
+    const prefix = 'a'.repeat(MAX_BOT_USER_FILTER_LENGTH);
 
     expect(validateBotUserFilter(prefix, false)).toBeNull();
   });
 
   it('rejects a prefix longer than the maximum, naming the limit', () => {
-    const prefix = 'a'.repeat(MAX_USERNAME_PREFIX_LENGTH + 1);
+    const prefix = 'a'.repeat(MAX_BOT_USER_FILTER_LENGTH + 1);
 
     expect(validateBotUserFilter(prefix, false)).toMatch(/64 characters/);
   });
 
-  it('caps prefixes at 64 characters', () => {
-    expect(MAX_USERNAME_PREFIX_LENGTH).toBe(64);
+  it('caps entries at 64 characters', () => {
+    expect(MAX_BOT_USER_FILTER_LENGTH).toBe(64);
   });
 });
 
@@ -61,5 +61,18 @@ describe('validateBotUserFilter as an exact username', () => {
     // Valid as a prefix, but no bot username ends in a hyphen.
     expect(validateBotUserFilter('bot-', false)).toBeNull();
     expect(validateBotUserFilter('bot-', true)).not.toBeNull();
+  });
+
+  it('accepts a username of the maximum length', () => {
+    const username = `bot-${'a'.repeat(MAX_BOT_USER_FILTER_LENGTH - 4)}`;
+
+    expect(validateBotUserFilter(username, true)).toBeNull();
+  });
+
+  it('rejects a username longer than the maximum, naming the limit', () => {
+    // Otherwise a valid bot username, which Gafaelfawr would refuse with a 422.
+    const username = `bot-${'a'.repeat(MAX_BOT_USER_FILTER_LENGTH - 3)}`;
+
+    expect(validateBotUserFilter(username, true)).toMatch(/64 characters/);
   });
 });

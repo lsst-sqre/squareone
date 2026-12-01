@@ -1,7 +1,10 @@
 import { validateBotUsername } from './botUsername';
 
-/** The longest bot-username prefix the service-token list filters by. */
-export const MAX_USERNAME_PREFIX_LENGTH = 64;
+/**
+ * The longest bot-user filter, exact username or prefix, the service-token
+ * list sends to Gafaelfawr.
+ */
+export const MAX_BOT_USER_FILTER_LENGTH = 64;
 
 /**
  * The characters a bot-username prefix may hold: those of a Gafaelfawr
@@ -16,8 +19,9 @@ const USERNAME_PREFIX_PATTERN = /^[a-z0-9-]+$/;
  *
  * An exact entry (`username`) must be a whole bot username, checked by
  * {@link validateBotUsername}. A prefix (`username_prefix`) may stop anywhere,
- * so it is checked only for the characters a username can hold and a length
- * cap.
+ * so it is checked only for the characters a username can hold. Either is
+ * capped at {@link MAX_BOT_USER_FILTER_LENGTH} characters, beyond which
+ * Gafaelfawr refuses the listing with a 422.
  *
  * @param value - The entry, already trimmed and non-empty.
  * @param exact - Whether it is matched as an exact username rather than a
@@ -29,17 +33,25 @@ export function validateBotUserFilter(
   value: string,
   exact: boolean
 ): string | null {
-  if (exact) {
-    return validateBotUsername(value);
+  const formatError = exact
+    ? validateBotUsername(value)
+    : validateUsernamePrefix(value);
+  if (formatError !== null) {
+    return formatError;
   }
 
-  if (!USERNAME_PREFIX_PATTERN.test(value)) {
+  if (value.length > MAX_BOT_USER_FILTER_LENGTH) {
+    const entry = exact ? 'A bot username' : 'A bot-user prefix';
+    return `${entry} may be at most ${MAX_BOT_USER_FILTER_LENGTH} characters long.`;
+  }
+
+  return null;
+}
+
+/** Why `prefix` holds characters no username can, or `null`. */
+function validateUsernamePrefix(prefix: string): string | null {
+  if (!USERNAME_PREFIX_PATTERN.test(prefix)) {
     return 'A bot-user prefix may contain only lowercase letters, digits, and hyphens.';
   }
-
-  if (value.length > MAX_USERNAME_PREFIX_LENGTH) {
-    return `A bot-user prefix may be at most ${MAX_USERNAME_PREFIX_LENGTH} characters long.`;
-  }
-
   return null;
 }
