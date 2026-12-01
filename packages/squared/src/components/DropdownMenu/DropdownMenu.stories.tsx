@@ -36,6 +36,11 @@ const meta: Meta<typeof DropdownMenu> = {
           'by default) and `sideOffset` (`6` by default).\n' +
           '- `DropdownMenu.Item` — a selectable action. Use `onSelect` for ' +
           'its handler and `disabled` to make it inert.\n' +
+          '- `DropdownMenu.CheckboxItem` — a checkable item for multi-pick ' +
+          'checklists, such as filtering by several values. Control it with ' +
+          '`checked` + `onCheckedChange`; it shows a check mark when checked ' +
+          'and, unlike `Item`, leaves the menu open when toggled so several ' +
+          'items can be picked in one visit.\n' +
           '- `DropdownMenu.Label` and `DropdownMenu.Separator` — ' +
           'non-interactive helpers for titling and visually grouping items.' +
           '\n\nThe stories below demonstrate the common variants.',
@@ -184,6 +189,111 @@ export const KeyboardInteraction: Story = {
     await waitFor(() => {
       expect(canvas.getByText('Last action: Marked read')).toBeInTheDocument();
     });
+  },
+};
+
+// `DropdownMenu.CheckboxItem` turns the menu into a multi-pick checklist. Each
+// item is controlled with `checked` + `onCheckedChange`, shows a check mark
+// when checked, and leaves the menu open when toggled, so several items can be
+// picked in one visit. Labels stay aligned whether or not an item is checked.
+const scopeOptions = ['admin:token', 'exec:notebook', 'read:tap', 'user:token'];
+
+export const CheckboxItems: Story = {
+  render: () => {
+    const [selected, setSelected] = useState<string[]>(['read:tap']);
+
+    const toggle = (scope: string, checked: boolean) => {
+      setSelected((current) =>
+        checked
+          ? [...current, scope].sort()
+          : current.filter((item) => item !== scope)
+      );
+    };
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <DropdownMenu>
+          <DropdownMenu.Trigger>Scopes</DropdownMenu.Trigger>
+          <DropdownMenu.Content>
+            <DropdownMenu.Label>Filter by scope</DropdownMenu.Label>
+            {scopeOptions.map((scope) => (
+              <DropdownMenu.CheckboxItem
+                key={scope}
+                checked={selected.includes(scope)}
+                onCheckedChange={(checked) => toggle(scope, checked)}
+              >
+                {scope}
+              </DropdownMenu.CheckboxItem>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu>
+        <div>
+          Selected: {selected.length > 0 ? selected.join(', ') : 'none'}
+        </div>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const trigger = canvas.getByRole('button', { name: 'Scopes' });
+
+    await userEvent.click(trigger);
+    const readTap = await waitFor(() =>
+      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
+    );
+    const adminToken = body.getByRole('menuitemcheckbox', {
+      name: 'admin:token',
+    });
+    const execNotebook = body.getByRole('menuitemcheckbox', {
+      name: 'exec:notebook',
+    });
+
+    // The preselected item is checked and shows its check mark; the others
+    // are unchecked without one.
+    expect(readTap).toHaveAttribute('aria-checked', 'true');
+    expect(readTap.querySelector('svg')).toBeInTheDocument();
+    expect(adminToken).toHaveAttribute('aria-checked', 'false');
+    expect(adminToken.querySelector('svg')).not.toBeInTheDocument();
+
+    // Labels line up whether or not their item is checked.
+    const labelLeft = (item: HTMLElement) => {
+      const range = document.createRange();
+      range.selectNodeContents(item.lastChild as Node);
+      return range.getBoundingClientRect().left;
+    };
+    expect(labelLeft(readTap)).toBeCloseTo(labelLeft(adminToken), 0);
+
+    // Toggle several items with the pointer; the menu stays open throughout.
+    await userEvent.click(adminToken);
+    await waitFor(() =>
+      expect(adminToken).toHaveAttribute('aria-checked', 'true')
+    );
+    await userEvent.click(execNotebook);
+    await waitFor(() =>
+      expect(execNotebook).toHaveAttribute('aria-checked', 'true')
+    );
+    await userEvent.click(readTap);
+    await waitFor(() =>
+      expect(readTap).toHaveAttribute('aria-checked', 'false')
+    );
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      canvas.getByText('Selected: admin:token, exec:notebook')
+    ).toBeInTheDocument();
+
+    // Space toggles the focused item, again without closing the menu.
+    execNotebook.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(readTap).toHaveFocus();
+    await userEvent.keyboard(' ');
+    await waitFor(() =>
+      expect(readTap).toHaveAttribute('aria-checked', 'true')
+    );
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      canvas.getByText('Selected: admin:token, exec:notebook, read:tap')
+    ).toBeInTheDocument();
   },
 };
 
