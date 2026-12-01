@@ -323,6 +323,94 @@ describe('ServiceTokensTableView server-side sorting', () => {
   });
 });
 
+describe('ServiceTokensTableView placeholder rows', () => {
+  /** The element reporting whether the listing is busy: the table's container. */
+  function listing(): HTMLElement | null {
+    return screen
+      .getByRole('table', { name: 'Service tokens' })
+      .closest('[aria-busy]');
+  }
+
+  it('keeps the rows on screen, marked busy, while they are placeholders', () => {
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        isPlaceholderData
+      />
+    );
+
+    expect(listing()).toHaveAttribute('aria-busy', 'true');
+    expect(rowFor(mobuToken)).toBeInTheDocument();
+    expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
+  });
+
+  it('is not busy once the rows are current', () => {
+    render(
+      <ServiceTokensTableView tokens={mockServiceTokens} totalCount={8} />
+    );
+
+    expect(listing()).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('disables "Load more" while the rows are placeholders', async () => {
+    const user = userEvent.setup();
+    const onLoadMore = vi.fn();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens.slice(0, 3)}
+        totalCount={53}
+        hasMore
+        onLoadMore={onLoadMore}
+        isPlaceholderData
+      />
+    );
+
+    const loadMore = screen.getByRole('button', { name: /load more/i });
+    expect(loadMore).toBeDisabled();
+    await user.click(loadMore);
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it("disables each row's Delete while the rows are placeholders", () => {
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={vi.fn()}
+        isPlaceholderData
+      />
+    );
+
+    for (const token of mockServiceTokens) {
+      expect(
+        within(rowFor(token)).getByRole('button', { name: /^Delete/ })
+      ).toBeDisabled();
+    }
+  });
+
+  it('keeps the sort headers usable while the rows are placeholders', async () => {
+    // A disabled button would drop keyboard focus from the header just used.
+    const user = userEvent.setup();
+    const onSortChange = vi.fn();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        sort="created"
+        order="asc"
+        onSortChange={onSortChange}
+        isPlaceholderData
+      />
+    );
+
+    const created = screen.getByRole('button', { name: /^Created/ });
+    expect(created).toBeEnabled();
+    await user.click(created);
+    expect(onSortChange).toHaveBeenCalledWith('created', 'desc');
+  });
+});
+
 describe('ServiceTokensTableView deletion', () => {
   /** The row's own Delete button. */
   function deleteButtonFor(token: TokenInfo): HTMLElement {

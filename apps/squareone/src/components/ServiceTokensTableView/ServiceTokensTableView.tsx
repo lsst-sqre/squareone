@@ -32,6 +32,14 @@ export type ServiceTokensTableViewProps = {
   isLoadingMore?: boolean;
   /** Fetch the next page of tokens and append it to `tokens`. */
   onLoadMore?: () => void;
+  /**
+   * Whether `tokens` are the previous listing's, kept on screen while the
+   * caller loads a listing with a new sort or filters. The table stays
+   * mounted, so a header keeps focus, but is marked busy (`aria-busy`) with
+   * its rows dimmed, and "Load more" and each row's Delete are disabled until
+   * the caller passes the new listing's rows.
+   */
+  isPlaceholderData?: boolean;
   /** What the table body says when there are no tokens to show. */
   emptyContent?: React.ReactNode;
   /** The field Gafaelfawr sorted `tokens` by (default `username`). */
@@ -132,11 +140,13 @@ function TokenTimestamp({
 
 /**
  * The trailing action column: a Delete button per row that asks for
- * confirmation through `onRequestDelete`. The button's accessible name carries
- * the token key and bot user, since every row's visible label is the same.
+ * confirmation through `onRequestDelete`, disabled while `disabled`. The
+ * button's accessible name carries the token key and bot user, since every
+ * row's visible label is the same.
  */
 function makeDeleteColumn(
-  onRequestDelete: (token: TokenInfo) => void
+  onRequestDelete: (token: TokenInfo) => void,
+  disabled: boolean
 ): DataTableColumnDef<TokenInfo> {
   return {
     id: 'actions',
@@ -152,6 +162,7 @@ function makeDeleteColumn(
           appearance="outline"
           size="sm"
           aria-label={`Delete token ${token.token} of ${token.username}`}
+          disabled={disabled}
           onClick={() => onRequestDelete(token)}
         >
           Delete
@@ -166,11 +177,13 @@ function makeDeleteColumn(
  * {@link SORTABLE_COLUMNS}) can be sorted, and only when `sortable` — the
  * caller re-sorts on the server. Otherwise no column is, because the table's
  * own sort would reorder only the loaded page. With `onRequestDelete`, a
- * trailing column holds each row's Delete action.
+ * trailing column holds each row's Delete action, disabled while
+ * `deleteDisabled`.
  */
 function makeColumns(
   sortable: boolean,
-  onRequestDelete?: (token: TokenInfo) => void
+  onRequestDelete?: (token: TokenInfo) => void,
+  deleteDisabled = false
 ): DataTableColumnDef<TokenInfo>[] {
   const columns: DataTableColumnDef<TokenInfo>[] = [
     {
@@ -232,7 +245,7 @@ function makeColumns(
     },
   ];
   return onRequestDelete
-    ? [...columns, makeDeleteColumn(onRequestDelete)]
+    ? [...columns, makeDeleteColumn(onRequestDelete, deleteDisabled)]
     : columns;
 }
 
@@ -263,6 +276,13 @@ function makeColumns(
  * back; a failed one leaves the row in place and shows the error above the
  * table until the next delete.
  *
+ * With `isPlaceholderData`, the rows are the previous listing's, shown while
+ * the caller loads a new sort or filters. The table stays mounted rather than
+ * giving way to a loading message, so a header that was just activated keeps
+ * keyboard focus, and the sort headers stay usable. The table is marked busy
+ * (`aria-busy`) and its rows dimmed, and "Load more" (shown pending) and each
+ * row's Delete are disabled, so nobody acts on rows about to be replaced.
+ *
  * It is fully driven by props so Storybook can exercise it against fixtures;
  * fetching, deleting, and the loading and failure states of the list live in
  * the container (`ServiceTokenPageClient`).
@@ -273,6 +293,7 @@ export default function ServiceTokensTableView({
   hasMore = false,
   isLoadingMore = false,
   onLoadMore,
+  isPlaceholderData = false,
   emptyContent = 'No service tokens exist.',
   sort = 'username',
   order = 'asc',
@@ -317,8 +338,13 @@ export default function ServiceTokensTableView({
   const sortable = onSortChange !== undefined;
   const deletable = onDeleteToken !== undefined;
   const columns = React.useMemo(
-    () => makeColumns(sortable, deletable ? requestDelete : undefined),
-    [sortable, deletable, requestDelete]
+    () =>
+      makeColumns(
+        sortable,
+        deletable ? requestDelete : undefined,
+        isPlaceholderData
+      ),
+    [sortable, deletable, requestDelete, isPlaceholderData]
   );
   const sorting: DataTableSortingState = [{ id: sort, desc: order === 'desc' }];
 
@@ -329,7 +355,14 @@ export default function ServiceTokensTableView({
   };
 
   return (
-    <div className={styles.container}>
+    <div
+      className={
+        isPlaceholderData
+          ? [styles.container, styles.busy].join(' ')
+          : styles.container
+      }
+      aria-busy={isPlaceholderData}
+    >
       {deleteFailure && (
         <ErrorMessage
           strategy="dynamic"
@@ -343,7 +376,9 @@ export default function ServiceTokensTableView({
         {...(sortable ? { sorting, onSortingChange: handleSortingChange } : {})}
         getRowId={(token) => token.token}
         hasMore={hasMore}
-        isLoadingMore={isLoadingMore}
+        // Pending, and so disabled, while the rows are placeholders: their
+        // next page belongs to a listing that is about to be replaced.
+        isLoadingMore={isLoadingMore || isPlaceholderData}
         onLoadMore={onLoadMore}
         aria-label="Service tokens"
         emptyContent={emptyContent}

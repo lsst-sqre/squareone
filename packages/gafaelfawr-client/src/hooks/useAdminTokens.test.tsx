@@ -85,6 +85,50 @@ function servePages(holdLaterPages?: Promise<void>): {
   return { cursors };
 }
 
+/**
+ * Serve `mockServiceTokens` a page at a time, as `servePages` does, in reverse
+ * for `order=desc`. Every first-page `order=desc` request waits for
+ * `holdDescending`, so a test can observe the hook while that listing loads.
+ */
+function serveBothOrders(holdDescending: Promise<void>): {
+  cursors: (string | null)[];
+} {
+  const cursors: (string | null)[] = [];
+  server.use(
+    http.get(`${BASE}/tokens`, async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      cursors.push(params.get('cursor'));
+      const descending = params.get('order') === 'desc';
+      if (descending && !params.has('cursor')) {
+        await holdDescending;
+      }
+      const tokens = descending
+        ? [...mockServiceTokens].reverse()
+        : mockServiceTokens;
+      const limit = Number(params.get('limit'));
+      const start = Number(params.get('cursor') ?? '0');
+      const end = start + limit;
+      const headers: Record<string, string> = {
+        'X-Total-Count': String(tokens.length),
+      };
+      if (end < tokens.length) {
+        headers.Link = `<${BASE}/tokens?cursor=${end}&limit=${limit}>; rel="next"`;
+      }
+      return HttpResponse.json(tokens.slice(start, end), { headers });
+    })
+  );
+  return { cursors };
+}
+
+/** A promise held open until the returned `release` is called. */
+function gate(): { held: Promise<void>; release: () => void } {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
+}
+
 describe('useAdminTokens', () => {
   it('loads the first page with its total count', async () => {
     servePages();
@@ -199,6 +243,95 @@ describe('useAdminTokens', () => {
       await result.current.refetch();
     });
 
+    expect(cursors).toEqual([null, null]);
+  });
+});
+
+describe('useAdminTokens placeholder data', () => {
+  const descending: AdminTokenFilters = { ...filters, order: 'desc' };
+
+  /**
+   * Load the ascending listing, then switch to the descending one, whose
+   * response waits for the returned `release`.
+   */
+  async function switchToDescending() {
+    const { held, release } = gate();
+    const { cursors } = serveBothOrders(held);
+    const { Wrapper } = createWrapper();
+    const hook = renderHook(
+      ({ listing }: { listing: AdminTokenFilters }) => useAdminTokens(listing),
+      { wrapper: Wrapper, initialProps: { listing: filters } }
+    );
+    await waitFor(() => {
+      expect(hook.result.current.tokens).toHaveLength(5);
+    });
+    hook.rerender({ listing: descending });
+    return { ...hook, cursors, release };
+  }
+
+  it('is not placeholder data on the first load', async () => {
+    const { held, release } = gate();
+    serveBothOrders(held);
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(descending), {
+      wrapper: Wrapper,
+    });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.tokens).toBeUndefined();
+    expect(result.current.isPlaceholderData).toBe(false);
+
+    release();
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(5);
+    });
+    expect(result.current.isPlaceholderData).toBe(false);
+  });
+
+  it('shows the previous listing as placeholder data while new filters load', async () => {
+    const { result, release } = await switchToDescending();
+
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.tokens).toEqual(mockServiceTokens.slice(0, 5));
+    expect(result.current.totalCount).toBe(mockServiceTokens.length);
+
+    release();
+    await waitFor(() => {
+      expect(result.current.isPlaceholderData).toBe(false);
+    });
+    expect(result.current.tokens).toEqual(
+      [...mockServiceTokens].reverse().slice(0, 5)
+    );
+  });
+
+  it("keeps the placeholder listing's further pages on offer", async () => {
+    const { result, release } = await switchToDescending();
+
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.hasMore).toBe(true);
+
+    release();
+    await waitFor(() => {
+      expect(result.current.isPlaceholderData).toBe(false);
+    });
+    expect(result.current.hasMore).toBe(true);
+  });
+
+  it('loads no more pages from the placeholder listing', async () => {
+    const { result, cursors, release } = await switchToDescending();
+
+    act(() => {
+      result.current.loadMore();
+    });
+
+    expect(result.current.isLoadingMore).toBe(false);
+    release();
+    await waitFor(() => {
+      expect(result.current.isPlaceholderData).toBe(false);
+    });
+    // The ascending first page, then the descending one: no cursor request.
     expect(cursors).toEqual([null, null]);
   });
 });
