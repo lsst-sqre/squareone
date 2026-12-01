@@ -574,3 +574,106 @@ export const Dark: Story = {
     });
   },
 };
+
+// The colors of a highlighted item, as `getComputedStyle` reports them. Light
+// theme tints the item with `--rsd-color-primary-50` under
+// `--rsd-color-primary-900` text; dark theme gives it the adaptive
+// `--rsd-component-surface-secondary-background-color` under
+// `--rsd-component-text-color`, a dark surface with light text. On a
+// highlighted checkbox item the check mark takes the item's text color.
+type HighlightColors = { background: string; text: string };
+
+const lightHighlight: HighlightColors = {
+  background: 'rgb(251, 254, 254)',
+  text: 'rgb(15, 18, 18)',
+};
+
+const darkHighlight: HighlightColors = {
+  background: 'rgb(49, 53, 54)',
+  text: 'rgb(220, 224, 227)',
+};
+
+const HighlightMenu = () => (
+  <DropdownMenu>
+    <DropdownMenu.Trigger>Scopes</DropdownMenu.Trigger>
+    <DropdownMenu.Content>
+      <DropdownMenu.Label>Filter by scope</DropdownMenu.Label>
+      <DropdownMenu.CheckboxItem checked={false}>
+        admin:token
+      </DropdownMenu.CheckboxItem>
+      <DropdownMenu.CheckboxItem checked>read:tap</DropdownMenu.CheckboxItem>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item>Clear selection</DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu>
+);
+
+// Waits for `item` to be highlighted, then for its colors to settle (the item
+// transitions between states).
+const expectHighlighted = async (
+  item: HTMLElement,
+  colors: HighlightColors
+) => {
+  await waitFor(() => expect(item).toHaveAttribute('data-highlighted'));
+  await waitFor(() => {
+    const style = getComputedStyle(item);
+    expect(style.backgroundColor).toBe(colors.background);
+    expect(style.color).toBe(colors.text);
+  });
+};
+
+// Walks the keyboard highlight through an unchecked checkbox item, a checked
+// one, and a plain item, checking each one's highlight colors.
+const playHighlightedItems =
+  (colors: HighlightColors): Story['play'] =>
+  async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    // Opening the menu from the keyboard highlights its first item.
+    canvas.getByRole('button', { name: 'Scopes' }).focus();
+    await userEvent.keyboard('{Enter}');
+    const adminToken = await waitFor(() =>
+      body.getByRole('menuitemcheckbox', { name: 'admin:token' })
+    );
+    await expectHighlighted(adminToken, colors);
+
+    // A highlighted checked item keeps its check mark visible: the mark takes
+    // the item's text color rather than a fixed shade.
+    await userEvent.keyboard('{ArrowDown}');
+    const readTap = body.getByRole('menuitemcheckbox', { name: 'read:tap' });
+    await expectHighlighted(readTap, colors);
+    const checkMark = readTap.querySelector('svg');
+    expect(checkMark).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getComputedStyle(checkMark as SVGElement).color).toBe(colors.text);
+    });
+
+    await userEvent.keyboard('{ArrowDown}');
+    await expectHighlighted(
+      body.getByRole('menuitem', { name: 'Clear selection' }),
+      colors
+    );
+  };
+
+// A highlighted `Item` and `CheckboxItem` in light theme: a pale teal tint
+// under near-black text.
+export const HighlightedItems: Story = {
+  tags: ['!autodocs'],
+  render: () => <HighlightMenu />,
+  play: playHighlightedItems(lightHighlight),
+};
+
+// A highlighted `Item` and `CheckboxItem` under the dark toolbar theme: a dark
+// surface under light text, with the check mark of a highlighted checked item
+// still visible. Pins the `withThemeByDataAttribute` global to `dark`.
+export const HighlightedItemsDark: Story = {
+  // Pins the theme global to dark, which in docs mode would flip the shared
+  // <html data-theme> for every story on the page; keep it out of autodocs.
+  tags: ['!autodocs'],
+  globals: {
+    theme: 'dark',
+  },
+  render: () => <HighlightMenu />,
+  play: playHighlightedItems(darkHighlight),
+};
