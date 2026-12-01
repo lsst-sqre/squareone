@@ -1,0 +1,54 @@
+/* ServiceTokenFilters: filter controls for the service-token listing */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+  margin-bottom: var(--sqo-space-md);
+}
+
+/* One row of filter groups, ending with "Clear filters" */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-md);
+  align-items: end;
+}
+
+.filterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+}
+
+.filterLabel {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/* The bot-user box, its "Exact match" checkbox, and the Filter button */
+.botUserControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-sm);
+  align-items: center;
+}
+
+/*
+ * A control that sits on the input row without a label of its own, such as
+ * "Clear filters". The min-height matches the small TextInput's, so the control
+ * is centred on the inputs rather than aligned to their bottom edge.
+ */
+.action {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
+/* Responsive layout: full width on mobile */
+@media (max-width: 768px) {
+  .filterGroup {
+    width: 100%;
+  }
+}

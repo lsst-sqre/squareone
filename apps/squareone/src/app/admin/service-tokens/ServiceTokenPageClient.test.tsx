@@ -150,10 +150,12 @@ describe('ServiceTokenPageClient intro', () => {
     ).toBeInTheDocument();
   });
 
-  test('has no bot-user lookup box', () => {
+  test('has no bot-user lookup box, only the list filter', () => {
     render(<ServiceTokenPageClient />);
 
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('textbox')).toEqual([
+      screen.getByRole('textbox', { name: 'Bot user' }),
+    ]);
     expect(
       screen.queryByRole('button', { name: /look up tokens/i })
     ).not.toBeInTheDocument();
@@ -267,6 +269,105 @@ describe('ServiceTokenPageClient sorting', () => {
     expect(
       screen.getByRole('columnheader', { name: /^Bot user/ })
     ).toHaveAttribute('aria-sort', 'ascending');
+  });
+});
+
+describe('ServiceTokenPageClient bot-user filter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('lists only bot users with the URL prefix', () => {
+    mockSearchParams = new URLSearchParams({ username_prefix: 'bot-mo' });
+    renderWithTokens(mockServiceTokens);
+
+    expect(useAdminTokens).toHaveBeenCalledWith(
+      {
+        tokenType: 'service',
+        sort: 'username',
+        order: 'asc',
+        limit: 50,
+        usernamePrefix: 'bot-mo',
+      },
+      'https://example.org/.well-known/repertoire'
+    );
+    expect(screen.getByRole('textbox', { name: 'Bot user' })).toHaveValue(
+      'bot-mo'
+    );
+  });
+
+  test('lists only the exact bot user in the URL, keeping the sort', () => {
+    mockSearchParams = new URLSearchParams({
+      username: 'bot-mobu',
+      sort: 'created',
+    });
+    renderWithTokens(mockServiceTokens);
+
+    expect(useAdminTokens).toHaveBeenCalledWith(
+      {
+        tokenType: 'service',
+        sort: 'created',
+        order: 'asc',
+        limit: 50,
+        username: 'bot-mobu',
+      },
+      'https://example.org/.well-known/repertoire'
+    );
+    expect(screen.getByRole('checkbox', { name: 'Exact match' })).toBeChecked();
+  });
+
+  test('pushes a submitted prefix into the URL', async () => {
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Bot user' }),
+      'bot-mo{Enter}'
+    );
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?username_prefix=bot-mo'
+    );
+  });
+
+  test('clears the filter from "Clear filters", keeping the sort', async () => {
+    mockSearchParams = new URLSearchParams({
+      username_prefix: 'bot-mo',
+      sort: 'created',
+    });
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?sort=created');
+  });
+
+  test.each([
+    ['prefix', { username_prefix: 'Bot_X' }],
+    ['exact username', { username: 'mobu' }],
+  ])('sends no request for an invalid %s in the URL', (_label, params) => {
+    mockSearchParams = new URLSearchParams(params);
+    vi.mocked(useAdminTokens).mockReturnValue(mockListing());
+    render(<ServiceTokenPageClient />);
+
+    expect(useAdminTokens).not.toHaveBeenCalled();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: 'Bot user' })
+    ).toHaveAccessibleDescription(/.+/);
+  });
+
+  test('says no token matches when a filtered list is empty', () => {
+    mockSearchParams = new URLSearchParams({ username_prefix: 'bot-zz' });
+    renderWithTokens([]);
+
+    expect(
+      screen.getByText('No service tokens match your filters.')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('No service tokens exist.')
+    ).not.toBeInTheDocument();
   });
 });
 
