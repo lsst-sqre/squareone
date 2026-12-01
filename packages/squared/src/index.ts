@@ -28,6 +28,7 @@ export type {
   DataTableColumnDef,
   DataTableColumnMeta,
   DataTableProps,
+  DataTableSortingState,
 } from './components/DataTable';
 export { DataTable } from './components/DataTable';
 export type {

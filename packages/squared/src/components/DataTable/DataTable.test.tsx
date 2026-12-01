@@ -3,7 +3,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { DataTable, type DataTableColumnDef } from './DataTable';
+import {
+  DataTable,
+  type DataTableColumnDef,
+  type DataTableSortingState,
+} from './DataTable';
 import styles from './DataTable.module.css';
 
 type Row = { name: string; count: number };
@@ -258,6 +262,153 @@ function SelectableTable({
     />
   );
 }
+
+// The first-column cell text of each body row, top to bottom.
+function bodyRowNames(): string[] {
+  return screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => row.querySelector('td')?.textContent ?? '');
+}
+
+describe('DataTable controlled sorting', () => {
+  it('shows the controlled sort state on the sorted column header', () => {
+    const { rerender } = render(
+      <DataTable
+        columns={columns}
+        data={data}
+        sorting={[{ id: 'name', desc: false }]}
+        onSortingChange={() => {}}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending'
+    );
+    expect(screen.getByRole('columnheader', { name: /Count/ })).toHaveAttribute(
+      'aria-sort',
+      'none'
+    );
+    // The sorted column's indicator is active; the others stay inactive.
+    expect(
+      screen.getByRole('columnheader', { name: /Name/ }).querySelector('svg')
+    ).not.toHaveClass(styles.sortIconInactive);
+    expect(
+      screen.getByRole('columnheader', { name: /Count/ }).querySelector('svg')
+    ).toHaveClass(styles.sortIconInactive);
+
+    rerender(
+      <DataTable
+        columns={columns}
+        data={data}
+        sorting={[{ id: 'name', desc: true }]}
+        onSortingChange={() => {}}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
+      'aria-sort',
+      'descending'
+    );
+  });
+
+  it('renders rows in data order whatever the controlled sort state says', () => {
+    // data is Bravo, Alpha: a client-side ascending sort by name would put
+    // Alpha first. Controlled sorting leaves the order to the caller.
+    render(
+      <DataTable
+        columns={columns}
+        data={data}
+        sorting={[{ id: 'name', desc: false }]}
+        onSortingChange={() => {}}
+      />
+    );
+
+    expect(bodyRowNames()).toEqual(['Bravo', 'Alpha']);
+  });
+
+  it('reports a header click through onSortingChange', async () => {
+    const onSortingChange = vi.fn();
+    const current = [{ id: 'name', desc: false }];
+    render(
+      <DataTable
+        columns={columns}
+        data={data}
+        sorting={current}
+        onSortingChange={onSortingChange}
+      />
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /Name/ }));
+
+    expect(onSortingChange).toHaveBeenCalledTimes(1);
+    // TanStack passes an updater; resolving it against the current state
+    // gives the requested next state (ascending → descending).
+    const updater = onSortingChange.mock.calls[0][0];
+    const next = typeof updater === 'function' ? updater(current) : updater;
+    expect(next).toEqual([{ id: 'name', desc: true }]);
+  });
+
+  it('updates the header from the accepted state without reordering rows on click', async () => {
+    // A host that accepts every requested sort but (like a server round trip
+    // that has not landed yet) keeps passing the same data.
+    function ControlledHost() {
+      const [sorting, setSorting] = useState<DataTableSortingState>([]);
+      return (
+        <DataTable
+          columns={columns}
+          data={data}
+          sorting={sorting}
+          onSortingChange={setSorting}
+        />
+      );
+    }
+    render(<ControlledHost />);
+
+    await userEvent.click(screen.getByRole('button', { name: /Name/ }));
+
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending'
+    );
+    expect(bodyRowNames()).toEqual(['Bravo', 'Alpha']);
+  });
+
+  it('renders an enableSorting: false column header as plain, unsortable text', async () => {
+    const onSortingChange = vi.fn();
+    const partlySortable: DataTableColumnDef<Row>[] = [
+      { accessorKey: 'name', header: 'Name' },
+      { accessorKey: 'count', header: 'Count', enableSorting: false },
+    ];
+    render(
+      <DataTable
+        columns={partlySortable}
+        data={data}
+        sorting={[{ id: 'name', desc: false }]}
+        onSortingChange={onSortingChange}
+      />
+    );
+
+    const countHeader = screen.getByRole('columnheader', { name: /Count/ });
+    expect(
+      screen.queryByRole('button', { name: /Count/ })
+    ).not.toBeInTheDocument();
+    expect(countHeader.querySelector('svg')).toBeNull();
+    expect(countHeader).not.toHaveAttribute('aria-sort');
+
+    await userEvent.click(countHeader);
+    expect(onSortingChange).not.toHaveBeenCalled();
+  });
+
+  it('sorts client-side when sorting is given without onSortingChange', async () => {
+    render(<DataTable columns={columns} data={data} sorting={[]} />);
+
+    await userEvent.click(screen.getByRole('button', { name: /Name/ }));
+
+    expect(bodyRowNames()).toEqual(['Alpha', 'Bravo']);
+  });
+});
 
 describe('DataTable row selection', () => {
   it('renders no checkbox column when the selection props are omitted', () => {

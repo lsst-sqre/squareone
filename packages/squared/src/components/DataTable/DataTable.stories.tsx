@@ -1,9 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { RowSelectionState } from '@tanstack/react-table';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Badge } from '../Badge';
-import { DataTable, type DataTableColumnDef } from './DataTable';
+import {
+  DataTable,
+  type DataTableColumnDef,
+  type DataTableSortingState,
+} from './DataTable';
 
 type NotificationRow = {
   recipient: string;
@@ -55,7 +59,10 @@ const meta: Meta<typeof DataTable> = {
           'admin notifications UI). ' +
           'Clicking a sortable header sorts only the currently-loaded rows on ' +
           'the client — it does not re-query the server, so it is not a global ' +
-          'sort across unloaded pages. "Load more" is a caller-owned slot: the ' +
+          'sort across unloaded pages. For a global (server-side) sort, pass ' +
+          '`sorting` and `onSortingChange`: the table then renders `data` in ' +
+          'the order given and reports header clicks to the caller (see the ' +
+          'Controlled sorting story). "Load more" is a caller-owned slot: the ' +
           'consumer fetches the next cursor page and appends it to `data`.',
       },
     },
@@ -217,6 +224,105 @@ export const Sortable: Story = {
       name: /Recipient/,
     });
     await expect(recipientHeader).toHaveAttribute('aria-sort', 'ascending');
+  },
+};
+
+// Recipient and Created are sortable by the (mock) server; the other columns
+// opt out of sorting.
+const serverSortColumns: DataTableColumnDef<NotificationRow>[] = [
+  { accessorKey: 'recipient', header: 'Recipient' },
+  { accessorKey: 'sender', header: 'Sender', enableSorting: false },
+  { accessorKey: 'created', header: 'Created' },
+  { accessorKey: 'summary', header: 'Summary', enableSorting: false },
+];
+
+// Stands in for a server query: returns every row in the requested order, or
+// in the server's default order (created-desc) when unsorted.
+function querySortedRows(sorting: DataTableSortingState): NotificationRow[] {
+  const [sort] = sorting;
+  if (!sort) {
+    return rows;
+  }
+  const key = sort.id as keyof NotificationRow;
+  const direction = sort.desc ? -1 : 1;
+  return [...rows].sort((a, b) => a[key].localeCompare(b[key]) * direction);
+}
+
+// A stateful host owning the sort state, as a server-sorted, cursor-paginated
+// consumer would: a header click updates the state, the "server" returns the
+// rows in that order, and the table renders them as given.
+function ControlledSortingDemo() {
+  const [sorting, setSorting] = useState<DataTableSortingState>([
+    { id: 'created', desc: true },
+  ]);
+  const data = useMemo(() => querySortedRows(sorting), [sorting]);
+  const [sort] = sorting;
+
+  return (
+    <div>
+      <p style={{ marginBottom: 'var(--sqo-space-sm)' }}>
+        Server sort:{' '}
+        {sort ? `${sort.id} ${sort.desc ? 'desc' : 'asc'}` : 'default'}
+      </p>
+      <DataTable
+        columns={serverSortColumns}
+        data={data}
+        sorting={sorting}
+        onSortingChange={setSorting}
+      />
+    </div>
+  );
+}
+
+// Interaction test: with controlled sorting the headers show the caller's sort
+// state and report clicks to it; the caller supplies the rows in order.
+export const ControlledSorting: Story = {
+  name: 'Controlled sorting',
+  render: () => <ControlledSortingDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const firstRecipient = () =>
+      canvas.getAllByRole('row')[1].querySelector('td')?.textContent;
+
+    // The initial controlled state: created, descending.
+    await expect(canvas.getByText('Server sort: created desc')).toBeVisible();
+    await expect(
+      canvas.getByRole('columnheader', { name: /Created/ })
+    ).toHaveAttribute('aria-sort', 'descending');
+    await expect(firstRecipient()).toBe('zoya');
+
+    // Clicking Recipient requests recipient ascending from the caller, which
+    // re-queries and passes the rows back in that order.
+    await userEvent.click(canvas.getByRole('button', { name: /Recipient/ }));
+    await waitFor(async () => {
+      await expect(
+        canvas.getByText('Server sort: recipient asc')
+      ).toBeVisible();
+    });
+    await expect(
+      canvas.getByRole('columnheader', { name: /Recipient/ })
+    ).toHaveAttribute('aria-sort', 'ascending');
+    await expect(
+      canvas.getByRole('columnheader', { name: /Created/ })
+    ).toHaveAttribute('aria-sort', 'none');
+    await expect(firstRecipient()).toBe('amir');
+
+    // A second click requests descending.
+    await userEvent.click(canvas.getByRole('button', { name: /Recipient/ }));
+    await waitFor(async () => {
+      await expect(
+        canvas.getByText('Server sort: recipient desc')
+      ).toBeVisible();
+    });
+    await expect(
+      canvas.getByRole('columnheader', { name: /Recipient/ })
+    ).toHaveAttribute('aria-sort', 'descending');
+    await expect(firstRecipient()).toBe('zoya');
+
+    // Columns that opt out of sorting have no sort button.
+    await expect(
+      canvas.queryByRole('button', { name: /Sender/ })
+    ).not.toBeInTheDocument();
   },
 };
 

@@ -71,6 +71,15 @@ export type DataTableColumnDef<TData extends RowData> = ColumnDef<
   any
 >;
 
+/**
+ * A {@link DataTable} sort state: an ordered list of `{ id, desc }` entries,
+ * one per sorted column, where `id` is the column id (its `accessorKey` or
+ * `id`) and `desc` selects descending order. An empty array means unsorted.
+ * This is TanStack Table's `SortingState`, re-exported so consumers need not
+ * depend on `@tanstack/react-table` directly.
+ */
+export type DataTableSortingState = SortingState;
+
 export type DataTableProps<TData extends RowData> = {
   /** Column definitions; see {@link DataTableColumnDef}. */
   columns: DataTableColumnDef<TData>[];
@@ -84,8 +93,39 @@ export type DataTableProps<TData extends RowData> = {
    * component description.
    */
   data: TData[];
-  /** Sort state applied on first render. Defaults to unsorted (server order). */
+  /**
+   * Sort state applied on first render. Defaults to unsorted (server order).
+   * Ignored when sorting is controlled (`sorting` and `onSortingChange`).
+   */
   initialSorting?: SortingState;
+  /**
+   * Controlled sort state, for a table whose rows are sorted by the caller
+   * (typically the server, alongside cursor pagination). Providing this
+   * together with `onSortingChange` opts the table into controlled sorting:
+   *
+   * - rows render in the order of `data`, with no client-side reordering;
+   * - the column headers show this sort state (indicator and `aria-sort`);
+   * - clicking a sortable header reports the requested change through
+   *   `onSortingChange` instead of sorting the table itself.
+   *
+   * Each entry names a column by its id (the `accessorKey`, or `id`); an empty
+   * array means unsorted. Columns opt out with `enableSorting: false`. When
+   * either prop is omitted the table sorts its loaded rows client-side, as
+   * before, starting from `initialSorting`.
+   */
+  sorting?: DataTableSortingState;
+  /**
+   * Invoked when the user clicks a sortable header while sorting is
+   * controlled. Receives TanStack Table's updater (the next sort state, or a
+   * function of the current one); the caller owns `sorting`, re-fetches or
+   * re-sorts `data` in the new order, and passes the new state back. A plain
+   * click requests the column's next direction — ascending first for text
+   * values, descending first otherwise, then the other direction, then
+   * unsorted (`[]`); a shift-click adds the column to a multi-column sort
+   * instead of replacing it. Required, alongside `sorting`, to enable
+   * controlled sorting.
+   */
+  onSortingChange?: OnChangeFn<DataTableSortingState>;
   /**
    * Whether more rows are available from the server. When `true` (and an
    * `onLoadMore` handler is supplied) the "Load more" footer is shown.
@@ -255,6 +295,11 @@ function SortIndicator({ direction }: { direction: SortDirection }) {
  * larger loaded set. This is acceptable for use cases like an admin triage
  * view; it is intentionally not a global sort.
  *
+ * For a global sort, control the sort state with `sorting` and
+ * `onSortingChange`: the table then renders `data` in the order given and
+ * reports header clicks to the caller, which re-queries the server in the
+ * requested order (restarting pagination) and passes the new state back.
+ *
  * @example
  * ```tsx
  * <DataTable
@@ -263,6 +308,16 @@ function SortIndicator({ direction }: { direction: SortDirection }) {
  *   hasMore={hasMore}
  *   isLoadingMore={isLoadingMore}
  *   onLoadMore={loadMore}
+ * />
+ * ```
+ *
+ * @example Controlled (server-side) sorting
+ * ```tsx
+ * <DataTable
+ *   columns={columns}
+ *   data={rows}
+ *   sorting={sorting}
+ *   onSortingChange={setSorting}
  * />
  * ```
  */
@@ -283,8 +338,16 @@ export function DataTable<TData extends RowData>({
   onRowSelectionChange,
   getRowLabel,
   getRowId,
+  sorting,
+  onSortingChange,
 }: DataTableProps<TData>) {
-  const [sorting, setSorting] = React.useState<SortingState>(initialSorting);
+  const [internalSorting, setInternalSorting] =
+    React.useState<SortingState>(initialSorting);
+
+  // Controlled sorting is opt-in: both the sort state and its change handler
+  // must be supplied, as with row selection.
+  const sortingControlled =
+    sorting !== undefined && onSortingChange !== undefined;
 
   // Selection is opt-in: both the controlled state and its change handler must
   // be supplied. When enabled, prepend the leading checkbox column.
@@ -304,10 +367,13 @@ export function DataTable<TData extends RowData>({
     data,
     columns: tableColumns,
     state: {
-      sorting,
+      sorting: sortingControlled ? sorting : internalSorting,
       ...(selectionEnabled ? { rowSelection } : {}),
     },
-    onSortingChange: setSorting,
+    onSortingChange: sortingControlled ? onSortingChange : setInternalSorting,
+    // Controlled sorting means the caller supplies `data` already sorted (for
+    // example by the server), so skip the client-side sorted row model.
+    manualSorting: sortingControlled,
     ...(getRowId ? { getRowId: (row: TData) => getRowId(row) } : {}),
     ...(selectionEnabled
       ? { enableRowSelection: true, onRowSelectionChange }
