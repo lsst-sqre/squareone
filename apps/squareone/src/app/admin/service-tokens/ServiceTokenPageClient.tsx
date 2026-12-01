@@ -3,9 +3,11 @@
 import {
   type AdminTokenFilters,
   type SortOrder,
+  type TokenInfo,
   type TokenSort,
   toGafaelfawrErrorInfo,
   useAdminTokens,
+  useDeleteToken,
 } from '@lsst-sqre/gafaelfawr-client';
 import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
 import Link from 'next/link';
@@ -62,6 +64,12 @@ type ServiceTokenListingProps = {
  * - Anything else — a 5xx, a 422, a network failure — may succeed on a second
  *   try, so it gets Gafaelfawr's message and a Retry button.
  *
+ * Each row's Delete action revokes the token through Gafaelfawr's per-user
+ * token API, as the token's bot user (`DELETE /users/{username}/tokens/{key}`,
+ * which a token admin may call for any user). A successful delete invalidates
+ * every admin token listing, so this one refetches and the row and count
+ * update in place; a failure is shown inline by the table.
+ *
  * Mounting this is what issues the request, so the page renders it only once
  * the filters are valid.
  */
@@ -81,6 +89,10 @@ function ServiceTokenListing({
     loadMore,
     refetch,
   } = useAdminTokens({ ...SERVICE_TOKEN_LISTING, ...filters }, repertoireUrl);
+  const { deleteToken } = useDeleteToken(repertoireUrl);
+
+  const handleDeleteToken = (token: TokenInfo) =>
+    deleteToken(token.username, token.token);
 
   const errorStatus = error ? toGafaelfawrErrorInfo(error).status : null;
 
@@ -138,6 +150,7 @@ function ServiceTokenListing({
       sort={filters.sort}
       order={filters.order}
       onSortChange={onSortChange}
+      onDeleteToken={handleDeleteToken}
     />
   );
 }
@@ -150,8 +163,8 @@ function ServiceTokenListing({
  * the list of every bot user's service tokens from Gafaelfawr's admin token
  * listing (`GET /auth/api/v1/tokens`), resolved through Repertoire service
  * discovery. The filter bar ({@link ServiceTokenFilters}) and table
- * ({@link ServiceTokensTableView}) are presentational; the list's states live
- * in {@link ServiceTokenListing}.
+ * ({@link ServiceTokensTableView}) are presentational; the list's states, and
+ * deleting a token from it, live in {@link ServiceTokenListing}.
  *
  * The filters and sort are held in the URL ({@link useServiceTokenFilters})
  * and applied by Gafaelfawr, so they cover every token, not just the loaded

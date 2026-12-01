@@ -44,6 +44,23 @@ describe('DeleteTokenModal', () => {
     ).toBeInTheDocument();
   });
 
+  it("names the token's owner alongside the key when given a username", () => {
+    render(
+      <DeleteTokenModal
+        isOpen={true}
+        tokenName="gtbotmobu1234567890abc"
+        username="bot-mobu"
+        onConfirm={mockOnConfirm}
+        onCancel={mockOnCancel}
+        isDeleting={false}
+      />
+    );
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      'Any applications using token gtbotmobu1234567890abc of bot-mobu will stop working until you provide a new token. This action cannot be undone.'
+    );
+  });
+
   it('calls onCancel when Cancel button is clicked', async () => {
     const user = userEvent.setup();
     render(

@@ -1,6 +1,7 @@
 import {
   mockServiceTokens,
   type SortOrder,
+  type TokenInfo,
   type TokenSort,
 } from '@lsst-sqre/gafaelfawr-client';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
@@ -174,6 +175,142 @@ export const ServerSorted: Story = {
       expect(header('Bot user')).toHaveAttribute('aria-sort', 'descending')
     );
     await expect(firstUsername()).toBe('bot-vo-cutouts');
+  },
+};
+
+/** The token the deletion stories delete: bot-times-square's. */
+const deletedToken = mockServiceTokens[1];
+
+/** The row holding a token's key. */
+function rowFor(canvas: ReturnType<typeof within>, token: TokenInfo) {
+  const row = canvas.getByText(token.token).closest('tr');
+  if (!row) throw new Error(`No row for token ${token.token}`);
+  return row;
+}
+
+/** Choose a row's Delete action, opening the confirmation dialog. */
+async function chooseDelete(
+  canvas: ReturnType<typeof within>,
+  token: TokenInfo
+) {
+  await userEvent.click(
+    within(rowFor(canvas, token)).getByRole('button', {
+      name: `Delete token ${token.token} of ${token.username}`,
+    })
+  );
+}
+
+/**
+ * Stands in for the page: reports each confirmed delete to `onDeleteToken`,
+ * then drops the token from the rows and the count, as the page's refreshed
+ * listing would.
+ */
+function DeletableDemo({
+  onDeleteToken,
+}: {
+  onDeleteToken?: (token: TokenInfo) => Promise<void>;
+}) {
+  const [tokens, setTokens] = useState(mockServiceTokens);
+
+  return (
+    <ServiceTokensTableView
+      tokens={tokens}
+      totalCount={tokens.length}
+      onDeleteToken={async (token) => {
+        await onDeleteToken?.(token);
+        setTokens((current) => current.filter((t) => t.token !== token.token));
+      }}
+    />
+  );
+}
+
+/**
+ * Each row ends in a Delete action. Choosing it asks for confirmation, naming
+ * the bot user and token key; confirming deletes the token, and the row and
+ * count update once the caller refreshes the list.
+ */
+export const DeleteToken: Story = {
+  name: 'Delete a token',
+  args: {
+    onDeleteToken: fn(async () => {}),
+  },
+  render: (args) => <DeletableDemo onDeleteToken={args.onDeleteToken} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await expect(canvas.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
+    await chooseDelete(canvas, deletedToken);
+
+    const dialog = await body.findByRole('dialog');
+    await expect(dialog).toHaveAccessibleDescription(
+      `Any applications using token ${deletedToken.token} of ${deletedToken.username} will stop working until you provide a new token. This action cannot be undone.`
+    );
+    await expect(args.onDeleteToken).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete token' })
+    );
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await expect(args.onDeleteToken).toHaveBeenCalledWith(deletedToken);
+    await expect(canvas.queryByText(deletedToken.token)).toBeNull();
+    await expect(canvas.getByText('Showing 7 of 7 tokens')).toBeInTheDocument();
+  },
+};
+
+/** Cancelling the confirmation deletes nothing. */
+export const DeleteCancelled: Story = {
+  name: 'Delete cancelled',
+  args: {
+    tokens: mockServiceTokens,
+    totalCount: mockServiceTokens.length,
+    onDeleteToken: fn(async () => {}),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await chooseDelete(canvas, deletedToken);
+    const dialog = await body.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await expect(args.onDeleteToken).not.toHaveBeenCalled();
+    await expect(rowFor(canvas, deletedToken)).toBeInTheDocument();
+  },
+};
+
+/**
+ * A delete that fails (here Gafaelfawr refuses it) shows why above the table
+ * and leaves the row in place.
+ */
+export const DeleteFailed: Story = {
+  name: 'Delete failed',
+  args: {
+    tokens: mockServiceTokens,
+    totalCount: mockServiceTokens.length,
+    onDeleteToken: fn(async () => {
+      throw new Error('Permission denied');
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await chooseDelete(canvas, deletedToken);
+    const dialog = await body.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete token' })
+    );
+
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      `Could not delete token ${deletedToken.token} of ${deletedToken.username}: Permission denied`
+    );
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await expect(rowFor(canvas, deletedToken)).toBeInTheDocument();
+    await expect(canvas.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
   },
 };
 

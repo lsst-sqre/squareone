@@ -4,7 +4,7 @@
 
 Mock Gafaelfawr's admin token listing in the development server
 
-`pnpm dev` now answers `GET /auth/api/v1/tokens`, the admin listing of every user's tokens added in lsst-sqre/gafaelfawr#1540, from a dev-only route handler (`/api/dev/gafaelfawr/v1/tokens`, rewritten from the real path). The dev token store that backs the per-user token mocks is now seeded with 53 service tokens for nine bot users, including `bot-mobu` and `bot-mobu-tap`, with a mix of scopes, creation dates spread over about a year and a half, and some expiration dates. Bot tokens are kept in the same per-user collections, so the per-user mocks can act on them.
+`pnpm dev` now answers `GET /auth/api/v1/tokens`, the admin listing of every user's tokens added in lsst-sqre/gafaelfawr#1540, from a dev-only route handler (`/api/dev/gafaelfawr/v1/tokens`, rewritten from the real path). The dev token store that backs the per-user token mocks is now seeded with 53 service tokens for nine bot users, including `bot-mobu` and `bot-mobu-tap`, with a mix of scopes, creation dates spread over about a year and a half, and some expiration dates. Bot tokens are kept in the same per-user collections, so the per-user mocks can act on them: as in Gafaelfawr, a dev persona holding `admin:token` can now delete another user's token (`DELETE /auth/api/v1/users/{username}/tokens/{key}`), so deleting a bot's service token from `/admin/service-tokens` works locally and the token stays gone on reload. A persona without `admin:token` still gets a 403 for any username other than its own.
 
 The mock behaves like Gafaelfawr's handler:
 

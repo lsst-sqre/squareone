@@ -2,7 +2,8 @@
  * Shared authorization / validation helpers for the Gafaelfawr per-user token
  * dev mocks.
  *
- * Real Gafaelfawr restricts a user to their own tokens and returns a 422 with a
+ * Real Gafaelfawr restricts a user to their own tokens — except that a token
+ * admin (`admin:token`) may delete anyone's — and returns a 422 with a
  * Pydantic-shaped `{ detail: [...] }` body for a malformed or schema-invalid
  * request. These helpers let the collection and detail mock routes mirror that
  * behavior so error and cross-user paths are exercisable in dev.
@@ -13,6 +14,7 @@
 
 import { NextResponse } from 'next/server';
 
+import { TOKEN_ADMIN_SCOPE } from '@/app/api/dev/gafaelfawr/v1/tokens/authz.dev';
 import { getDevState } from '@/lib/mocks/devstate';
 
 /**
@@ -44,6 +46,25 @@ export function forbiddenIfNotSelf(
     );
   }
   return null;
+}
+
+/**
+ * Return a 403 response unless the requested username is the active dev
+ * session's own or the session holds the `admin:token` scope, or `null` when
+ * access is allowed.
+ *
+ * Mirrors Gafaelfawr's authorization for revoking a token: a token admin may
+ * delete any user's token — which is how the `/admin/service-tokens` list
+ * deletes a bot user's service token — while anyone else may delete only
+ * their own.
+ */
+export function forbiddenUnlessSelfOrTokenAdmin(
+  requestedUsername: string
+): NextResponse | null {
+  if (getDevState().scopes.includes(TOKEN_ADMIN_SCOPE)) {
+    return null;
+  }
+  return forbiddenIfNotSelf(requestedUsername);
 }
 
 /**

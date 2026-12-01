@@ -8,11 +8,19 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-// Only the listing hook is mocked; the error classes and fixtures stay real so
-// the tests exercise the same error classification the app does.
+// Only the listing and delete hooks are mocked; the error classes and fixtures
+// stay real so the tests exercise the same error classification the app does.
+// Deleting, which needs the network, is covered end to end in
+// `ServiceTokenPageClient.delete.test.tsx`.
 vi.mock('@lsst-sqre/gafaelfawr-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@lsst-sqre/gafaelfawr-client')>()),
   useAdminTokens: vi.fn(),
+  useDeleteToken: vi.fn(() => ({
+    deleteToken: vi.fn(),
+    isDeleting: false,
+    error: null,
+    reset: vi.fn(),
+  })),
 }));
 
 vi.mock('../../../hooks/useRepertoireUrl', () => ({

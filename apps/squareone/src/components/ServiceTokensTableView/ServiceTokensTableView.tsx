@@ -4,9 +4,11 @@ import type {
   TokenSort,
 } from '@lsst-sqre/gafaelfawr-client';
 import {
+  Button,
   DataTable,
   type DataTableColumnDef,
   type DataTableSortingState,
+  ErrorMessage,
 } from '@lsst-sqre/squared';
 import React from 'react';
 
@@ -15,6 +17,7 @@ import {
   formatUtcTimestamp,
   parseTimestamp,
 } from '../../lib/utils/dateFormatters';
+import DeleteTokenModal from '../AccessTokensView/DeleteTokenModal';
 import { TokenScopeBadge } from '../TokenHistory/TokenScopeBadge';
 import styles from './ServiceTokensTableView.module.css';
 
@@ -41,10 +44,22 @@ export type ServiceTokensTableViewProps = {
    * it no header is.
    */
   onSortChange?: (sort: TokenSort, order: SortOrder) => void;
+  /**
+   * Revoke a token, once the admin has confirmed its row's Delete action.
+   * Supplying it adds the Delete action column; without it no row offers one.
+   *
+   * Resolve once Gafaelfawr has deleted the token — the caller then refreshes
+   * `tokens` and `totalCount` — or reject with an `Error`, whose message the
+   * view shows above the table, leaving the row in place.
+   */
+  onDeleteToken?: (token: TokenInfo) => Promise<void>;
 };
 
 /** A server-side sort of the listing. */
 type ServiceTokenSort = { sort: TokenSort; order: SortOrder };
+
+/** A delete that failed: which token, and why. */
+type DeleteFailure = { token: TokenInfo; message: string };
 
 /** What `DataTable` reports a header click with: a state or its updater. */
 type SortingUpdater =
@@ -116,13 +131,48 @@ function TokenTimestamp({
 }
 
 /**
+ * The trailing action column: a Delete button per row that asks for
+ * confirmation through `onRequestDelete`. The button's accessible name carries
+ * the token key and bot user, since every row's visible label is the same.
+ */
+function makeDeleteColumn(
+  onRequestDelete: (token: TokenInfo) => void
+): DataTableColumnDef<TokenInfo> {
+  return {
+    id: 'actions',
+    header: () => <span className={styles.visuallyHidden}>Actions</span>,
+    enableSorting: false,
+    meta: { align: 'right' },
+    cell: (info) => {
+      const token = info.row.original;
+      return (
+        <Button
+          type="button"
+          tone="danger"
+          appearance="outline"
+          size="sm"
+          aria-label={`Delete token ${token.token} of ${token.username}`}
+          onClick={() => onRequestDelete(token)}
+        >
+          Delete
+        </Button>
+      );
+    },
+  };
+}
+
+/**
  * The table's columns. Only "Bot user" and "Created" (the
  * {@link SORTABLE_COLUMNS}) can be sorted, and only when `sortable` — the
  * caller re-sorts on the server. Otherwise no column is, because the table's
- * own sort would reorder only the loaded page.
+ * own sort would reorder only the loaded page. With `onRequestDelete`, a
+ * trailing column holds each row's Delete action.
  */
-function makeColumns(sortable: boolean): DataTableColumnDef<TokenInfo>[] {
-  return [
+function makeColumns(
+  sortable: boolean,
+  onRequestDelete?: (token: TokenInfo) => void
+): DataTableColumnDef<TokenInfo>[] {
+  const columns: DataTableColumnDef<TokenInfo>[] = [
     {
       id: 'username',
       accessorKey: 'username',
@@ -181,6 +231,9 @@ function makeColumns(sortable: boolean): DataTableColumnDef<TokenInfo>[] {
       ),
     },
   ];
+  return onRequestDelete
+    ? [...columns, makeDeleteColumn(onRequestDelete)]
+    : columns;
 }
 
 /**
@@ -202,9 +255,17 @@ function makeColumns(sortable: boolean): DataTableColumnDef<TokenInfo>[] {
  * reorders `tokens` itself; the caller re-queries and passes the new rows and
  * sort back.
  *
+ * With `onDeleteToken`, each row ends in a Delete action. It opens the
+ * existing delete confirmation (`DeleteTokenModal`), naming the bot user and
+ * token key, and only a confirmation calls `onDeleteToken`; the dialog stays
+ * open, its buttons disabled, until that settles. A successful delete is
+ * reflected by the caller passing the refreshed `tokens` and `totalCount`
+ * back; a failed one leaves the row in place and shows the error above the
+ * table until the next delete.
+ *
  * It is fully driven by props so Storybook can exercise it against fixtures;
- * fetching, and the loading and failure states, live in the container
- * (`ServiceTokenPageClient`).
+ * fetching, deleting, and the loading and failure states of the list live in
+ * the container (`ServiceTokenPageClient`).
  */
 export default function ServiceTokensTableView({
   tokens,
@@ -216,12 +277,49 @@ export default function ServiceTokensTableView({
   sort = 'username',
   order = 'asc',
   onSortChange,
+  onDeleteToken,
 }: ServiceTokensTableViewProps) {
   const shownCount = tokens.length;
   const noun = (totalCount ?? shownCount) === 1 ? 'token' : 'tokens';
 
+  // The token whose deletion is being confirmed. It outlives the dialog's
+  // `open` flag so the dialog keeps naming it while it animates closed.
+  const [deleteTarget, setDeleteTarget] = React.useState<TokenInfo | null>(
+    null
+  );
+  const [isConfirmOpen, setIsConfirmOpen] = React.useState(false);
+  const [isDeleting, setIsDeleting] = React.useState(false);
+  const [deleteFailure, setDeleteFailure] =
+    React.useState<DeleteFailure | null>(null);
+
+  const requestDelete = React.useCallback((token: TokenInfo) => {
+    setDeleteTarget(token);
+    setIsConfirmOpen(true);
+  }, []);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !onDeleteToken) return;
+    setIsDeleting(true);
+    setDeleteFailure(null);
+    try {
+      await onDeleteToken(deleteTarget);
+    } catch (error) {
+      setDeleteFailure({
+        token: deleteTarget,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setIsDeleting(false);
+      setIsConfirmOpen(false);
+    }
+  };
+
   const sortable = onSortChange !== undefined;
-  const columns = React.useMemo(() => makeColumns(sortable), [sortable]);
+  const deletable = onDeleteToken !== undefined;
+  const columns = React.useMemo(
+    () => makeColumns(sortable, deletable ? requestDelete : undefined),
+    [sortable, deletable, requestDelete]
+  );
   const sorting: DataTableSortingState = [{ id: sort, desc: order === 'desc' }];
 
   const handleSortingChange = (updater: SortingUpdater) => {
@@ -232,6 +330,13 @@ export default function ServiceTokensTableView({
 
   return (
     <div className={styles.container}>
+      {deleteFailure && (
+        <ErrorMessage
+          strategy="dynamic"
+          role="alert"
+          message={`Could not delete token ${deleteFailure.token.token} of ${deleteFailure.token.username}: ${deleteFailure.message}`}
+        />
+      )}
       <DataTable
         columns={columns}
         data={tokens}
@@ -248,6 +353,16 @@ export default function ServiceTokensTableView({
           Showing {shownCount}
           {totalCount !== null ? ` of ${totalCount}` : ''} {noun}
         </p>
+      )}
+      {deletable && (
+        <DeleteTokenModal
+          isOpen={isConfirmOpen}
+          tokenName={deleteTarget?.token ?? ''}
+          username={deleteTarget?.username}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setIsConfirmOpen(false)}
+          isDeleting={isDeleting}
+        />
       )}
     </div>
   );
