@@ -57,7 +57,8 @@ module.exports = (phase) => {
           source: '/auth/api/v1/users/:username/tokens',
           destination: '/api/dev/gafaelfawr/v1/users/:username/tokens',
         },
-        // Mock Gafaelfawr admin token listing (all users' tokens)
+        // Mock Gafaelfawr admin token listing (all users' tokens) / service
+        // token create
         {
           source: '/auth/api/v1/tokens',
           destination: '/api/dev/gafaelfawr/v1/tokens',

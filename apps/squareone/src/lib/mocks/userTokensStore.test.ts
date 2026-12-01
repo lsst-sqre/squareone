@@ -2,6 +2,7 @@ import { TokenInfoSchema } from '@lsst-sqre/gafaelfawr-client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  addDevServiceToken,
   addDevUserToken,
   deleteDevUserToken,
   getAllDevTokens,
@@ -177,6 +178,45 @@ describe('userTokensStore seeded service tokens', () => {
     expect(getAllDevTokens().some((token) => token.token === first.token)).toBe(
       false
     );
+  });
+
+  it('creates a schema-valid service token for a new bot user', () => {
+    const created = addDevServiceToken({
+      username: 'bot-new-service',
+      token_type: 'service',
+      scopes: ['read:tap', 'exec:notebook'],
+      expires: null,
+    });
+
+    expect(() => TokenInfoSchema.parse(created)).not.toThrow();
+    expect(created).toMatchObject({
+      username: 'bot-new-service',
+      token_type: 'service',
+      scopes: ['read:tap', 'exec:notebook'],
+      expires: null,
+      token_name: null,
+      parent: null,
+    });
+    expect(created.token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(getAllDevTokens()).toContainEqual(created);
+    // A bot user holds only its service tokens; it is not seeded like a
+    // persona.
+    expect(getDevUserTokens('bot-new-service')).toEqual([created]);
+  });
+
+  it('adds a service token beside a seeded bot user’s tokens', () => {
+    const before = getDevUserTokens('bot-mobu').length;
+
+    const created = addDevServiceToken({
+      username: 'bot-mobu',
+      token_type: 'service',
+      scopes: ['read:tap'],
+      expires: 2000000000,
+    });
+
+    expect(created.expires).toBe(2000000000);
+    expect(getDevUserTokens('bot-mobu')).toHaveLength(before + 1);
+    expect(getDevUserTokens('bot-mobu')[0]).toEqual(created);
   });
 
   it('lists the tokens of personas seen so far alongside the bots', () => {

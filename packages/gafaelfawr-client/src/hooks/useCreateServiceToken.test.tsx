@@ -6,7 +6,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mockLoginInfo } from '../mock-data';
+import { DEFAULT_GAFAELFAWR_URL } from '../client';
+import { GafaelfawrError } from '../errors';
+import { mockLoginInfo, mockServiceTokens } from '../mock-data';
 import { gafaelfawrKeys } from '../query-keys';
 
 import { useCreateServiceToken } from './useCreateServiceToken';
@@ -133,5 +135,85 @@ describe('useCreateServiceToken', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: gafaelfawrKeys.tokensList('bot-example'),
     });
+  });
+
+  it('invalidates the cached admin token listings on success', async () => {
+    stubFetch();
+    const { Wrapper, queryClient } = createWrapper();
+    const { result } = renderHook(() => useCreateServiceToken(), {
+      wrapper: Wrapper,
+    });
+    // A filtered service-token listing the admin page has already loaded.
+    const listingKey = gafaelfawrKeys.adminTokensList(DEFAULT_GAFAELFAWR_URL, {
+      tokenType: 'service',
+      usernamePrefix: 'bot-ex',
+      sort: 'created',
+      order: 'desc',
+      limit: 50,
+    });
+    queryClient.setQueryData(listingKey, {
+      pages: [{ tokens: mockServiceTokens, nextCursor: null, totalCount: 8 }],
+      pageParams: [null],
+    });
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(gafaelfawrKeys.loginInfo())).toBeTruthy();
+    });
+
+    await act(async () => {
+      await result.current.createServiceToken({
+        username: 'bot-example',
+        scopes: ['read:tap'],
+        expires: null,
+      });
+    });
+
+    expect(queryClient.getQueryState(listingKey)?.isInvalidated).toBe(true);
+  });
+
+  it('leaves the admin token listings alone when the creation fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+        const url = String(input);
+        if (url.endsWith('/login')) {
+          return new Response(JSON.stringify(mockLoginInfo), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            detail: [{ msg: 'Permission denied', type: 'permission_denied' }],
+          }),
+          { status: 403 }
+        );
+      })
+    );
+    const { Wrapper, queryClient } = createWrapper();
+    const { result } = renderHook(() => useCreateServiceToken(), {
+      wrapper: Wrapper,
+    });
+    const listingKey = gafaelfawrKeys.adminTokensList(DEFAULT_GAFAELFAWR_URL, {
+      tokenType: 'service',
+    });
+    queryClient.setQueryData(listingKey, {
+      pages: [{ tokens: mockServiceTokens, nextCursor: null, totalCount: 8 }],
+      pageParams: [null],
+    });
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(gafaelfawrKeys.loginInfo())).toBeTruthy();
+    });
+
+    await act(async () => {
+      await expect(
+        result.current.createServiceToken({
+          username: 'bot-example',
+          scopes: ['read:tap'],
+          expires: null,
+        })
+      ).rejects.toBeInstanceOf(GafaelfawrError);
+    });
+
+    expect(queryClient.getQueryState(listingKey)?.isInvalidated).toBe(false);
+    expect(result.current.error?.status).toBe(403);
   });
 });

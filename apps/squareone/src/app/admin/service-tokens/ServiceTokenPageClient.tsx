@@ -40,6 +40,26 @@ const SERVICE_TOKEN_LISTING: AdminTokenFilters = {
   limit: 50,
 };
 
+/** The page that creates a service token. */
+const NEW_SERVICE_TOKEN_URL = '/admin/service-tokens/new';
+
+/**
+ * The "Create a service token" link: pre-filled with the bot user when the
+ * list is filtered to exactly one valid bot username (the `/new` page reads
+ * `?username=`), and empty for a prefix, an invalid entry, or no filter, which
+ * do not name one bot user.
+ */
+function newServiceTokenHref(
+  filters: ServiceTokenFilterState,
+  botUserError: string | null
+): string {
+  if (filters.username === undefined || botUserError !== null) {
+    return NEW_SERVICE_TOKEN_URL;
+  }
+  const params = new URLSearchParams({ username: filters.username });
+  return `${NEW_SERVICE_TOKEN_URL}?${params.toString()}`;
+}
+
 type ServiceTokenListingProps = {
   /** The listing's filters and sort, already validated. */
   filters: ServiceTokenFilterState;
@@ -159,7 +179,8 @@ function ServiceTokenListing({
  * Client component for the `/admin/service-tokens` admin landing page.
  *
  * Mirrors the user-token landing (`/settings/tokens`): an introduction, a
- * "Create a service token" button linking to `/admin/service-tokens/new`, and
+ * "Create a service token" button linking to `/admin/service-tokens/new` (with
+ * the bot user pre-filled while the list is filtered to exactly one), and
  * the list of every bot user's service tokens from Gafaelfawr's admin token
  * listing (`GET /auth/api/v1/tokens`), resolved through Repertoire service
  * discovery. The filter bar ({@link ServiceTokenFilters}) and table
@@ -230,7 +251,7 @@ export default function ServiceTokenPageClient() {
         applications that generally aren't Kubernetes-aware.
       </p>
 
-      <Button as={Link} href="/admin/service-tokens/new">
+      <Button as={Link} href={newServiceTokenHref(filters, botUserError)}>
         Create a service token
       </Button>
 
