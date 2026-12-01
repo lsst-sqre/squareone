@@ -46,6 +46,63 @@
   min-height: 36px;
 }
 
+/* The selected scopes, as removable badges under an "all of" label */
+.selectedScopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xs);
+  align-items: center;
+  margin-top: var(--sqo-space-xs);
+}
+
+.selectedScopesLabel {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.scopeBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * The remove button inside a scope badge. It inherits the badge's colour so it
+ * reads in every scope colour and in both themes, and dims until hovered.
+ */
+.removeScope {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: var(--sqo-transition-basic);
+}
+
+.removeScope:hover {
+  opacity: 1;
+}
+
+.removeScope:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--rsd-color-primary-600);
+  outline-offset: 1px;
+}
+
+.removeScope svg {
+  width: 1em;
+  height: 1em;
+}
+
 /* Responsive layout: full width on mobile */
 @media (max-width: 768px) {
   .filterGroup {

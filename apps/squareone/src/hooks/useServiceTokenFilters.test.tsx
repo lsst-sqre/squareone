@@ -345,3 +345,171 @@ describe('useServiceTokenFilters bot-user filter', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 });
+
+describe('useServiceTokenFilters scope filter', () => {
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockReplace.mockClear();
+    mockSearchParams = new URLSearchParams();
+  });
+
+  it('has no scope filter when the URL has none', () => {
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.scopes).toBeUndefined();
+    expect(result.current.isFiltered).toBe(false);
+  });
+
+  it('reads repeated scope parameters from the URL, in order', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read:tap'],
+      ['scope', 'exec:notebook'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({
+      sort: 'username',
+      order: 'asc',
+      scopes: ['read:tap', 'exec:notebook'],
+    });
+    expect(result.current.isFiltered).toBe(true);
+  });
+
+  it('ignores scope values that fail the Gafaelfawr scope pattern', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read tap'],
+      ['scope', 'read:tap'],
+      ['scope', 'bad/scope'],
+      ['scope', ''],
+      ['scope', 'user.token_1-x'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.scopes).toEqual([
+      'read:tap',
+      'user.token_1-x',
+    ]);
+  });
+
+  it('has no scope filter when every scope value is malformed', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read tap'],
+      ['scope', ''],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({ sort: 'username', order: 'asc' });
+    expect(result.current.isFiltered).toBe(false);
+  });
+
+  it('lists a repeated scope once', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read:tap'],
+      ['scope', 'read:tap'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.scopes).toEqual(['read:tap']);
+  });
+
+  it('combines the scope filter with a bot-user filter and the sort', () => {
+    mockSearchParams = new URLSearchParams([
+      ['username_prefix', 'bot-mo'],
+      ['scope', 'read:tap'],
+      ['sort', 'created'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({
+      sort: 'created',
+      order: 'asc',
+      usernamePrefix: 'bot-mo',
+      scopes: ['read:tap'],
+    });
+    expect(result.current.botUserError).toBeNull();
+  });
+
+  it('pushes the scopes into the URL as repeated parameters', () => {
+    mockSearchParams = new URLSearchParams({
+      username_prefix: 'bot-mo',
+      sort: 'created',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setScopes(['read:tap', 'exec:notebook']);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?username_prefix=bot-mo&sort=created&scope=read%3Atap&scope=exec%3Anotebook'
+    );
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('replaces the scopes in the URL, dropping malformed ones', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read:tap'],
+      ['scope', 'bad scope'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setScopes(['exec:notebook']);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?scope=exec%3Anotebook'
+    );
+  });
+
+  it('removes the scope filter when set to no scopes', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read:tap'],
+      ['order', 'desc'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setScopes([]);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?order=desc');
+  });
+
+  it('clears the scopes together with the bot-user filter', () => {
+    mockSearchParams = new URLSearchParams([
+      ['username', 'bot-mobu'],
+      ['scope', 'read:tap'],
+      ['scope', 'exec:notebook'],
+      ['sort', 'created'],
+    ]);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.clearFilters();
+    });
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?sort=created');
+  });
+
+  it('clears a scope-only filter', () => {
+    mockSearchParams = new URLSearchParams({ scope: 'read:tap' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.clearFilters();
+    });
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens');
+  });
+});

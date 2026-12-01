@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -6,10 +6,21 @@ import ServiceTokenFilters, {
   type ServiceTokenFiltersProps,
 } from './ServiceTokenFilters';
 
+/** The scopes Gafaelfawr's login info lists, in its order. */
+const CONFIGURED_SCOPES = [
+  'admin:token',
+  'exec:notebook',
+  'exec:portal',
+  'read:image',
+  'read:tap',
+];
+
 function renderFilters(overrides: Partial<ServiceTokenFiltersProps> = {}) {
   const props: ServiceTokenFiltersProps = {
     filters: {},
+    availableScopes: CONFIGURED_SCOPES,
     onBotUserChange: vi.fn(),
+    onScopesChange: vi.fn(),
     onClearFilters: vi.fn(),
     ...overrides,
   };
@@ -19,6 +30,11 @@ function renderFilters(overrides: Partial<ServiceTokenFiltersProps> = {}) {
 
 const botUserBox = () => screen.getByRole('textbox', { name: 'Bot user' });
 const exactMatch = () => screen.getByRole('checkbox', { name: 'Exact match' });
+const scopesTrigger = () => screen.getByRole('button', { name: 'Scopes' });
+const scopeItem = (name: string) =>
+  screen.getByRole('menuitemcheckbox', { name });
+const selectedScopes = () =>
+  screen.queryByRole('list', { name: /selected scopes/i });
 
 describe('ServiceTokenFilters', () => {
   it('renders an empty bot-user box, matching by prefix', () => {
@@ -228,7 +244,9 @@ describe('ServiceTokenFilters', () => {
     rerender(
       <ServiceTokenFilters
         filters={{ username: 'bot-mobu' }}
+        availableScopes={CONFIGURED_SCOPES}
         onBotUserChange={onBotUserChange}
+        onScopesChange={vi.fn()}
         onClearFilters={onClearFilters}
       />
     );
@@ -238,7 +256,9 @@ describe('ServiceTokenFilters', () => {
     rerender(
       <ServiceTokenFilters
         filters={{}}
+        availableScopes={CONFIGURED_SCOPES}
         onBotUserChange={onBotUserChange}
+        onScopesChange={vi.fn()}
         onClearFilters={onClearFilters}
       />
     );
@@ -255,11 +275,182 @@ describe('ServiceTokenFilters', () => {
     rerender(
       <ServiceTokenFilters
         filters={{ usernamePrefix: 'bot-mo' }}
+        availableScopes={CONFIGURED_SCOPES}
         onBotUserChange={onBotUserChange}
+        onScopesChange={vi.fn()}
         onClearFilters={onClearFilters}
       />
     );
 
     expect(botUserBox()).toHaveValue('bot-mobu');
+  });
+});
+
+describe('ServiceTokenFilters scopes', () => {
+  it('lists the configured scopes as unchecked items when none is selected', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+
+    const items = screen.getAllByRole('menuitemcheckbox');
+    expect(items.map((item) => item.textContent)).toEqual(CONFIGURED_SCOPES);
+    for (const item of items) {
+      expect(item).toHaveAttribute('aria-checked', 'false');
+    }
+  });
+
+  it('checks the scopes already in the filter', async () => {
+    renderFilters({ filters: { scopes: ['read:tap', 'exec:notebook'] } });
+
+    await userEvent.click(scopesTrigger());
+
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'true');
+    expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'true');
+    expect(scopeItem('admin:token')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('says that a token must hold all of the selected scopes', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+
+    expect(
+      within(screen.getByRole('menu')).getByText(/holding all of/i)
+    ).toBeInTheDocument();
+  });
+
+  it('applies a ticked scope at once, keeping the menu open', async () => {
+    const { onScopesChange } = renderFilters();
+    // Captured first: the open menu hides the rest of the page from the
+    // accessibility tree.
+    const trigger = scopesTrigger();
+
+    await userEvent.click(trigger);
+    await userEvent.click(scopeItem('read:tap'));
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith(['read:tap']);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('adds a ticked scope to those already selected', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['read:tap'] },
+    });
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('exec:notebook'));
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith([
+      'read:tap',
+      'exec:notebook',
+    ]);
+  });
+
+  it('removes an unticked scope', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['read:tap', 'exec:notebook'] },
+    });
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith(['exec:notebook']);
+  });
+
+  it('shows no selected-scope badges without a scope filter', () => {
+    renderFilters();
+
+    expect(selectedScopes()).not.toBeInTheDocument();
+  });
+
+  it('shows each selected scope as a badge under an all-of label', () => {
+    renderFilters({ filters: { scopes: ['read:tap', 'exec:notebook'] } });
+
+    const list = selectedScopes();
+    expect(list).toBeInTheDocument();
+    expect(
+      within(list as HTMLElement)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['read:tap', 'exec:notebook']);
+    expect(screen.getByText(/holding all of/i)).toBeInTheDocument();
+  });
+
+  it('removes a scope from its badge', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['read:tap', 'exec:notebook'] },
+    });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove scope read:tap' })
+    );
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith(['exec:notebook']);
+  });
+
+  it('moves focus to the Scopes button after a badge is removed', async () => {
+    renderFilters({ filters: { scopes: ['read:tap'] } });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove scope read:tap' })
+    );
+
+    expect(scopesTrigger()).toHaveFocus();
+  });
+
+  it('shows a selected scope that is not configured as a removable badge', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['some:unlisted'] },
+    });
+
+    expect(
+      within(selectedScopes() as HTMLElement).getByText('some:unlisted')
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove scope some:unlisted' })
+    );
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it('keeps an unlisted selected scope when a configured one is ticked', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['some:unlisted'] },
+    });
+
+    await userEvent.click(scopesTrigger());
+    expect(
+      screen.queryByRole('menuitemcheckbox', { name: 'some:unlisted' })
+    ).not.toBeInTheDocument();
+    await userEvent.click(scopeItem('read:tap'));
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith([
+      'some:unlisted',
+      'read:tap',
+    ]);
+  });
+
+  it('says so when there are no scopes to choose from', async () => {
+    renderFilters({ availableScopes: [] });
+
+    await userEvent.click(scopesTrigger());
+
+    expect(screen.queryByRole('menuitemcheckbox')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('menu')).getByText(/no scopes to choose from/i)
+    ).toBeInTheDocument();
+  });
+
+  it('clears the scopes with the other filters from "Clear filters"', async () => {
+    const { onClearFilters, onScopesChange } = renderFilters({
+      filters: { usernamePrefix: 'bot-mo', scopes: ['read:tap'] },
+    });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+
+    expect(onClearFilters).toHaveBeenCalledTimes(1);
+    expect(onScopesChange).not.toHaveBeenCalled();
   });
 });
