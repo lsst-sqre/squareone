@@ -454,3 +454,140 @@ describe('ServiceTokenFilters scopes', () => {
     expect(onScopesChange).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * The URL, and so `filters`, only follows a reported scope selection after the
+ * navigation's server round trip. These tests hold `filters` back (or move it
+ * by hand) to check that ticks made meanwhile build on each other.
+ */
+describe('ServiceTokenFilters scopes ahead of the URL', () => {
+  /** Re-render with new `filters`, as when the URL changes. */
+  function setUrlFilters(
+    rendered: ReturnType<typeof renderFilters>,
+    filters: ServiceTokenFiltersProps['filters']
+  ) {
+    rendered.rerender(
+      <ServiceTokenFilters
+        filters={filters}
+        availableScopes={rendered.availableScopes}
+        onBotUserChange={rendered.onBotUserChange}
+        onScopesChange={rendered.onScopesChange}
+        onClearFilters={rendered.onClearFilters}
+      />
+    );
+  }
+
+  /** Close the open menu, which hides the rest of the page meanwhile. */
+  async function closeMenu() {
+    await userEvent.keyboard('{Escape}');
+  }
+
+  /** The text of each selected-scope badge, in order. */
+  function badgeScopes(): (string | null)[] {
+    const list = selectedScopes();
+    return list
+      ? within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent)
+      : [];
+  }
+
+  it('builds a second tick on the first before the URL catches up', async () => {
+    const { onScopesChange } = renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+    await userEvent.click(scopeItem('exec:notebook'));
+
+    expect(onScopesChange).toHaveBeenCalledTimes(2);
+    expect(onScopesChange).toHaveBeenNthCalledWith(1, ['read:tap']);
+    expect(onScopesChange).toHaveBeenNthCalledWith(2, [
+      'read:tap',
+      'exec:notebook',
+    ]);
+  });
+
+  it('shows a tick at once, before the URL catches up', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'true');
+    await closeMenu();
+    expect(badgeScopes()).toEqual(['read:tap']);
+  });
+
+  it('keeps a later tick when the URL catches up to an earlier one', async () => {
+    const rendered = renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+    await userEvent.click(scopeItem('exec:notebook'));
+    setUrlFilters(rendered, { scopes: ['read:tap'] });
+
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'true');
+    expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(scopeItem('admin:token'));
+    expect(rendered.onScopesChange).toHaveBeenLastCalledWith([
+      'read:tap',
+      'exec:notebook',
+      'admin:token',
+    ]);
+  });
+
+  it('builds an untick on the ticks ahead of the URL', async () => {
+    const { onScopesChange } = renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+    await userEvent.click(scopeItem('exec:notebook'));
+    await userEvent.click(scopeItem('read:tap'));
+
+    expect(onScopesChange).toHaveBeenLastCalledWith(['exec:notebook']);
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('builds a badge removal on the ticks ahead of the URL', async () => {
+    const { onScopesChange } = renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('read:tap'));
+    await userEvent.click(scopeItem('exec:notebook'));
+    await closeMenu();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove scope read:tap' })
+    );
+
+    expect(onScopesChange).toHaveBeenLastCalledWith(['exec:notebook']);
+    expect(badgeScopes()).toEqual(['exec:notebook']);
+  });
+
+  it('follows a change from outside the menu, dropping the ticks ahead of the URL', async () => {
+    const rendered = renderFilters({ filters: { scopes: ['read:tap'] } });
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('exec:notebook'));
+    // "Clear filters", or Back to an entry without scopes.
+    setUrlFilters(rendered, {});
+
+    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'false');
+    expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'false');
+    await closeMenu();
+    expect(selectedScopes()).not.toBeInTheDocument();
+  });
+
+  it('follows a later URL change once the ticks return to the URL in place', async () => {
+    const rendered = renderFilters({ filters: { scopes: ['read:tap'] } });
+
+    // Ticked and unticked again before the URL moved: Next.js drops the first
+    // navigation for the second, which leaves the URL as it was.
+    await userEvent.click(scopesTrigger());
+    await userEvent.click(scopeItem('exec:notebook'));
+    await userEvent.click(scopeItem('exec:notebook'));
+    // So this is a change from outside, such as Back to an earlier entry.
+    setUrlFilters(rendered, { scopes: ['read:tap', 'exec:notebook'] });
+
+    expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'true');
+  });
+});

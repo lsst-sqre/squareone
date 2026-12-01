@@ -187,9 +187,9 @@ export const ClearFilters: Story = {
 };
 
 /**
- * Holds the selected scopes the way the page's URL does, so ticking a scope
- * checks it and adds its badge. Each change is also reported to the story's
- * `onScopesChange` spy.
+ * Holds the selected scopes the way the page's URL does, catching up to each
+ * change at once, so the filter bar sees its changes come back through
+ * `filters`. Each change is also reported to the story's `onScopesChange` spy.
  */
 function ScopeFilterHarness(args: ServiceTokenFiltersProps) {
   const [scopes, setScopes] = useState(args.filters.scopes ?? []);
