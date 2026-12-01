@@ -345,6 +345,25 @@ describe('ServiceTokensTableView placeholder rows', () => {
     expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
   });
 
+  it('says the new listing is loading, not that it is empty, over no placeholder rows', () => {
+    // The previous listing was empty, which says nothing about the new one.
+    render(
+      <ServiceTokensTableView
+        tokens={[]}
+        totalCount={0}
+        emptyContent="No service tokens match your filters."
+        isPlaceholderData
+      />
+    );
+
+    const table = screen.getByRole('table', { name: 'Service tokens' });
+    expect(within(table).getByText('Loading service tokens…')).toBeVisible();
+    expect(
+      screen.queryByText('No service tokens match your filters.')
+    ).not.toBeInTheDocument();
+    expect(listing()).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('is not busy once the rows are current', () => {
     render(
       <ServiceTokensTableView tokens={mockServiceTokens} totalCount={8} />

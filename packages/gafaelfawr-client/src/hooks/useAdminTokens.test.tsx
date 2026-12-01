@@ -4,7 +4,11 @@
  * Drives msw rather than a `fetch` stub so the hook exercises real cursor
  * pagination through the `Link` and `X-Total-Count` headers.
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
@@ -34,7 +38,11 @@ const BASE = 'http://localhost:3000/auth/api/v1';
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  // A test that takes the browser offline must not leave it so.
+  onlineManager.setOnline(true);
+});
 afterAll(() => server.close());
 
 /** A silent logger so expected failures do not spam the test output. */
@@ -188,6 +196,30 @@ describe('useAdminTokens', () => {
     expect(result.current.totalCount).toBe(mockServiceTokens.length);
     expect(result.current.hasMore).toBe(true);
     expect(result.current.error).toBeNull();
+  });
+
+  it('is pending, though not loading, while the first load waits offline', async () => {
+    servePages();
+    onlineManager.setOnline(false);
+    const { Wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useAdminTokens(filters), {
+      wrapper: Wrapper,
+    });
+
+    // TanStack pauses the request rather than failing it, and `isLoading`
+    // only covers a load in flight, so `isPending` is what says there is no
+    // listing yet.
+    expect(result.current.isPending).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.tokens).toBeUndefined();
+    expect(result.current.error).toBeNull();
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => {
+      expect(result.current.tokens).toHaveLength(5);
+    });
+    expect(result.current.isPending).toBe(false);
   });
 
   it('caches the listing under its admin token list key', async () => {
@@ -433,6 +465,7 @@ describe('useAdminTokens placeholder data', () => {
       wrapper: Wrapper,
     });
 
+    expect(result.current.isPending).toBe(true);
     expect(result.current.isLoading).toBe(true);
     expect(result.current.tokens).toBeUndefined();
     expect(result.current.isPlaceholderData).toBe(false);
@@ -448,6 +481,7 @@ describe('useAdminTokens placeholder data', () => {
     const { result, release } = await switchToDescending();
 
     expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.isPending).toBe(false);
     expect(result.current.isLoading).toBe(false);
     expect(result.current.tokens).toEqual(mockServiceTokens.slice(0, 5));
     expect(result.current.totalCount).toBe(mockServiceTokens.length);

@@ -37,7 +37,9 @@ export type ServiceTokensTableViewProps = {
    * caller loads a listing with a new sort or filters. The table stays
    * mounted, so a header keeps focus, but is marked busy (`aria-busy`) with
    * its rows dimmed, and "Load more" and each row's Delete are disabled until
-   * the caller passes the new listing's rows.
+   * the caller passes the new listing's rows. When the previous listing was
+   * empty, the table body says the listing is loading rather than showing
+   * `emptyContent`, which would describe the new listing before it arrives.
    */
   isPlaceholderData?: boolean;
   /**
@@ -50,7 +52,10 @@ export type ServiceTokensTableViewProps = {
    * focus from it.
    */
   isRefetching?: boolean;
-  /** What the table body says when there are no tokens to show. */
+  /**
+   * What the table body says when there are no tokens to show, except over
+   * placeholder data (`isPlaceholderData`), when the listing is still loading.
+   */
   emptyContent?: React.ReactNode;
   /** The field Gafaelfawr sorted `tokens` by (default `username`). */
   sort?: TokenSort;
@@ -75,6 +80,12 @@ export type ServiceTokensTableViewProps = {
 
 /** A server-side sort of the listing. */
 type ServiceTokenSort = { sort: TokenSort; order: SortOrder };
+
+/**
+ * What the table body says over an empty placeholder listing: the new listing
+ * is on its way, and may well have rows.
+ */
+const LOADING_CONTENT = 'Loading service tokens…';
 
 /** A delete that failed: which token, and why. */
 type DeleteFailure = { token: TokenInfo; message: string };
@@ -326,7 +337,10 @@ function makeColumns(
  * giving way to a loading message, so a header that was just activated keeps
  * keyboard focus, and the sort headers stay usable. The table is marked busy
  * (`aria-busy`) and its rows dimmed, and "Load more" (shown pending) and each
- * row's Delete are disabled, so nobody acts on rows about to be replaced.
+ * row's Delete are disabled, so nobody acts on rows about to be replaced. With
+ * no placeholder rows (the previous listing was empty), the table body says
+ * "Loading service tokens…" instead of `emptyContent`, so leaving an empty
+ * filtered listing never claims the next listing is empty too.
  *
  * With `isRefetching`, the caller is refetching the same listing in the
  * background (after a delete, say). The rows stay as they are, neither dimmed
@@ -444,7 +458,9 @@ export default function ServiceTokensTableView({
           isLoadingMore={isLoadingMore || isPlaceholderData}
           onLoadMore={handleLoadMore}
           aria-label="Service tokens"
-          emptyContent={emptyContent}
+          // Empty placeholder rows are the previous listing's emptiness, so
+          // `emptyContent`, chosen for the new listing, would speak too soon.
+          emptyContent={isPlaceholderData ? LOADING_CONTENT : emptyContent}
         />
       </DeleteAvailabilityContext.Provider>
       {shownCount > 0 && (
