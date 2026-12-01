@@ -49,6 +49,20 @@
   color: var(--rsd-component-text-secondary-color);
 }
 
+/* Labels the action column for assistive technology without showing it: each
+ * row's Delete button already says what the column holds. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .count {
   margin: 0;
   text-align: center;

@@ -3,7 +3,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createServiceTokenMutationConfig } from './mutation-options';
+import {
+  createServiceTokenMutationConfig,
+  deleteTokenMutationConfig,
+} from './mutation-options';
 import { gafaelfawrKeys } from './query-keys';
 
 describe('createServiceTokenMutationConfig', () => {
@@ -105,5 +108,19 @@ describe('createServiceTokenMutationConfig', () => {
     expect(
       createServiceTokenMutationConfig.getInvalidateKeys('bot-example')
     ).toEqual([gafaelfawrKeys.tokensList('bot-example')]);
+  });
+});
+
+describe('deleteTokenMutationConfig', () => {
+  it('invalidates every admin token listing on success', () => {
+    // An admin deleting a bot's token from the service-token list must see the
+    // list refresh, whatever its filters; the listings are not under the
+    // per-user token list key, so they need naming separately.
+    expect(
+      deleteTokenMutationConfig.getInvalidateKeys(
+        'bot-mobu',
+        'gt-bot-mobu-key-000000'
+      )
+    ).toContainEqual(gafaelfawrKeys.adminTokens());
   });
 });

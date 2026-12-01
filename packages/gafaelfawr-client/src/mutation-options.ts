@@ -149,6 +149,11 @@ export const createServiceTokenMutationConfig = {
 /**
  * Mutation options for deleting (revoking) a token.
  *
+ * The token may be the caller's own or, for a token admin, another user's (an
+ * admin revoking a bot's service token from the admin token listing), so a
+ * successful delete refreshes the owner's token list and every admin token
+ * listing alike.
+ *
  * Usage with useMutation:
  * ```ts
  * const mutation = useMutation(deleteTokenMutationOptions(queryClient));
@@ -164,11 +169,16 @@ export const deleteTokenMutationConfig = {
   /**
    * Returns mutation keys to invalidate on success.
    * The caller should use these to invalidate the query cache.
+   *
+   * The admin token listings are named by their root key, which covers every
+   * listing whatever its filters, since the deleted token may appear in any of
+   * them.
    */
   getInvalidateKeys: (username: string, tokenKey: string) => [
     gafaelfawrKeys.tokensList(username),
     gafaelfawrKeys.tokenDetail(username, tokenKey),
     gafaelfawrKeys.tokenHistory(),
+    gafaelfawrKeys.adminTokens(),
   ],
 
   /**

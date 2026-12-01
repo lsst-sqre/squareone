@@ -12,7 +12,11 @@ import {
   listAdminTokens,
   parseAdminTokenListParams,
 } from '../../lib/mocks/adminTokenListing';
-import { matchesRequest, requestUrl } from '../support/fetchStub';
+import {
+  matchesRequest,
+  requestMethod,
+  requestUrl,
+} from '../support/fetchStub';
 
 /** The admin token listing the page calls (Gafaelfawr's default base URL). */
 const TOKENS_PATH = '/auth/api/v1/tokens';
@@ -43,11 +47,20 @@ const mockLoginInfo = {
 };
 
 /**
+ * The per-user token path a delete goes to (`/users/{username}/tokens/{key}`
+ * under Gafaelfawr's default base URL), capturing the username and key.
+ */
+const USER_TOKEN_PATH = /^\/auth\/api\/v1\/users\/([^/]+)\/tokens\/([^/]+)$/;
+
+/**
  * Answers one call to the token listing. `call` counts the listing requests
  * the story has seen so far, starting at 0, so a story can fail first and
  * succeed on a retry.
  */
 type ListingResponder = (url: URL, call: number) => Response;
+
+/** Answers a `DELETE` of one user's token. */
+type RevokeResponder = (username: string, key: string) => Response;
 
 /** Bot usernames of the mock service tokens, A–Z (the default sort). */
 const usernamesAscending = mockServiceTokens.map((t) => t.username).sort();
@@ -91,6 +104,28 @@ function errorListing(status: number, message: string): ListingResponder {
     );
 }
 
+/**
+ * Tokens a story can delete: the listing serves the current set and a
+ * `DELETE` removes the token from it, as Gafaelfawr would. The story's
+ * `beforeEach` calls `reset`, so every run starts from `initial`.
+ */
+function deletableTokens(initial: TokenInfo[]) {
+  let tokens = [...initial];
+  return {
+    reset: () => {
+      tokens = [...initial];
+    },
+    listing: ((url, call) =>
+      pagedListing(tokens)(url, call)) as ListingResponder,
+    revoke: ((username, key) => {
+      tokens = tokens.filter(
+        (token) => !(token.username === username && token.token === key)
+      );
+      return new Response(null, { status: 204 });
+    }) as RevokeResponder,
+  };
+}
+
 /** Sixty generated bot service tokens: more than one page of fifty. */
 const manyTokens: TokenInfo[] = Array.from({ length: 60 }, (_, index) => {
   const n = String(index + 1).padStart(2, '0');
@@ -111,13 +146,16 @@ const manyTokens: TokenInfo[] = Array.from({ length: 60 }, (_, index) => {
 // Install the fetch stub once, during the first render (top-down, before the
 // listing query's child effect fires), and restore it on unmount. The ref
 // keeps a re-render from stacking a second stub or resetting the call count.
-// Login info gets a fixed admin answer; anything other than it and the token
+// Login info gets a fixed admin answer, and a token delete goes to `revoke`
+// when the story supplies one; anything other than those and the token
 // listing goes to the network as usual.
 function MockFetchProvider({
   responder,
+  revoke,
   children,
 }: {
   responder: ListingResponder;
+  revoke?: RevokeResponder;
   children: React.ReactNode;
 }) {
   const originalFetch = useRef<typeof window.fetch | null>(null);
@@ -129,6 +167,18 @@ function MockFetchProvider({
       if (matchesRequest(input, init, { pathname: TOKENS_PATH })) {
         const url = new URL(requestUrl(input), window.location.href);
         return responder(url, calls++);
+      }
+      const revokeMatch =
+        revoke && requestMethod(input, init) === 'DELETE'
+          ? new URL(requestUrl(input), window.location.href).pathname.match(
+              USER_TOKEN_PATH
+            )
+          : null;
+      if (revoke && revokeMatch) {
+        return revoke(
+          decodeURIComponent(revokeMatch[1]),
+          decodeURIComponent(revokeMatch[2])
+        );
       }
       if (matchesRequest(input, init, { pathname: LOGIN_PATH })) {
         return new Response(JSON.stringify(mockLoginInfo), {
@@ -160,6 +210,7 @@ const meta: Meta<typeof ServiceTokenPageClient> = {
           (context.parameters.tokenListing as ListingResponder | undefined) ??
           pagedListing(mockServiceTokens)
         }
+        revoke={context.parameters.tokenRevoke as RevokeResponder | undefined}
       >
         <Story />
       </MockFetchProvider>
@@ -719,5 +770,85 @@ export const ErrorWithRetry: Story = {
     await expect(
       await canvas.findByText('Showing 8 of 8 tokens')
     ).toBeInTheDocument();
+  },
+};
+
+/** The token the deletion stories delete: bot-times-square's. */
+const deletedToken = mockServiceTokens[1];
+
+/** Choose a row's Delete action and confirm it in the dialog. */
+async function deleteFromRow(canvasElement: HTMLElement, token: TokenInfo) {
+  const canvas = within(canvasElement);
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    canvas.getByRole('button', {
+      name: `Delete token ${token.token} of ${token.username}`,
+    })
+  );
+  const dialog = await body.findByRole('dialog');
+  await expect(dialog).toHaveAccessibleDescription(
+    new RegExp(`token ${token.token} of ${token.username}`)
+  );
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: 'Delete token' })
+  );
+}
+
+/** The deletable tokens behind the delete story. */
+const deleteStoryTokens = deletableTokens(mockServiceTokens);
+
+/**
+ * Deleting a token from its row, once confirmed, revokes it as its bot user;
+ * the list then refreshes in place, without the row and with a lower count.
+ */
+export const DeleteToken: Story = {
+  name: 'Delete a token',
+  parameters: {
+    tokenListing: deleteStoryTokens.listing,
+    tokenRevoke: deleteStoryTokens.revoke,
+  },
+  beforeEach: () => {
+    deleteStoryTokens.reset();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByText('Showing 8 of 8 tokens');
+    await deleteFromRow(canvasElement, deletedToken);
+
+    await expect(
+      await canvas.findByText('Showing 7 of 7 tokens')
+    ).toBeInTheDocument();
+    await expect(canvas.queryByText(deletedToken.token)).toBeNull();
+    await expect(canvas.queryByRole('alert')).toBeNull();
+  },
+};
+
+/**
+ * A delete Gafaelfawr refuses shows its error above the table, and the row
+ * and count stay as they were.
+ */
+export const DeleteFailed: Story = {
+  name: 'Delete failed',
+  parameters: {
+    tokenRevoke: (() =>
+      new Response(
+        JSON.stringify({
+          detail: [{ msg: 'Permission denied', type: 'permission_denied' }],
+        }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      )) as RevokeResponder,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByText('Showing 8 of 8 tokens');
+    await deleteFromRow(canvasElement, deletedToken);
+
+    const alert = await canvas.findByRole('alert');
+    await expect(alert).toHaveTextContent(deletedToken.token);
+    await expect(alert).toHaveTextContent('Permission denied');
+    await expect(canvas.getByText(deletedToken.token)).toBeInTheDocument();
+    await expect(canvas.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
   },
 };

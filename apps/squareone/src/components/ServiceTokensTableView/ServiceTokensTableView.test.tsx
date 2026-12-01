@@ -2,7 +2,7 @@ import {
   mockServiceTokens,
   type TokenInfo,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -320,5 +320,200 @@ describe('ServiceTokensTableView server-side sorting', () => {
       .slice(1)
       .map((row) => row.querySelector('code')?.textContent);
     expect(keys).toEqual(mockServiceTokens.map((token) => token.token));
+  });
+});
+
+describe('ServiceTokensTableView deletion', () => {
+  /** The row's own Delete button. */
+  function deleteButtonFor(token: TokenInfo): HTMLElement {
+    return within(rowFor(token)).getByRole('button', { name: /^Delete/ });
+  }
+
+  /** A delete handler that has not settled yet, and the means to settle it. */
+  function pendingDelete() {
+    let resolve: () => void = () => {};
+    let reject: (error: Error) => void = () => {};
+    const onDeleteToken = vi.fn(
+      () =>
+        new Promise<void>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        })
+    );
+    return {
+      onDeleteToken,
+      resolve: () => resolve(),
+      reject: (error: Error) => reject(error),
+    };
+  }
+
+  it('gives each row a Delete action naming its token and bot user', () => {
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={vi.fn()}
+      />
+    );
+
+    for (const token of mockServiceTokens) {
+      expect(deleteButtonFor(token)).toHaveAccessibleName(
+        `Delete token ${token.token} of ${token.username}`
+      );
+    }
+    // The action column is labelled for assistive technology.
+    expect(
+      screen.getAllByRole('columnheader').map((header) => header.textContent)
+    ).toEqual(['Bot user', 'Scopes', 'Created', 'Expires', 'Actions']);
+  });
+
+  it('offers no Delete action without a delete handler', () => {
+    render(
+      <ServiceTokensTableView tokens={mockServiceTokens} totalCount={8} />
+    );
+
+    expect(
+      screen.queryByRole('button', { name: /delete/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('asks for confirmation naming the bot user and token key', async () => {
+    const user = userEvent.setup();
+    const onDeleteToken = vi.fn();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={onDeleteToken}
+      />
+    );
+
+    await user.click(deleteButtonFor(timesSquareToken));
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      new RegExp(
+        `token ${timesSquareToken.token} of ${timesSquareToken.username}`
+      )
+    );
+    expect(onDeleteToken).not.toHaveBeenCalled();
+  });
+
+  it("deletes the row's token on confirmation, then closes the dialog", async () => {
+    const user = userEvent.setup();
+    const onDeleteToken = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={onDeleteToken}
+      />
+    );
+
+    await user.click(deleteButtonFor(timesSquareToken));
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    expect(onDeleteToken).toHaveBeenCalledTimes(1);
+    expect(onDeleteToken).toHaveBeenCalledWith(timesSquareToken);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  it('changes nothing when the confirmation is cancelled', async () => {
+    const user = userEvent.setup();
+    const onDeleteToken = vi.fn();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={onDeleteToken}
+      />
+    );
+
+    await user.click(deleteButtonFor(timesSquareToken));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(onDeleteToken).not.toHaveBeenCalled();
+    expect(rowFor(timesSquareToken)).toBeInTheDocument();
+  });
+
+  it('holds the dialog open, its buttons disabled, while the delete runs', async () => {
+    const user = userEvent.setup();
+    const { onDeleteToken, resolve } = pendingDelete();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={onDeleteToken}
+      />
+    );
+
+    await user.click(deleteButtonFor(timesSquareToken));
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    ).toBeDisabled();
+
+    resolve();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  it('shows why a delete failed and leaves the row in place', async () => {
+    const user = userEvent.setup();
+    const onDeleteToken = vi
+      .fn()
+      .mockRejectedValue(new Error('Permission denied'));
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={onDeleteToken}
+      />
+    );
+
+    await user.click(deleteButtonFor(timesSquareToken));
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(timesSquareToken.token);
+    expect(alert).toHaveTextContent(timesSquareToken.username);
+    expect(alert).toHaveTextContent('Permission denied');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(rowFor(timesSquareToken)).toBeInTheDocument();
+    expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
+  });
+
+  it('clears an earlier failure once a later delete succeeds', async () => {
+    const user = userEvent.setup();
+    const onDeleteToken = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Permission denied'))
+      .mockResolvedValueOnce(undefined);
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={onDeleteToken}
+      />
+    );
+
+    await user.click(deleteButtonFor(timesSquareToken));
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+    await screen.findByRole('alert');
+
+    await user.click(deleteButtonFor(mobuToken));
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    );
+    expect(onDeleteToken).toHaveBeenLastCalledWith(mobuToken);
   });
 });

@@ -11,5 +11,6 @@ The client now supports `GET /auth/api/v1/tokens`, the admin token listing added
 - `adminTokensQueryOptions(filters, baseUrl, options)` is an infinite query over those pages. Like the OpenID Connect client queries, failures are logged, reported when report-worthy, and rethrown, and client errors are not retried.
 - `useAdminTokens(filters, repertoireUrl, config)` returns `tokens`, `isLoading`, `isFetching`, `isLoadingMore`, `error`, `hasMore`, `totalCount`, `loadMore`, and `refetch`, the same shape as `useTokenChangeHistory`.
 - New query keys: `gafaelfawrKeys.adminTokens()` (the root of every listing) and `gafaelfawrKeys.adminTokensList(baseUrl, filters)`, both nested under `gafaelfawrKeys.tokens()`.
+- Deleting a token now refreshes the admin listings: `deleteTokenMutationConfig.getInvalidateKeys()` also returns `gafaelfawrKeys.adminTokens()`, so `useDeleteToken` invalidates every admin token listing, whatever its filters, along with the owner's token list. A token admin can delete another user's token by passing that user's name to `deleteToken(username, tokenKey)`.
 - New types: `AdminTokenFilters`, `AdminTokenListPage`, `TokenSort`, `SortOrder`, and `UseAdminTokensReturn`.
 - New mock data: `mockServiceTokens`, service tokens for several bot users, including `bot-mobu` and `bot-mobu-tap`.

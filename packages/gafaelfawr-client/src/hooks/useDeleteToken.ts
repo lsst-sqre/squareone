@@ -30,7 +30,11 @@ export type UseDeleteTokenReturn = {
 /**
  * Hook for deleting (revoking) user tokens.
  *
- * Automatically handles CSRF token retrieval and cache invalidation.
+ * Automatically handles CSRF token retrieval and cache invalidation: a
+ * successful delete refreshes the owner's token list, the token history, and
+ * every admin token listing. The token is named by its owner's username, so a
+ * token admin (`admin:token`) can revoke another user's token, such as a bot
+ * user's service token, the same way.
  *
  * @endpoint DELETE /auth/api/v1/users/{username}/tokens/{key}
  *
