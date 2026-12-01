@@ -57,6 +57,11 @@ module.exports = (phase) => {
           source: '/auth/api/v1/users/:username/tokens',
           destination: '/api/dev/gafaelfawr/v1/users/:username/tokens',
         },
+        // Mock Gafaelfawr admin token listing (all users' tokens)
+        {
+          source: '/auth/api/v1/tokens',
+          destination: '/api/dev/gafaelfawr/v1/tokens',
+        },
         // Mock Gafaelfawr OIDC client detail / update / delete (must precede
         // the collection rewrite so the more specific :clientId path matches
         // first)

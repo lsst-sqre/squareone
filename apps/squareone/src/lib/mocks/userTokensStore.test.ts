@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   addDevUserToken,
   deleteDevUserToken,
+  getAllDevTokens,
   getDevUserTokenByKey,
   getDevUserTokens,
   resetDevUserTokens,
@@ -87,5 +88,103 @@ describe('userTokensStore', () => {
 
     // A second delete of the same key is a no-op.
     expect(deleteDevUserToken('vera', first.token)).toBe(false);
+  });
+});
+
+describe('userTokensStore seeded service tokens', () => {
+  function serviceTokens() {
+    return getAllDevTokens().filter((token) => token.token_type === 'service');
+  }
+
+  it('seeds more than one 50-token page of schema-valid service tokens', () => {
+    const tokens = serviceTokens();
+
+    expect(tokens.length).toBeGreaterThan(50);
+    for (const token of tokens) {
+      expect(() => TokenInfoSchema.parse(token)).not.toThrow();
+      expect(token.username.startsWith('bot-')).toBe(true);
+      // Service tokens never have a name or a parent.
+      expect(token.token_name).toBeNull();
+      expect(token.parent).toBeNull();
+    }
+  });
+
+  it('includes bot-mobu and bot-mobu-tap so prefix and exact filters differ', () => {
+    const usernames = new Set(serviceTokens().map((token) => token.username));
+
+    expect(usernames).toContain('bot-mobu');
+    expect(usernames).toContain('bot-mobu-tap');
+    expect(usernames.size).toBeGreaterThan(3);
+  });
+
+  it('varies scopes, creation times, and expirations', () => {
+    const tokens = serviceTokens();
+
+    const scopeSets = new Set(tokens.map((token) => token.scopes.join(',')));
+    expect(scopeSets.size).toBeGreaterThan(3);
+    expect(new Set(tokens.map((token) => token.created)).size).toBeGreaterThan(
+      tokens.length / 3
+    );
+    const now = Date.now() / 1000;
+    const expiring = tokens.filter((token) => token.expires !== null);
+    expect(expiring.length).toBeGreaterThan(0);
+    expect(expiring.length).toBeLessThan(tokens.length);
+    for (const token of expiring) {
+      expect(token.expires).toBeGreaterThan(now);
+    }
+  });
+
+  it('seeds ties on creation time, including within one username', () => {
+    const tokens = serviceTokens();
+    const byCreated = new Map<number | undefined, string[]>();
+    for (const token of tokens) {
+      byCreated.set(token.created, [
+        ...(byCreated.get(token.created) ?? []),
+        token.username,
+      ]);
+    }
+    const ties = [...byCreated.values()].filter((names) => names.length > 1);
+
+    // Sorting by creation time must fall back on the token key, and sorting
+    // by username must fall back on the creation time and then the key.
+    expect(ties.some((names) => new Set(names).size > 1)).toBe(true);
+    expect(ties.some((names) => new Set(names).size === 1)).toBe(true);
+  });
+
+  it('gives every token a unique 22-character key', () => {
+    const keys = getAllDevTokens().map((token) => token.token);
+
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const key of keys) {
+      expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    }
+  });
+
+  it('seeds the same tokens again after a reset', () => {
+    const keys = serviceTokens().map((token) => token.token);
+    resetDevUserTokens();
+
+    expect(serviceTokens().map((token) => token.token)).toEqual(keys);
+  });
+
+  it('shares the bot tokens with the per-user token functions', () => {
+    const mobu = getDevUserTokens('bot-mobu');
+    expect(mobu.length).toBeGreaterThan(1);
+    expect(mobu.every((token) => token.token_type === 'service')).toBe(true);
+
+    const [first] = mobu;
+    expect(deleteDevUserToken('bot-mobu', first.token)).toBe(true);
+    expect(getAllDevTokens().some((token) => token.token === first.token)).toBe(
+      false
+    );
+  });
+
+  it('lists the tokens of personas seen so far alongside the bots', () => {
+    const veraKeys = getDevUserTokens('vera').map((token) => token.token);
+    const allKeys = getAllDevTokens().map((token) => token.token);
+
+    for (const key of veraKeys) {
+      expect(allKeys).toContain(key);
+    }
   });
 });
