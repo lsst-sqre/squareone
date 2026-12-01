@@ -1,21 +1,42 @@
-import { Button, Checkbox, ErrorMessage, TextInput } from '@lsst-sqre/squared';
-import { Search, X } from 'lucide-react';
+import {
+  Button,
+  Checkbox,
+  DropdownMenu,
+  ErrorMessage,
+  TextInput,
+} from '@lsst-sqre/squared';
+import { ChevronDown, Search, X } from 'lucide-react';
 import type React from 'react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import type { ServiceTokenFilters as ServiceTokenFilterState } from '../../hooks/useServiceTokenFilters';
 import { validateBotUserFilter } from '../../lib/tokens/botUserFilter';
+import { TokenScopeBadge } from '../TokenHistory/TokenScopeBadge';
 import styles from './ServiceTokenFilters.module.css';
 
 export type ServiceTokenFiltersProps = {
   /** The filters in place, from the URL ({@link useServiceTokenFilters}). */
-  filters: Pick<ServiceTokenFilterState, 'username' | 'usernamePrefix'>;
+  filters: Pick<
+    ServiceTokenFilterState,
+    'username' | 'usernamePrefix' | 'scopes'
+  >;
+  /**
+   * The scopes the "Scopes" menu offers, in order: the scopes configured in
+   * Gafaelfawr (its login info's `config.scopes`).
+   */
+  availableScopes: readonly string[];
   /**
    * Apply a bot-user filter: `value` as an exact username when `exact`,
    * otherwise as a username prefix. An empty `value` removes the filter. Only
    * called with a valid entry that differs from the one in place.
    */
   onBotUserChange: (value: string, exact: boolean) => void;
+  /**
+   * Apply a scope filter: list only the tokens holding every one of `scopes`.
+   * Called with the whole new selection each time a scope is ticked, unticked,
+   * or removed; an empty list removes the filter.
+   */
+  onScopesChange: (scopes: string[]) => void;
   /** Remove every filter at once. */
   onClearFilters: () => void;
 };
@@ -67,16 +88,29 @@ function isSameEntry(next: BotUserEntry, applied: BotUserEntry): boolean {
  * The box keeps what the user typed until `filters` changes from outside
  * (Back / Forward, or "Clear filters"), when it re-seeds from the new value.
  *
- * Other filter controls belong in the `controls` row, between the bot-user
- * form and "Clear filters".
+ * The "Scopes" menu is a checklist of `availableScopes`. Each tick or untick
+ * applies at once and the menu stays open, so several scopes can be picked in
+ * one visit. A token must hold **all** of the selected scopes (Gafaelfawr ANDs
+ * them), which the menu and the selection both say. The selected scopes are
+ * shown beneath the controls as badges, each with a remove button; that
+ * includes a scope from the URL that is not in `availableScopes`, which the
+ * menu does not list. Unlike the bot-user box, the scopes keep no local state:
+ * they are always the ones in `filters`.
+ *
+ * Other filter controls belong in the `controls` row, between the "Scopes"
+ * menu and "Clear filters".
  */
 export default function ServiceTokenFilters({
   filters,
+  availableScopes,
   onBotUserChange,
+  onScopesChange,
   onClearFilters,
 }: ServiceTokenFiltersProps) {
   const inputId = useId();
   const errorId = `${inputId}-error`;
+  const scopesTriggerRef = useRef<HTMLButtonElement>(null);
+  const selectedScopes = filters.scopes ?? [];
 
   const applied = appliedEntry(filters);
   const [seededFrom, setSeededFrom] = useState(applied);
@@ -115,6 +149,21 @@ export default function ServiceTokenFilters({
     const nextExact = checked === true;
     setExact(nextExact);
     apply({ value: draft.trim(), exact: nextExact });
+  };
+
+  const handleScopeCheckedChange = (scope: string, checked: boolean) => {
+    onScopesChange(
+      checked
+        ? [...selectedScopes, scope]
+        : selectedScopes.filter((selected) => selected !== scope)
+    );
+  };
+
+  // The removed badge's button goes away with it, so focus moves to the menu
+  // trigger rather than being dropped on the page.
+  const handleRemoveScope = (scope: string) => {
+    onScopesChange(selectedScopes.filter((selected) => selected !== scope));
+    scopesTriggerRef.current?.focus();
   };
 
   const handleClear = () => {
@@ -169,6 +218,42 @@ export default function ServiceTokenFilters({
         </form>
 
         <div className={styles.action}>
+          <DropdownMenu>
+            <DropdownMenu.Trigger asChild>
+              <Button
+                ref={scopesTriggerRef}
+                appearance="outline"
+                tone="secondary"
+                size="sm"
+                trailingIcon={ChevronDown}
+              >
+                Scopes
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              <DropdownMenu.Label>Tokens holding all of</DropdownMenu.Label>
+              {availableScopes.length === 0 ? (
+                <DropdownMenu.Item disabled>
+                  No scopes to choose from
+                </DropdownMenu.Item>
+              ) : (
+                availableScopes.map((scope) => (
+                  <DropdownMenu.CheckboxItem
+                    key={scope}
+                    checked={selectedScopes.includes(scope)}
+                    onCheckedChange={(checked) =>
+                      handleScopeCheckedChange(scope, checked)
+                    }
+                  >
+                    {scope}
+                  </DropdownMenu.CheckboxItem>
+                ))
+              )}
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </div>
+
+        <div className={styles.action}>
           <Button
             appearance="outline"
             tone="secondary"
@@ -185,6 +270,30 @@ export default function ServiceTokenFilters({
         message={error ?? undefined}
         strategy="dynamic"
       />
+      {selectedScopes.length > 0 && (
+        <div className={styles.selectedScopes}>
+          <span className={styles.selectedScopesLabel}>
+            Tokens holding all of:
+          </span>
+          <ul className={styles.scopeBadges} aria-label="Selected scopes">
+            {selectedScopes.map((scope) => (
+              <li key={scope}>
+                <TokenScopeBadge scope={scope}>
+                  {scope}
+                  <button
+                    type="button"
+                    className={styles.removeScope}
+                    aria-label={`Remove scope ${scope}`}
+                    onClick={() => handleRemoveScope(scope)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </TokenScopeBadge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

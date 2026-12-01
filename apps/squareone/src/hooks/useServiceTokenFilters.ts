@@ -20,6 +20,11 @@ export type ServiceTokenFilters = {
    * together with `username`.
    */
   usernamePrefix?: string;
+  /**
+   * Only list the tokens holding every one of these scopes (Gafaelfawr ANDs
+   * them). Absent rather than empty when there is no scope filter.
+   */
+  scopes?: string[];
 };
 
 type UseServiceTokenFiltersReturn = {
@@ -29,7 +34,10 @@ type UseServiceTokenFiltersReturn = {
    * check `botUserError` before sending it to Gafaelfawr.
    */
   filters: ServiceTokenFilters;
-  /** Whether the URL holds any filter (valid or not), as opposed to a sort. */
+  /**
+   * Whether the URL holds a filter, as opposed to only a sort: a bot-user
+   * filter (valid or not) or at least one well-formed scope.
+   */
   isFiltered: boolean;
   /**
    * Why the URL's bot-user filter cannot be sent to Gafaelfawr (a hand-edited
@@ -44,6 +52,12 @@ type UseServiceTokenFiltersReturn = {
    * `value` removes the filter. The sort is kept.
    */
   setBotUserFilter: (value: string, exact: boolean) => void;
+  /**
+   * Push a scope filter into the URL (a new history entry), replacing the one
+   * in place. An empty list removes the filter. The other filters and the sort
+   * are kept.
+   */
+  setScopes: (scopes: readonly string[]) => void;
   /**
    * Remove every filter from the URL (a new history entry), keeping the sort.
    * Does nothing when there is no filter to remove.
@@ -69,6 +83,15 @@ const USERNAME_PARAM = 'username';
 /** The URL parameter of the bot-username prefix filter. */
 const USERNAME_PREFIX_PARAM = 'username_prefix';
 
+/** The URL parameter of the scope filter, repeated once per scope. */
+const SCOPE_PARAM = 'scope';
+
+/**
+ * Gafaelfawr's pattern for a scope name. A scope that fails it would be
+ * rejected with a 422, so it is ignored instead.
+ */
+const SCOPE_REGEX = /^[a-zA-Z0-9:._-]+$/;
+
 /**
  * Every URL parameter that filters the listing (rather than sorting it), which
  * "Clear filters" removes.
@@ -76,6 +99,7 @@ const USERNAME_PREFIX_PARAM = 'username_prefix';
 const FILTER_PARAMS: readonly string[] = [
   USERNAME_PARAM,
   USERNAME_PREFIX_PARAM,
+  SCOPE_PARAM,
 ];
 
 /**
@@ -125,6 +149,23 @@ function parseBotUserFilter(
 }
 
 /**
+ * The scope filter in the URL: each well-formed `scope` value once, in URL
+ * order. Malformed values are dropped; with none left there is no filter.
+ */
+function parseScopeFilter(
+  searchParams: URLSearchParams
+): Pick<ServiceTokenFilters, 'scopes'> {
+  const scopes = [
+    ...new Set(
+      searchParams
+        .getAll(SCOPE_PARAM)
+        .filter((scope) => SCOPE_REGEX.test(scope))
+    ),
+  ];
+  return scopes.length > 0 ? { scopes } : {};
+}
+
+/**
  * Manage the `/admin/service-tokens` listing state via the URL query string.
  *
  * Modeled on {@link useAdminNotificationFilters}: the URL is the single source
@@ -136,6 +177,7 @@ function parseBotUserFilter(
  * - `username` — only this exact bot username;
  * - `username_prefix` — only bot usernames starting with this (ignored when
  *   `username` is also given, which Gafaelfawr would reject as conflicting);
+ * - `scope`, repeated — only tokens holding every one of these scopes;
  * - `sort` — `username` (the default) or `created`;
  * - `order` — `asc` (the default) or `desc`.
  *
@@ -143,8 +185,10 @@ function parseBotUserFilter(
  * the default view (`sort=username`, `order=asc`) has a clean URL and
  * `?sort=created` means oldest first. A sort value Gafaelfawr would not accept
  * (`?sort=bogus`, `?order=sideways`) is ignored and the default applies, rather
- * than being sent on to fail as a 422. An invalid bot-user filter cannot be
- * ignored the same way — dropping it would silently widen the list — so it is
+ * than being sent on to fail as a 422; so is a `scope` value that fails
+ * Gafaelfawr's scope pattern, while the well-formed scopes beside it still
+ * apply. An invalid bot-user filter cannot be ignored the same way — dropping
+ * the only filter on who owns a token would silently widen the list — so it is
  * kept in `filters` and reported through `botUserError` instead.
  *
  * Every change pushes a history entry. The returned `filters` are part of the
@@ -169,12 +213,15 @@ export default function useServiceTokenFilters(): UseServiceTokenFiltersReturn {
         parseOneOf(searchParams.get('order'), SORT_ORDERS) ??
         DEFAULT_SERVICE_TOKEN_ORDER,
       ...parseBotUserFilter(searchParams),
+      ...parseScopeFilter(searchParams),
     }),
     [searchParams]
   );
 
   const isFiltered =
-    filters.username !== undefined || filters.usernamePrefix !== undefined;
+    filters.username !== undefined ||
+    filters.usernamePrefix !== undefined ||
+    filters.scopes !== undefined;
 
   let botUserError: string | null = null;
   if (filters.username !== undefined) {
@@ -211,6 +258,18 @@ export default function useServiceTokenFilters(): UseServiceTokenFiltersReturn {
     [pushQueryParams]
   );
 
+  const setScopes = useCallback(
+    (scopes: readonly string[]) => {
+      pushQueryParams((params) => {
+        params.delete(SCOPE_PARAM);
+        for (const scope of scopes) {
+          params.append(SCOPE_PARAM, scope);
+        }
+      });
+    },
+    [pushQueryParams]
+  );
+
   const clearFilters = useCallback(() => {
     if (!FILTER_PARAMS.some((key) => searchParams.has(key))) {
       return;
@@ -228,6 +287,7 @@ export default function useServiceTokenFilters(): UseServiceTokenFiltersReturn {
     botUserError,
     setSort,
     setBotUserFilter,
+    setScopes,
     clearFilters,
   };
 }

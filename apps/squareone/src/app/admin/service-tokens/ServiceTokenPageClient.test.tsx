@@ -1,8 +1,9 @@
 import type {
   TokenInfo,
   UseAdminTokensReturn,
+  UseLoginInfoReturn,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -16,6 +17,12 @@ vi.mock('@lsst-sqre/gafaelfawr-client', async (importOriginal) => ({
 
 vi.mock('../../../hooks/useRepertoireUrl', () => ({
   useRepertoireUrl: vi.fn(() => 'https://example.org/.well-known/repertoire'),
+}));
+
+// The "Scopes" menu offers the scopes configured in Gafaelfawr, from its login
+// info.
+vi.mock('../../../hooks/useLoginInfo', () => ({
+  useLoginInfo: vi.fn(),
 }));
 
 // The listing's sort lives in the URL (useServiceTokenFilters), so the App
@@ -47,12 +54,40 @@ import {
   mockServiceTokens,
   useAdminTokens,
 } from '@lsst-sqre/gafaelfawr-client';
+import { useLoginInfo } from '../../../hooks/useLoginInfo';
 import { useRepertoireUrl } from '../../../hooks/useRepertoireUrl';
 import ServiceTokenPageClient from './ServiceTokenPageClient';
 
-// Every test starts at the default, clean URL.
+/** A `useLoginInfo` return for an admin, with these configured scopes. */
+function mockLoginInfo(configuredScopes: string[]): UseLoginInfoReturn {
+  return {
+    loginInfo: {
+      csrf: 'mock-csrf-token',
+      username: 'admin',
+      scopes: ['admin:token'],
+      config: {
+        scopes: configuredScopes.map((name) => ({
+          name,
+          description: `The ${name} scope`,
+        })),
+      },
+    },
+    query: null,
+    csrfToken: 'mock-csrf-token',
+    isLoading: false,
+    isPending: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+}
+
+/** The scopes the mocked Gafaelfawr is configured with. */
+const CONFIGURED_SCOPES = ['admin:token', 'exec:notebook', 'read:tap'];
+
+// Every test starts at the default, clean URL, signed in as an admin.
 beforeEach(() => {
   mockSearchParams = new URLSearchParams();
+  vi.mocked(useLoginInfo).mockReturnValue(mockLoginInfo(CONFIGURED_SCOPES));
 });
 
 /** A `useAdminTokens` return with everything at its resting value. */
@@ -368,6 +403,137 @@ describe('ServiceTokenPageClient bot-user filter', () => {
     expect(
       screen.queryByText('No service tokens exist.')
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('ServiceTokenPageClient scope filter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useLoginInfo).mockReturnValue(mockLoginInfo(CONFIGURED_SCOPES));
+  });
+
+  test('lists only tokens holding every URL scope, with the other filters and sort', () => {
+    mockSearchParams = new URLSearchParams([
+      ['username_prefix', 'bot-mo'],
+      ['scope', 'read:tap'],
+      ['scope', 'exec:notebook'],
+      ['sort', 'created'],
+    ]);
+    renderWithTokens(mockServiceTokens);
+
+    expect(useAdminTokens).toHaveBeenCalledWith(
+      {
+        tokenType: 'service',
+        sort: 'created',
+        order: 'asc',
+        limit: 50,
+        usernamePrefix: 'bot-mo',
+        scopes: ['read:tap', 'exec:notebook'],
+      },
+      'https://example.org/.well-known/repertoire'
+    );
+  });
+
+  test('ignores a malformed scope in the URL', () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'read tap'],
+      ['scope', 'exec:notebook'],
+    ]);
+    renderWithTokens(mockServiceTokens);
+
+    expect(useAdminTokens).toHaveBeenCalledWith(
+      {
+        tokenType: 'service',
+        sort: 'username',
+        order: 'asc',
+        limit: 50,
+        scopes: ['exec:notebook'],
+      },
+      'https://example.org/.well-known/repertoire'
+    );
+  });
+
+  test('offers the scopes configured in Gafaelfawr in the Scopes menu', async () => {
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Scopes' }));
+
+    expect(
+      screen.getAllByRole('menuitemcheckbox').map((item) => item.textContent)
+    ).toEqual(CONFIGURED_SCOPES);
+  });
+
+  test('offers no scopes while login info is unavailable', async () => {
+    vi.mocked(useLoginInfo).mockReturnValue({
+      ...mockLoginInfo([]),
+      loginInfo: null,
+      isLoading: true,
+    });
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Scopes' }));
+
+    expect(screen.queryByRole('menuitemcheckbox')).not.toBeInTheDocument();
+  });
+
+  test('pushes a ticked scope into the URL, keeping the other filters', async () => {
+    mockSearchParams = new URLSearchParams([
+      ['username_prefix', 'bot-mo'],
+      ['scope', 'read:tap'],
+    ]);
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Scopes' }));
+    await userEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
+    );
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?username_prefix=bot-mo&scope=read%3Atap&scope=exec%3Anotebook'
+    );
+  });
+
+  test('shows an unlisted URL scope as a badge and removes it from the URL', async () => {
+    mockSearchParams = new URLSearchParams([
+      ['scope', 'some:unlisted'],
+      ['scope', 'read:tap'],
+    ]);
+    renderWithTokens(mockServiceTokens);
+
+    const badges = screen.getByRole('list', { name: /selected scopes/i });
+    expect(within(badges).getByText('some:unlisted')).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove scope some:unlisted' })
+    );
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?scope=read%3Atap'
+    );
+  });
+
+  test('resets the bot-user and scope filters together from "Clear filters"', async () => {
+    mockSearchParams = new URLSearchParams([
+      ['username', 'bot-mobu'],
+      ['scope', 'read:tap'],
+      ['order', 'desc'],
+    ]);
+    renderWithTokens(mockServiceTokens);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /clear filters/i })
+    );
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?order=desc');
+  });
+
+  test('says no token matches when a scope-filtered list is empty', () => {
+    mockSearchParams = new URLSearchParams({ scope: 'admin:token' });
+    renderWithTokens([]);
+
+    expect(
+      screen.getByText('No service tokens match your filters.')
+    ).toBeInTheDocument();
   });
 });
 

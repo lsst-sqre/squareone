@@ -1,7 +1,19 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
-import ServiceTokenFilters from './ServiceTokenFilters';
+import ServiceTokenFilters, {
+  type ServiceTokenFiltersProps,
+} from './ServiceTokenFilters';
+
+/** The scopes configured in Gafaelfawr, as its login info lists them. */
+const configuredScopes = [
+  'admin:token',
+  'exec:notebook',
+  'exec:portal',
+  'read:image',
+  'read:tap',
+];
 
 const meta: Meta<typeof ServiceTokenFilters> = {
   title: 'Components/ServiceTokenFilters',
@@ -11,7 +23,9 @@ const meta: Meta<typeof ServiceTokenFilters> = {
   },
   args: {
     filters: {},
+    availableScopes: configuredScopes,
     onBotUserChange: fn(),
+    onScopesChange: fn(),
     onClearFilters: fn(),
   },
 };
@@ -173,8 +187,193 @@ export const ClearFilters: Story = {
 };
 
 /**
- * The filter bar under the dark toolbar theme, with an inline error showing,
- * so the adaptive `--rsd-component-*` tokens can be checked in dark mode.
+ * Holds the selected scopes the way the page's URL does, so ticking a scope
+ * checks it and adds its badge. Each change is also reported to the story's
+ * `onScopesChange` spy.
+ */
+function ScopeFilterHarness(args: ServiceTokenFiltersProps) {
+  const [scopes, setScopes] = useState(args.filters.scopes ?? []);
+  return (
+    <ServiceTokenFilters
+      {...args}
+      filters={{
+        ...args.filters,
+        scopes: scopes.length > 0 ? scopes : undefined,
+      }}
+      onScopesChange={(next) => {
+        args.onScopesChange(next);
+        setScopes(next);
+      }}
+    />
+  );
+}
+
+/** The "Scopes" menu trigger, and the open menu (portaled to the body). */
+function scopeControls(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  return {
+    canvas,
+    body: within(canvasElement.ownerDocument.body),
+    trigger: canvas.getByRole('button', { name: 'Scopes' }),
+  };
+}
+
+/**
+ * The "Scopes" menu lists the configured scopes as a checklist that says a
+ * token must hold all of the selected ones. Each tick applies at once and the
+ * menu stays open, so several scopes can be picked in one visit; the selected
+ * scopes appear beneath the controls as badges.
+ */
+export const PickScopes: Story = {
+  name: 'Pick scopes',
+  render: (args) => <ScopeFilterHarness {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const { canvas, body, trigger } = scopeControls(canvasElement);
+
+    await expect(
+      canvas.queryByRole('list', { name: 'Selected scopes' })
+    ).toBeNull();
+
+    await userEvent.click(trigger);
+    const menu = await waitFor(() => body.getByRole('menu'));
+    // Present rather than visible: the menu fades in from transparent.
+    await expect(within(menu).getByText(/holding all of/i)).toBeInTheDocument();
+    const items = within(menu).getAllByRole('menuitemcheckbox');
+    await expect(items.map((item) => item.textContent)).toEqual(
+      configuredScopes
+    );
+
+    await userEvent.click(
+      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
+    );
+    await expect(args.onScopesChange).toHaveBeenLastCalledWith(['read:tap']);
+    await userEvent.click(
+      body.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
+    );
+    await expect(args.onScopesChange).toHaveBeenLastCalledWith([
+      'read:tap',
+      'exec:notebook',
+    ]);
+
+    // Both are ticked and the menu is still open.
+    await expect(
+      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
+    ).toHaveAttribute('aria-checked', 'true');
+    await expect(
+      body.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
+    ).toHaveAttribute('aria-checked', 'true');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Escape closes the menu; the picks are shown as badges.
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    const badges = canvas.getByRole('list', { name: 'Selected scopes' });
+    await expect(
+      within(badges)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['read:tap', 'exec:notebook']);
+    await expect(canvas.getByText(/holding all of/i)).toBeVisible();
+  },
+};
+
+/**
+ * Scopes from the URL (`?scope=read:tap&scope=exec:notebook`) are ticked in
+ * the menu and shown as badges. Removing a badge widens the filter again, and
+ * unticking a scope in the menu does the same.
+ */
+export const RemoveScopes: Story = {
+  name: 'Remove scopes',
+  args: {
+    filters: { scopes: ['read:tap', 'exec:notebook'] },
+  },
+  render: (args) => <ScopeFilterHarness {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const { canvas, body, trigger } = scopeControls(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove scope read:tap' })
+    );
+    await expect(args.onScopesChange).toHaveBeenLastCalledWith([
+      'exec:notebook',
+    ]);
+    await expect(
+      canvas.queryByRole('button', { name: 'Remove scope read:tap' })
+    ).toBeNull();
+    // Focus moves to the menu trigger rather than being lost with the badge.
+    await expect(trigger).toHaveFocus();
+
+    await userEvent.click(trigger);
+    const execNotebook = await waitFor(() =>
+      body.getByRole('menuitemcheckbox', { name: 'exec:notebook' })
+    );
+    await expect(execNotebook).toHaveAttribute('aria-checked', 'true');
+    await expect(
+      body.getByRole('menuitemcheckbox', { name: 'read:tap' })
+    ).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(execNotebook);
+    await expect(args.onScopesChange).toHaveBeenLastCalledWith([]);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await expect(
+      canvas.queryByRole('list', { name: 'Selected scopes' })
+    ).toBeNull();
+  },
+};
+
+/**
+ * A scope from the URL that Gafaelfawr is not configured with
+ * (`?scope=some:unlisted`) is not in the menu, but still shows as a removable
+ * badge.
+ */
+export const UnlistedScope: Story = {
+  name: 'Unlisted scope from the URL',
+  args: {
+    filters: { scopes: ['some:unlisted'] },
+  },
+  play: async ({ args, canvasElement }) => {
+    const { canvas, body, trigger } = scopeControls(canvasElement);
+
+    const badges = canvas.getByRole('list', { name: 'Selected scopes' });
+    await expect(within(badges).getByText('some:unlisted')).toBeVisible();
+
+    await userEvent.click(trigger);
+    await waitFor(() => body.getByRole('menu'));
+    await expect(
+      body.queryByRole('menuitemcheckbox', { name: 'some:unlisted' })
+    ).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove scope some:unlisted' })
+    );
+    await expect(args.onScopesChange).toHaveBeenCalledExactlyOnceWith([]);
+  },
+};
+
+/** "Clear filters" also clears the scopes, together with the bot user. */
+export const ClearScopes: Story = {
+  name: 'Clear filters with scopes',
+  args: {
+    filters: { usernamePrefix: 'bot-mo', scopes: ['read:tap'] },
+  },
+  play: async ({ args, canvasElement }) => {
+    const { canvas } = scopeControls(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: /clear filters/i })
+    );
+    await expect(args.onClearFilters).toHaveBeenCalledTimes(1);
+    await expect(args.onScopesChange).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * The filter bar under the dark toolbar theme, with an inline error and
+ * selected scope badges showing, so the adaptive `--rsd-component-*` tokens can
+ * be checked in dark mode.
  */
 export const Dark: Story = {
   // Pins the theme global to dark, which in docs mode would flip the shared
@@ -184,7 +383,10 @@ export const Dark: Story = {
     theme: 'dark',
   },
   args: {
-    filters: { usernamePrefix: 'Bot_X' },
+    filters: {
+      usernamePrefix: 'Bot_X',
+      scopes: ['read:tap', 'exec:notebook', 'admin:token'],
+    },
   },
   play: async ({ canvasElement }) => {
     const { canvas, box } = botUserControls(canvasElement);
@@ -193,5 +395,33 @@ export const Dark: Story = {
     await expect(
       canvas.getByText(/lowercase letters, digits, and hyphens/)
     ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole('list', { name: 'Selected scopes' })
+    ).toBeVisible();
+  },
+};
+
+/**
+ * The "Scopes" menu open under the dark theme, with some scopes ticked, so the
+ * checklist's check marks and highlight can be checked in dark mode.
+ */
+export const DarkScopesMenu: Story = {
+  name: 'Dark scopes menu',
+  tags: ['!autodocs'],
+  globals: {
+    theme: 'dark',
+  },
+  args: {
+    filters: { scopes: ['read:tap', 'exec:notebook'] },
+  },
+  play: async ({ canvasElement }) => {
+    const { body, trigger } = scopeControls(canvasElement);
+
+    await userEvent.click(trigger);
+    await expect(
+      await waitFor(() =>
+        body.getByRole('menuitemcheckbox', { name: 'read:tap' })
+      )
+    ).toHaveAttribute('aria-checked', 'true');
   },
 };

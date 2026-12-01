@@ -17,6 +17,31 @@ import { matchesRequest, requestUrl } from '../support/fetchStub';
 /** The admin token listing the page calls (Gafaelfawr's default base URL). */
 const TOKENS_PATH = '/auth/api/v1/tokens';
 
+/** Gafaelfawr's login info, whose configured scopes fill the "Scopes" menu. */
+const LOGIN_PATH = '/auth/api/v1/login';
+
+/** The scopes the mocked Gafaelfawr is configured with. */
+const configuredScopes = [
+  'admin:token',
+  'exec:notebook',
+  'exec:portal',
+  'read:image',
+  'read:tap',
+];
+
+/** Login info for an admin holding `admin:token`. */
+const mockLoginInfo = {
+  csrf: 'mock-csrf-token',
+  username: 'admin',
+  scopes: ['admin:token', 'exec:admin'],
+  config: {
+    scopes: configuredScopes.map((name) => ({
+      name,
+      description: `The ${name} scope`,
+    })),
+  },
+};
+
 /**
  * Answers one call to the token listing. `call` counts the listing requests
  * the story has seen so far, starting at 0, so a story can fail first and
@@ -86,7 +111,8 @@ const manyTokens: TokenInfo[] = Array.from({ length: 60 }, (_, index) => {
 // Install the fetch stub once, during the first render (top-down, before the
 // listing query's child effect fires), and restore it on unmount. The ref
 // keeps a re-render from stacking a second stub or resetting the call count.
-// Anything other than the token listing goes to the network as usual.
+// Login info gets a fixed admin answer; anything other than it and the token
+// listing goes to the network as usual.
 function MockFetchProvider({
   responder,
   children,
@@ -103,6 +129,12 @@ function MockFetchProvider({
       if (matchesRequest(input, init, { pathname: TOKENS_PATH })) {
         const url = new URL(requestUrl(input), window.location.href);
         return responder(url, calls++);
+      }
+      if (matchesRequest(input, init, { pathname: LOGIN_PATH })) {
+        return new Response(JSON.stringify(mockLoginInfo), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       return passThrough(input, init);
     }) as typeof window.fetch;
@@ -413,7 +445,158 @@ export const FilterFromBox: Story = {
   },
 };
 
-/** "Clear filters" removes the filter from the URL and keeps the sort. */
+/**
+ * Scopes in the URL (`?scope=read:tap&scope=exec:notebook`, repeated) list only
+ * the tokens holding both, and are shown as badges.
+ */
+export const ScopeFilterFromUrl: Story = {
+  name: 'Scope filter from the URL',
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/admin/service-tokens',
+        query: [
+          ['scope', 'read:tap'],
+          ['scope', 'exec:notebook'],
+        ],
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText('Showing 3 of 3 tokens')
+    ).toBeInTheDocument();
+    await expect(rowUsernames(canvas)).toEqual([
+      'bot-mobu',
+      'bot-mobu',
+      'bot-noteburst',
+    ]);
+    const badges = canvas.getByRole('list', { name: 'Selected scopes' });
+    await expect(
+      within(badges)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['read:tap', 'exec:notebook']);
+  },
+};
+
+/**
+ * The scope filter combines with the bot-user filter and the sort
+ * (`?username_prefix=bot-mo&scope=exec:notebook&sort=created`): `bot-mobu-tap`
+ * matches the prefix but lacks the scope.
+ */
+export const ScopesWithBotUserAndSort: Story = {
+  name: 'Scopes with a bot-user filter and sort',
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/admin/service-tokens',
+        query: [
+          ['username_prefix', 'bot-mo'],
+          ['scope', 'exec:notebook'],
+          ['sort', 'created'],
+        ],
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText('Showing 2 of 2 tokens')
+    ).toBeInTheDocument();
+    await expect(rowUsernames(canvas)).toEqual(['bot-mobu', 'bot-mobu']);
+    await expect(
+      canvas.getByRole('columnheader', { name: /^Created/ })
+    ).toHaveAttribute('aria-sort', 'ascending');
+  },
+};
+
+/** Spy on the listing requests of the unlisted-scope story. */
+const unlistedScopeListing = fn(pagedListing(mockServiceTokens));
+
+/**
+ * A scope Gafaelfawr is not configured with (`?scope=some:unlisted`) still
+ * filters the list and shows as a removable badge, while a malformed one
+ * (`?scope=bad scope`) is ignored and never sent.
+ */
+export const UnlistedAndMalformedScopes: Story = {
+  name: 'Unlisted and malformed scopes in the URL',
+  parameters: {
+    tokenListing: unlistedScopeListing,
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/admin/service-tokens',
+        query: [
+          ['scope', 'some:unlisted'],
+          ['scope', 'bad scope'],
+        ],
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText('No service tokens match your filters.')
+    ).toBeInTheDocument();
+    const badges = canvas.getByRole('list', { name: 'Selected scopes' });
+    await expect(
+      within(badges)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['some:unlisted']);
+    const [listingUrl] = unlistedScopeListing.mock.lastCall ?? [];
+    await expect(listingUrl?.searchParams.getAll('scope')).toEqual([
+      'some:unlisted',
+    ]);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove scope some:unlisted' })
+    );
+    await waitFor(() =>
+      expect(getRouter().push).toHaveBeenCalledWith('/admin/service-tokens')
+    );
+  },
+};
+
+/**
+ * The "Scopes" menu lists the scopes configured in Gafaelfawr's login info;
+ * ticking one pushes it into the URL as a `scope` parameter (a history entry).
+ */
+export const PickScopeFromMenu: Story = {
+  name: 'Pick a scope from the menu',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await canvas.findByText('Showing 8 of 8 tokens');
+    await userEvent.click(canvas.getByRole('button', { name: 'Scopes' }));
+    const readTap = await body.findByRole('menuitemcheckbox', {
+      name: 'read:tap',
+    });
+    await expect(
+      body.getAllByRole('menuitemcheckbox').map((item) => item.textContent)
+    ).toEqual(configuredScopes);
+
+    await userEvent.click(readTap);
+    await waitFor(() =>
+      expect(getRouter().push).toHaveBeenCalledWith(
+        '/admin/service-tokens?scope=read%3Atap'
+      )
+    );
+  },
+};
+
+/**
+ * "Clear filters" removes the bot-user and scope filters from the URL together
+ * and keeps the sort.
+ */
 export const ClearFilters: Story = {
   name: 'Clear filters',
   parameters: {
@@ -421,7 +604,11 @@ export const ClearFilters: Story = {
       appDirectory: true,
       navigation: {
         pathname: '/admin/service-tokens',
-        query: { username: 'bot-mobu', order: 'desc' },
+        query: [
+          ['username', 'bot-mobu'],
+          ['scope', 'read:tap'],
+          ['order', 'desc'],
+        ],
       },
     },
   },
