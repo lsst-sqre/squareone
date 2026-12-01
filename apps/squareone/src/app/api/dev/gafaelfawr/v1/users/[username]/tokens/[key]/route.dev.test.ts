@@ -57,9 +57,10 @@ describe('GET /api/dev/gafaelfawr/v1/users/:username/tokens/:key', () => {
 
   it('returns 403 when requesting another user’s token', async () => {
     setDevState({ loggedIn: true, username: 'vera' });
+    const [otherToken] = getDevUserTokens('someone-else');
     const response = await GET(
       new Request('http://localhost'),
-      makeParams('someone-else', 'gtsession1234567890abc')
+      makeParams('someone-else', otherToken.token)
     );
     expect(response.status).toBe(403);
   });
@@ -144,5 +145,24 @@ describe('DELETE /api/dev/gafaelfawr/v1/users/:username/tokens/:key', () => {
       makeParams('bot-mobu', 'gtdoesnotexist1234567')
     );
     expect(response.status).toBe(404);
+  });
+
+  it('returns 404 without seeding tokens when an admin:token persona revokes for an unseen user', async () => {
+    setDevState({
+      loggedIn: true,
+      username: 'vera',
+      scopes: ['admin:token'],
+    });
+    const [veraToken] = getDevUserTokens('vera');
+    const before = getAllDevTokens();
+
+    const response = await DELETE(
+      new Request('http://localhost', { method: 'DELETE' }),
+      makeParams('nobody', veraToken.token)
+    );
+    expect(response.status).toBe(404);
+
+    // The admin token listing gains no tokens for the unseen user.
+    expect(getAllDevTokens()).toEqual(before);
   });
 });
