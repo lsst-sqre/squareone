@@ -1,0 +1,57 @@
+/* ServiceTokensTableView: admin listing of every bot user's service tokens */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-sm);
+  width: 100%;
+  /* A flex item's default `min-width: auto` refuses to shrink below its
+   * content, which would let the table push the whole page wide instead of
+   * scrolling inside DataTable's own overflow container. */
+  min-width: 0;
+}
+
+/* The bot user is the row's title; the opaque token key sits beneath it. */
+.botUser {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxxs);
+}
+
+.username {
+  font-weight: 600;
+}
+
+/* Keys are a fixed 22 characters and are read (or copied) whole, so keep each
+ * on one line; a narrow viewport scrolls inside DataTable's own overflow
+ * container instead. */
+.tokenKey {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+  white-space: nowrap;
+}
+
+/* Keep a `YYYY-MM-DD` date on one line. */
+.timestamp {
+  white-space: nowrap;
+}
+
+.scopeList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xxxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.muted {
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.count {
+  margin: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}

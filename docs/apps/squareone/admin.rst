@@ -36,7 +36,7 @@ The keys are fixed by the application; an unrecognized key fails configuration v
      - Compose and browse the user notifications sent through Semaphore.
    * - ``serviceTokens``
      - ``/admin/service-tokens``
-     - Create, search, and revoke Gafaelfawr service tokens.
+     - List every bot user's Gafaelfawr service tokens and create new ones.
    * - ``oidcClients``
      - ``/admin/oidc-clients``
      - Manage Gafaelfawr's OpenID Connect clients.
