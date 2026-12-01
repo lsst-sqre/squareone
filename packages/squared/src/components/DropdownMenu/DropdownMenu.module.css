@@ -73,7 +73,14 @@
     0 2px 4px -1px rgba(0, 0, 0, 0.06);
   z-index: 50;
   padding: var(--sqo-space-xxxs);
-  overflow: hidden;
+
+  /* A menu taller than the space beside its trigger scrolls instead of
+     running off screen, where Radix's scroll lock would leave its last items
+     out of reach. Radix measures the space available on the side the menu
+     opens on. */
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-x: hidden;
+  overflow-y: auto;
 
   /* Animation */
   animation-duration: 0.2s;

@@ -84,6 +84,10 @@ export const Default: Story = {
     expect(
       within(document.body).getByRole('menuitem', { name: 'Mark all read' })
     ).toBeInTheDocument();
+
+    // A menu that fits shows every item at once, with no scrollbar.
+    const menu = within(document.body).getByRole('menu');
+    expect(menu.scrollHeight).toBeLessThanOrEqual(menu.clientHeight);
   },
 };
 
@@ -294,6 +298,186 @@ export const CheckboxItems: Story = {
     expect(
       canvas.getByText('Selected: admin:token, exec:notebook, read:tap')
     ).toBeInTheDocument();
+  },
+};
+
+// The 18 scopes Phalanx's Gafaelfawr configures, as listed by the service
+// token "Scopes" filter: a menu about 650px tall.
+const knownScopes = [
+  'admin:jupyterlab',
+  'admin:notifications',
+  'admin:oidc',
+  'admin:token',
+  'admin:userinfo',
+  'exec:admin',
+  'exec:internal-tools',
+  'exec:notebook',
+  'exec:portal',
+  'exec:portal-admin',
+  'read:image',
+  'read:sasquatch',
+  'read:tap',
+  'user:token',
+  'write:files',
+  'write:notifications',
+  'write:obsforge',
+  'write:sasquatch',
+];
+
+// A short laptop screen, where a menu of every known scope is taller than the
+// space above or below a trigger in the middle of the page.
+const shortLaptopViewport = {
+  options: {
+    shortLaptop: {
+      name: 'Short laptop (1280×700)',
+      styles: { width: '1280px', height: '700px' },
+      type: 'desktop',
+    },
+  },
+};
+
+const ManyItemsMenu = () => {
+  const [selected, setSelected] = useState<string[]>(['read:tap']);
+
+  const toggle = (scope: string, checked: boolean) => {
+    setSelected((current) =>
+      checked
+        ? [...current, scope].sort()
+        : current.filter((item) => item !== scope)
+    );
+  };
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: '1rem',
+      }}
+    >
+      <DropdownMenu>
+        <DropdownMenu.Trigger>Scopes</DropdownMenu.Trigger>
+        <DropdownMenu.Content>
+          <DropdownMenu.Label>Filter by scope</DropdownMenu.Label>
+          {knownScopes.map((scope) => (
+            <DropdownMenu.CheckboxItem
+              key={scope}
+              checked={selected.includes(scope)}
+              onCheckedChange={(checked) => toggle(scope, checked)}
+            >
+              {scope}
+            </DropdownMenu.CheckboxItem>
+          ))}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item onSelect={() => setSelected([...knownScopes])}>
+            Select all
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => setSelected([])}>
+            Clear selection
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>
+      <div>Selected: {selected.length > 0 ? selected.join(', ') : 'none'}</div>
+    </div>
+  );
+};
+
+// Asserts that an item shows in full inside the menu's visible area.
+const expectItemInView = (item: HTMLElement, menu: HTMLElement) => {
+  const itemRect = item.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  expect(itemRect.top).toBeGreaterThanOrEqual(menuRect.top);
+  expect(itemRect.bottom).toBeLessThanOrEqual(menuRect.bottom);
+};
+
+// A menu with more items than fit on screen opens no taller than the space
+// beside its trigger and scrolls its items, so the mouse wheel or the
+// scrollbar reaches every item. This story renders on a short laptop screen,
+// where all 18 known scopes and two actions don't fit.
+export const ManyItems: Story = {
+  tags: ['!autodocs'],
+  parameters: {
+    viewport: shortLaptopViewport,
+  },
+  globals: {
+    viewport: { value: 'shortLaptop', isRotated: false },
+  },
+  render: () => <ManyItemsMenu />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const trigger = canvas.getByRole('button', { name: 'Scopes' });
+
+    await userEvent.click(trigger);
+    const menu = await waitFor(() => body.getByRole('menu'));
+    const lastItem = body.getByRole('menuitem', { name: 'Clear selection' });
+
+    // The menu stays inside the viewport and scrolls instead of growing past
+    // it. Allow a pixel for rounding of the space Radix measures.
+    await waitFor(() => {
+      const menuRect = menu.getBoundingClientRect();
+      expect(menuRect.top).toBeGreaterThanOrEqual(0);
+      expect(menuRect.bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+    });
+    expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
+    expect(lastItem.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      menu.getBoundingClientRect().bottom
+    );
+
+    // Scrolling to the end of the menu brings the last item into view, where
+    // the pointer can choose it.
+    menu.scrollTop = menu.scrollHeight;
+    await waitFor(() => expectItemInView(lastItem, menu));
+    await userEvent.click(lastItem);
+
+    await waitFor(() => {
+      expect(canvas.getByText('Selected: none')).toBeInTheDocument();
+    });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  },
+};
+
+// The arrow keys move through a menu that scrolls, bringing each highlighted
+// item into view: down to the last item and back up to the first.
+export const ManyItemsKeyboard: Story = {
+  tags: ['!autodocs'],
+  parameters: {
+    viewport: shortLaptopViewport,
+  },
+  globals: {
+    viewport: { value: 'shortLaptop', isRotated: false },
+  },
+  render: () => <ManyItemsMenu />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const trigger = canvas.getByRole('button', { name: 'Scopes' });
+
+    // Opening the menu from the keyboard highlights its first item.
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const menu = await waitFor(() => body.getByRole('menu'));
+    const items = Array.from(
+      menu.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"]'
+      )
+    );
+    expect(items).toHaveLength(knownScopes.length + 2);
+    await waitFor(() => expect(items[0]).toHaveFocus());
+
+    for (const item of items.slice(1)) {
+      await userEvent.keyboard('{ArrowDown}');
+      expect(item).toHaveFocus();
+      expectItemInView(item, menu);
+    }
+    expect(menu.scrollTop).toBeGreaterThan(0);
+
+    for (const item of items.slice(0, -1).reverse()) {
+      await userEvent.keyboard('{ArrowUp}');
+      expect(item).toHaveFocus();
+      expectItemInView(item, menu);
+    }
   },
 };
 
