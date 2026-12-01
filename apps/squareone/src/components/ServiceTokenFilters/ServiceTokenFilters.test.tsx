@@ -6,6 +6,9 @@ import ServiceTokenFilters, {
   type ServiceTokenFiltersProps,
 } from './ServiceTokenFilters';
 
+/** A well-formed bot username one character over the 64-character cap. */
+const TOO_LONG_BOT_USERNAME = `bot-${'a'.repeat(61)}`;
+
 /** The scopes Gafaelfawr's login info lists, in its order. */
 const CONFIGURED_SCOPES = [
   'admin:token',
@@ -26,6 +29,22 @@ function renderFilters(overrides: Partial<ServiceTokenFiltersProps> = {}) {
   };
   const view = render(<ServiceTokenFilters {...props} />);
   return { ...props, ...view };
+}
+
+/** Re-render with new `filters`, as when the URL changes. */
+function setUrlFilters(
+  rendered: ReturnType<typeof renderFilters>,
+  filters: ServiceTokenFiltersProps['filters']
+) {
+  rendered.rerender(
+    <ServiceTokenFilters
+      filters={filters}
+      availableScopes={rendered.availableScopes}
+      onBotUserChange={rendered.onBotUserChange}
+      onScopesChange={rendered.onScopesChange}
+      onClearFilters={rendered.onClearFilters}
+    />
+  );
 }
 
 const botUserBox = () => screen.getByRole('textbox', { name: 'Bot user' });
@@ -69,6 +88,14 @@ describe('ServiceTokenFilters', () => {
 
     expect(botUserBox()).toHaveValue('bot-mobu');
     expect(exactMatch()).toBeChecked();
+  });
+
+  it('keeps the bot-user box out of password managers and autofill', () => {
+    renderFilters();
+
+    expect(botUserBox()).toHaveAttribute('autocomplete', 'off');
+    expect(botUserBox()).toHaveAttribute('data-1p-ignore');
+    expect(botUserBox()).toHaveAttribute('data-form-type', 'other');
   });
 
   it('does not apply the box while typing', async () => {
@@ -158,6 +185,25 @@ describe('ServiceTokenFilters', () => {
     expect(screen.getByText(/must start with "bot-"/)).toBeInTheDocument();
   });
 
+  it('shows an inline error for an over-long exact entry and applies nothing', async () => {
+    const { onBotUserChange } = renderFilters();
+
+    await userEvent.click(exactMatch());
+    await userEvent.type(botUserBox(), `${TOO_LONG_BOT_USERNAME}{Enter}`);
+
+    expect(onBotUserChange).not.toHaveBeenCalled();
+    expect(botUserBox()).toHaveAttribute('aria-invalid', 'true');
+    expect(botUserBox()).toHaveAccessibleDescription(/64 characters/);
+  });
+
+  it('shows an inline error for an over-long exact filter from the URL', () => {
+    renderFilters({ filters: { username: TOO_LONG_BOT_USERNAME } });
+
+    expect(botUserBox()).toHaveValue(TOO_LONG_BOT_USERNAME);
+    expect(exactMatch()).toBeChecked();
+    expect(botUserBox()).toHaveAccessibleDescription(/64 characters/);
+  });
+
   it('shows an inline error when Exact match makes the entry invalid', async () => {
     const { onBotUserChange } = renderFilters({
       filters: { usernamePrefix: 'bot-' },
@@ -221,16 +267,18 @@ describe('ServiceTokenFilters', () => {
   });
 
   it('clears the filters and resets the box from "Clear filters"', async () => {
-    const { onClearFilters } = renderFilters({
-      filters: { username: 'bot-mobu' },
-    });
+    const rendered = renderFilters({ filters: { username: 'bot-mobu' } });
 
     await userEvent.click(
       screen.getByRole('button', { name: /clear filters/i })
     );
 
-    expect(onClearFilters).toHaveBeenCalledTimes(1);
+    expect(rendered.onClearFilters).toHaveBeenCalledTimes(1);
     expect(botUserBox()).toHaveValue('');
+    expect(exactMatch()).not.toBeChecked();
+
+    // Still unticked once the URL has no filter.
+    setUrlFilters(rendered, {});
     expect(exactMatch()).not.toBeChecked();
   });
 
@@ -247,33 +295,72 @@ describe('ServiceTokenFilters', () => {
   });
 
   it('follows the URL when the filter changes from outside (Back / Forward)', () => {
-    const { rerender, onBotUserChange, onClearFilters } = renderFilters({
-      filters: { usernamePrefix: 'bot-mo' },
-    });
+    const rendered = renderFilters({ filters: { usernamePrefix: 'bot-mo' } });
 
-    rerender(
-      <ServiceTokenFilters
-        filters={{ username: 'bot-mobu' }}
-        availableScopes={CONFIGURED_SCOPES}
-        onBotUserChange={onBotUserChange}
-        onScopesChange={vi.fn()}
-        onClearFilters={onClearFilters}
-      />
-    );
+    setUrlFilters(rendered, { username: 'bot-mobu' });
     expect(botUserBox()).toHaveValue('bot-mobu');
     expect(exactMatch()).toBeChecked();
 
-    rerender(
-      <ServiceTokenFilters
-        filters={{}}
-        availableScopes={CONFIGURED_SCOPES}
-        onBotUserChange={onBotUserChange}
-        onScopesChange={vi.fn()}
-        onClearFilters={onClearFilters}
-      />
-    );
-    expect(botUserBox()).toHaveValue('');
+    setUrlFilters(rendered, { usernamePrefix: 'bot-mo' });
+    expect(botUserBox()).toHaveValue('bot-mo');
     expect(exactMatch()).not.toBeChecked();
+  });
+
+  it('empties the box but leaves "Exact match" when the filter is removed from outside', () => {
+    const rendered = renderFilters({ filters: { username: 'mobu' } });
+
+    // The URL cannot say how an absent filter is matched.
+    setUrlFilters(rendered, {});
+
+    expect(botUserBox()).toHaveValue('');
+    expect(botUserBox()).toHaveAttribute('aria-invalid', 'false');
+    expect(exactMatch()).toBeChecked();
+  });
+
+  it('keeps "Exact match" ticked when the box removes an exact filter', async () => {
+    const rendered = renderFilters({ filters: { username: 'bot-mobu' } });
+
+    await userEvent.clear(botUserBox());
+    await userEvent.type(botUserBox(), '{Enter}');
+    expect(rendered.onBotUserChange).toHaveBeenCalledExactlyOnceWith('', true);
+    setUrlFilters(rendered, {});
+
+    expect(botUserBox()).toHaveValue('');
+    expect(exactMatch()).toBeChecked();
+  });
+
+  it('applies the next entry as an exact username after the box removes an exact filter', async () => {
+    const rendered = renderFilters({ filters: { username: 'bot-mobu' } });
+
+    await userEvent.clear(botUserBox());
+    await userEvent.type(botUserBox(), '{Enter}');
+    setUrlFilters(rendered, {});
+    await userEvent.type(botUserBox(), 'bot-nublado{Enter}');
+
+    expect(rendered.onBotUserChange).toHaveBeenLastCalledWith(
+      'bot-nublado',
+      true
+    );
+  });
+
+  it('keeps "Exact match" ticked when it is ticked on a cleared box', async () => {
+    const rendered = renderFilters({ filters: { usernamePrefix: 'bot-mo' } });
+
+    await userEvent.clear(botUserBox());
+    await userEvent.click(exactMatch());
+    expect(rendered.onBotUserChange).toHaveBeenCalledExactlyOnceWith('', true);
+    setUrlFilters(rendered, {});
+
+    expect(exactMatch()).toBeChecked();
+  });
+
+  it('keeps "Exact match" ticked when it is ticked on an empty box without a filter', async () => {
+    const { onBotUserChange } = renderFilters();
+
+    await userEvent.click(exactMatch());
+
+    expect(onBotUserChange).not.toHaveBeenCalled();
+    expect(exactMatch()).toBeChecked();
   });
 
   it('keeps an unsubmitted entry while the URL is unchanged', async () => {
@@ -601,22 +688,6 @@ describe('ServiceTokenFilters scopes', () => {
  * by hand) to check that ticks made meanwhile build on each other.
  */
 describe('ServiceTokenFilters scopes ahead of the URL', () => {
-  /** Re-render with new `filters`, as when the URL changes. */
-  function setUrlFilters(
-    rendered: ReturnType<typeof renderFilters>,
-    filters: ServiceTokenFiltersProps['filters']
-  ) {
-    rendered.rerender(
-      <ServiceTokenFilters
-        filters={filters}
-        availableScopes={rendered.availableScopes}
-        onBotUserChange={rendered.onBotUserChange}
-        onScopesChange={rendered.onScopesChange}
-        onClearFilters={rendered.onClearFilters}
-      />
-    );
-  }
-
   /** Close the open picker, which hides the rest of the page meanwhile. */
   async function closePicker() {
     await userEvent.keyboard('{Escape}');

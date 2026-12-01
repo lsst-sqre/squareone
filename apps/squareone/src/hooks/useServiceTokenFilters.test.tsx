@@ -228,6 +228,7 @@ describe('useServiceTokenFilters bot-user filter', () => {
     ['prefix', { username_prefix: 'Bot_X' }],
     ['exact username', { username: 'mobu' }],
     ['prefix that is too long', { username_prefix: 'a'.repeat(65) }],
+    ['exact username that is too long', { username: `bot-${'a'.repeat(61)}` }],
   ])('reports an invalid %s from the URL', (_label, params) => {
     mockSearchParams = new URLSearchParams(params);
 

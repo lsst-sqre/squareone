@@ -151,13 +151,16 @@ function reportScopes(
  * removes the filter.
  *
  * An entry is validated before it is applied — exact entries as whole bot
- * usernames, prefixes against Gafaelfawr's username characters and a 64
- * character cap — and an invalid one is shown as an inline error instead. A
- * filter in `filters` that is itself invalid (a hand-edited URL) is shown the
- * same way.
+ * usernames, prefixes against Gafaelfawr's username characters, and either
+ * against a 64 character cap — and an invalid one is shown as an inline error
+ * instead. A filter in `filters` that is itself invalid (a hand-edited URL) is
+ * shown the same way.
  *
  * The box keeps what the user typed until `filters` changes from outside
  * (Back / Forward, or "Clear filters"), when it re-seeds from the new value.
+ * "Exact match" follows a new filter too, but stays as it is when the filter
+ * is removed, since the URL cannot record how an absent filter is matched; the
+ * next entry is then matched the same way. "Clear filters" unticks it.
  *
  * The "Scopes" button opens a picker ({@link ScopePicker}): a checklist of
  * `availableScopes` under a "Filter scopes" text box that narrows it, which
@@ -211,14 +214,18 @@ export default function ServiceTokenFilters({
   const [error, setError] = useState(() => entryError(applied));
 
   // Re-seed the box when the filter in place changes from outside, adjusting
-  // state during render rather than remounting so focus is kept.
+  // state during render rather than remounting so focus is kept. The URL cannot
+  // say how an absent filter was matched, so removing the filter leaves "Exact
+  // match" as it is; "Clear filters" unticks it itself.
   if (
     applied.value !== seededFrom.value ||
     applied.exact !== seededFrom.exact
   ) {
     setSeededFrom(applied);
     setDraft(applied.value);
-    setExact(applied.exact);
+    if (applied.value !== '') {
+      setExact(applied.exact);
+    }
     setError(entryError(applied));
   }
 
@@ -298,6 +305,8 @@ export default function ServiceTokenFilters({
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
+              data-1p-ignore
+              data-form-type="other"
             />
             <Checkbox
               size="sm"
