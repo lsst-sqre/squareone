@@ -240,6 +240,8 @@ function ServiceTokenListing({
         }
         sort={filters.sort}
         order={filters.order}
+        // A new filter clears a delete failure shown for the previous listing.
+        listingKey={JSON.stringify(filters)}
         onSortChange={onSortChange}
         onDeleteToken={handleDeleteToken}
       />

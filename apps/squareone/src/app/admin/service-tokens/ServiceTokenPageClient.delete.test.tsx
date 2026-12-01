@@ -275,6 +275,39 @@ describe('ServiceTokenPageClient deletion', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  test("moves keyboard focus to the Delete button of the row that took the deleted row's place", async () => {
+    const user = userEvent.setup();
+    const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
+    renderPage();
+    await screen.findByText('Showing 8 of 8 tokens');
+    const keys = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('code')?.textContent);
+    const nextKey = keys[keys.indexOf(target.token) + 1];
+    expect(nextKey).toBeDefined();
+
+    // Gafaelfawr takes a moment to list, so the refreshed rows arrive well
+    // after the delete itself.
+    gafaelfawr.delayListings(50);
+    deleteButtonFor(target).focus();
+    await user.keyboard('{Enter}');
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete token' })
+    );
+
+    expect(
+      await screen.findByText('Showing 7 of 7 tokens')
+    ).toBeInTheDocument();
+    const nextRow = screen.getByText(nextKey ?? '').closest('tr');
+    if (!nextRow) throw new Error(`No row for token ${nextKey}`);
+    await waitFor(() =>
+      expect(
+        within(nextRow).getByRole('button', { name: /^Delete/ })
+      ).toHaveFocus()
+    );
+  });
+
   test('holds the dialog open, its buttons disabled, until the list has refreshed', async () => {
     const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
     renderPage();

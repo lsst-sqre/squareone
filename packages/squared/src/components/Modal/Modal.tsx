@@ -17,6 +17,14 @@ export type ModalProps = {
   visuallyHideTitle?: boolean;
   visuallyHideDescription?: boolean;
   onInteractOutside?: (event: Event) => void;
+  /**
+   * Called once the modal has closed, to place keyboard focus. The modal has
+   * no trigger of its own to return focus to, so without this, focus drops to
+   * the page body when the dialog closes. Call `event.preventDefault()` and
+   * focus the element that should have it — typically the control that opened
+   * the modal, or, when that control is gone, a stable neighbor.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
 };
 
 export default function Modal({
@@ -31,6 +39,7 @@ export default function Modal({
   visuallyHideTitle = false,
   visuallyHideDescription = false,
   onInteractOutside,
+  onCloseAutoFocus,
 }: ModalProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -40,6 +49,7 @@ export default function Modal({
           className={`${styles.content} ${className || ''}`}
           data-size={size}
           onInteractOutside={onInteractOutside}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
           {visuallyHideTitle ? (
             <VisuallyHidden.Root>

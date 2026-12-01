@@ -10,6 +10,7 @@ import {
   type DataTableSortingState,
   ErrorMessage,
 } from '@lsst-sqre/squared';
+import { X } from 'lucide-react';
 import React from 'react';
 
 import {
@@ -62,6 +63,12 @@ export type ServiceTokensTableViewProps = {
   /** The direction Gafaelfawr sorted `tokens` in (default `asc`). */
   order?: SortOrder;
   /**
+   * Identifies the listing `tokens` belong to beyond `sort` and `order`: its
+   * filters, serialized, say. When it changes, as when `sort` or `order` do,
+   * a delete failure shown for the previous listing is cleared.
+   */
+  listingKey?: string;
+  /**
    * Ask for a new server-side sort, from a click on the "Bot user" or
    * "Created" header. Supplying it makes those two headers sortable; without
    * it no header is.
@@ -71,8 +78,9 @@ export type ServiceTokensTableViewProps = {
    * Revoke a token, once the admin has confirmed its row's Delete action.
    * Supplying it adds the Delete action column; without it no row offers one.
    *
-   * Resolve once Gafaelfawr has deleted the token — the caller then refreshes
-   * `tokens` and `totalCount` — or reject with an `Error`, whose message the
+   * Resolve once Gafaelfawr has deleted the token and the caller has
+   * refreshed `tokens` and `totalCount` without it, so keyboard focus moves to
+   * the row that took its place; or reject with an `Error`, whose message the
    * view shows above the table, leaving the row in place.
    */
   onDeleteToken?: (token: TokenInfo) => Promise<void>;
@@ -82,13 +90,55 @@ export type ServiceTokensTableViewProps = {
 type ServiceTokenSort = { sort: TokenSort; order: SortOrder };
 
 /**
+ * A token whose Delete was chosen, and its row's place in `tokens` then, so
+ * focus can move to the row that takes that place once the token is gone.
+ */
+type DeleteTarget = { token: TokenInfo; index: number };
+
+/**
  * What the table body says over an empty placeholder listing: the new listing
  * is on its way, and may well have rows.
  */
 const LOADING_CONTENT = 'Loading service tokens…';
 
-/** A delete that failed: which token, and why. */
-type DeleteFailure = { token: TokenInfo; message: string };
+/**
+ * A delete that failed: which token, why, and in which listing (see
+ * {@link listingIdentity}).
+ */
+type DeleteFailure = DeleteTarget & { message: string; listing: string };
+
+/**
+ * Identifies a listing by its sort and `listingKey`, so a delete failure can
+ * be dropped once the listing it was shown for is replaced.
+ */
+function listingIdentity(
+  sort: TokenSort,
+  order: SortOrder,
+  listingKey: string | undefined
+): string {
+  return JSON.stringify([sort, order, listingKey ?? null]);
+}
+
+/** Whether `token` is among `tokens`, compared by key. */
+function isListed(tokens: TokenInfo[], token: TokenInfo): boolean {
+  return tokens.some((listed) => listed.token === token.token);
+}
+
+/**
+ * Which of the rows, given by their token keys in order, should have its
+ * Delete focused once `target`'s confirmation closes: the target's own row
+ * while it is listed; else the row now in its place, or the last row when it
+ * was last; or `null` when no rows are left.
+ */
+function focusRowIndex(
+  keys: readonly (string | undefined)[],
+  { token, index }: DeleteTarget
+): number | null {
+  const own = keys.indexOf(token.token);
+  if (own !== -1) return own;
+  if (keys.length === 0) return null;
+  return Math.max(0, Math.min(index, keys.length - 1));
+}
 
 /** What `DataTable` reports a header click with: a state or its updater. */
 type SortingUpdater =
@@ -179,19 +229,19 @@ const DeleteAvailabilityContext =
 /**
  * A row's Delete button, asking for confirmation through `onRequestDelete`
  * as {@link DeleteAvailabilityContext} allows. Its accessible name carries the
- * token key and bot user, since every row's visible label is the same.
+ * token key and bot user, since every row's visible label is the same, and
+ * its `data-token-key` the token key alone, so focus can be moved to it.
  */
 function DeleteTokenButton({
   token,
+  index,
   onRequestDelete,
-}: {
-  token: TokenInfo;
-  onRequestDelete: (token: TokenInfo) => void;
-}) {
+}: DeleteTarget & { onRequestDelete: (target: DeleteTarget) => void }) {
   const availability = React.useContext(DeleteAvailabilityContext);
   const unavailable = availability === 'unavailable';
   return (
     <Button
+      data-token-key={token.token}
       type="button"
       tone="danger"
       appearance="outline"
@@ -201,7 +251,7 @@ function DeleteTokenButton({
       aria-disabled={unavailable || undefined}
       className={unavailable ? styles.unavailable : undefined}
       onClick={() => {
-        if (availability === 'available') onRequestDelete(token);
+        if (availability === 'available') onRequestDelete({ token, index });
       }}
     >
       Delete
@@ -214,7 +264,7 @@ function DeleteTokenButton({
  * for confirmation through `onRequestDelete`.
  */
 function makeDeleteColumn(
-  onRequestDelete: (token: TokenInfo) => void
+  onRequestDelete: (target: DeleteTarget) => void
 ): DataTableColumnDef<TokenInfo> {
   return {
     id: 'actions',
@@ -224,6 +274,7 @@ function makeDeleteColumn(
     cell: (info) => (
       <DeleteTokenButton
         token={info.row.original}
+        index={info.row.index}
         onRequestDelete={onRequestDelete}
       />
     ),
@@ -239,7 +290,7 @@ function makeDeleteColumn(
  */
 function makeColumns(
   sortable: boolean,
-  onRequestDelete?: (token: TokenInfo) => void
+  onRequestDelete?: (target: DeleteTarget) => void
 ): DataTableColumnDef<TokenInfo>[] {
   const columns: DataTableColumnDef<TokenInfo>[] = [
     {
@@ -330,7 +381,13 @@ function makeColumns(
  * open, its buttons disabled, until that settles. A successful delete is
  * reflected by the caller passing the refreshed `tokens` and `totalCount`
  * back; a failed one leaves the row in place and shows the error above the
- * table until the next delete.
+ * table, with a Dismiss button. The error also goes once the listing changes
+ * (`sort`, `order`, or `listingKey`) or its token is no longer listed, and
+ * when the next delete is confirmed. Once the dialog has closed, keyboard
+ * focus returns to the row's Delete button or, when a delete removed that
+ * row, moves to the Delete button of the row now in its place (the previous
+ * row's, when the last row went), or to the empty-table message when no rows
+ * are left.
  *
  * With `isPlaceholderData`, the rows are the previous listing's, shown while
  * the caller loads a new sort or filters. The table stays mounted rather than
@@ -363,15 +420,17 @@ export default function ServiceTokensTableView({
   emptyContent = 'No service tokens exist.',
   sort = 'username',
   order = 'asc',
+  listingKey,
   onSortChange,
   onDeleteToken,
 }: ServiceTokensTableViewProps) {
   const shownCount = tokens.length;
   const noun = (totalCount ?? shownCount) === 1 ? 'token' : 'tokens';
+  const listing = listingIdentity(sort, order, listingKey);
 
   // The token whose deletion is being confirmed. It outlives the dialog's
   // `open` flag so the dialog keeps naming it while it animates closed.
-  const [deleteTarget, setDeleteTarget] = React.useState<TokenInfo | null>(
+  const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget | null>(
     null
   );
   const [isConfirmOpen, setIsConfirmOpen] = React.useState(false);
@@ -379,25 +438,90 @@ export default function ServiceTokensTableView({
   const [deleteFailure, setDeleteFailure] =
     React.useState<DeleteFailure | null>(null);
 
-  const requestDelete = React.useCallback((token: TokenInfo) => {
-    setDeleteTarget(token);
+  // A failure is about one token in one listing, so drop it, adjusting state
+  // during render, once the sort or filters change or the token is no longer
+  // listed (another admin revoked it, say, which is why a delete answers 404).
+  // `tokens` is a new array on every render, so compare keys, not the array.
+  if (
+    deleteFailure &&
+    (deleteFailure.listing !== listing ||
+      !isListed(tokens, deleteFailure.token))
+  ) {
+    setDeleteFailure(null);
+  }
+
+  // Where focus can be moved: the rows' Delete buttons, found under the
+  // container, and the empty-table message.
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const emptyMessageRef = React.useRef<HTMLSpanElement>(null);
+  // The target whose row takes focus when the dialog finishes closing, set
+  // only as it is closed, so a stray close event (React's StrictMode remounts
+  // the dialog's focus scope) moves nothing.
+  const focusOnCloseRef = React.useRef<DeleteTarget | null>(null);
+
+  /**
+   * Focus `target`'s row's Delete button, or the Delete button of the row in
+   * its place once it is gone (see {@link focusRowIndex}), or the empty-table
+   * message when no rows are left — never the page body. The rows are read
+   * from the page as it is now, which may be a render or two past the one
+   * that closed the dialog.
+   */
+  const focusRowAction = (target: DeleteTarget) => {
+    const buttons = Array.from(
+      containerRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[data-token-key]'
+      ) ?? []
+    );
+    const index = focusRowIndex(
+      buttons.map((button) => button.dataset.tokenKey),
+      target
+    );
+    const element = index === null ? emptyMessageRef.current : buttons[index];
+    element?.focus();
+  };
+
+  const requestDelete = React.useCallback((target: DeleteTarget) => {
+    setDeleteTarget(target);
     setIsConfirmOpen(true);
   }, []);
+
+  const closeConfirm = () => {
+    focusOnCloseRef.current = deleteTarget;
+    setIsConfirmOpen(false);
+  };
+
+  // The dialog has no trigger of its own to return focus to, so this places
+  // it, once the dialog is gone and `tokens` reflect the delete.
+  const handleCloseAutoFocus = (event: Event) => {
+    const target = focusOnCloseRef.current;
+    if (!target) return;
+    focusOnCloseRef.current = null;
+    event.preventDefault();
+    focusRowAction(target);
+  };
+
+  // The dismiss button goes away with the alert, so focus moves to the failed
+  // row's Delete button rather than dropping to the page body.
+  const dismissDeleteFailure = () => {
+    if (deleteFailure) focusRowAction(deleteFailure);
+    setDeleteFailure(null);
+  };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !onDeleteToken) return;
     setIsDeleting(true);
     setDeleteFailure(null);
     try {
-      await onDeleteToken(deleteTarget);
+      await onDeleteToken(deleteTarget.token);
     } catch (error) {
       setDeleteFailure({
-        token: deleteTarget,
+        ...deleteTarget,
+        listing,
         message: error instanceof Error ? error.message : String(error),
       });
     } finally {
       setIsDeleting(false);
-      setIsConfirmOpen(false);
+      closeConfirm();
     }
   };
 
@@ -430,6 +554,7 @@ export default function ServiceTokensTableView({
 
   return (
     <div
+      ref={containerRef}
       className={
         isPlaceholderData
           ? [styles.container, styles.busy].join(' ')
@@ -438,11 +563,23 @@ export default function ServiceTokensTableView({
       aria-busy={isPlaceholderData}
     >
       {deleteFailure && (
-        <ErrorMessage
-          strategy="dynamic"
-          role="alert"
-          message={`Could not delete token ${deleteFailure.token.token} of ${deleteFailure.token.username}: ${deleteFailure.message}`}
-        />
+        <div className={styles.deleteFailure}>
+          <ErrorMessage
+            strategy="dynamic"
+            role="alert"
+            message={`Could not delete token ${deleteFailure.token.token} of ${deleteFailure.token.username}: ${deleteFailure.message}`}
+          />
+          <Button
+            type="button"
+            appearance="text"
+            tone="secondary"
+            size="sm"
+            leadingIcon={X}
+            onClick={dismissDeleteFailure}
+          >
+            Dismiss
+          </Button>
+        </div>
       )}
       <DeleteAvailabilityContext.Provider value={deleteAvailability}>
         <DataTable
@@ -458,9 +595,18 @@ export default function ServiceTokensTableView({
           isLoadingMore={isLoadingMore || isPlaceholderData}
           onLoadMore={handleLoadMore}
           aria-label="Service tokens"
-          // Empty placeholder rows are the previous listing's emptiness, so
-          // `emptyContent`, chosen for the new listing, would speak too soon.
-          emptyContent={isPlaceholderData ? LOADING_CONTENT : emptyContent}
+          emptyContent={
+            // Focusable from script, so focus has somewhere to go when the
+            // last row is deleted.
+            <span ref={emptyMessageRef} tabIndex={-1}>
+              {
+                // Empty placeholder rows are the previous listing's emptiness,
+                // so `emptyContent`, chosen for the new listing, would speak
+                // too soon.
+                isPlaceholderData ? LOADING_CONTENT : emptyContent
+              }
+            </span>
+          }
         />
       </DeleteAvailabilityContext.Provider>
       {shownCount > 0 && (
@@ -472,11 +618,12 @@ export default function ServiceTokensTableView({
       {deletable && (
         <DeleteTokenModal
           isOpen={isConfirmOpen}
-          tokenName={deleteTarget?.token ?? ''}
-          username={deleteTarget?.username}
+          tokenName={deleteTarget?.token.token ?? ''}
+          username={deleteTarget?.token.username}
           onConfirm={handleConfirmDelete}
-          onCancel={() => setIsConfirmOpen(false)}
+          onCancel={closeConfirm}
           isDeleting={isDeleting}
+          onCloseAutoFocus={handleCloseAutoFocus}
         />
       )}
     </div>
