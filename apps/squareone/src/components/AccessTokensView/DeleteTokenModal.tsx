@@ -15,6 +15,11 @@ type DeleteTokenModalProps = {
   onConfirm: () => void;
   onCancel: () => void;
   isDeleting: boolean;
+  /**
+   * Places keyboard focus once the dialog has closed (see the squared
+   * `Modal`'s `onCloseAutoFocus`). Without it, focus drops to the page body.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
 };
 
 /** What stops working when the token is deleted, and that it is permanent. */
@@ -32,6 +37,7 @@ export default function DeleteTokenModal({
   onConfirm,
   onCancel,
   isDeleting,
+  onCloseAutoFocus,
 }: DeleteTokenModalProps) {
   const handleOpenChange = (open: boolean) => {
     if (!open && !isDeleting) {
@@ -54,6 +60,7 @@ export default function DeleteTokenModal({
       size="small"
       closeButton={!isDeleting}
       onInteractOutside={handleInteractOutside}
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       <div className={styles.buttons}>
         <Button

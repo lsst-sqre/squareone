@@ -11,6 +11,16 @@
   min-width: 0;
 }
 
+/* A failed delete's message, with its Dismiss button beside it (outside the
+ * alert, so the button is not read out as part of the message). */
+.deleteFailure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sqo-space-xs);
+}
+
 /* The bot user is the row's title; the opaque token key sits beneath it. */
 .botUser {
   display: flex;

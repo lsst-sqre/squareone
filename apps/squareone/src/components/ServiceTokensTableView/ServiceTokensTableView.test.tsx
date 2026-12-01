@@ -3,7 +3,8 @@ import {
   type TokenInfo,
 } from '@lsst-sqre/gafaelfawr-client';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import ServiceTokensTableView from './ServiceTokensTableView';
@@ -19,6 +20,11 @@ function rowFor(token: TokenInfo): HTMLElement {
   const row = screen.getByText(token.token).closest('tr');
   if (!row) throw new Error(`No row for token ${token.token}`);
   return row;
+}
+
+/** The row's own Delete button. */
+function deleteButtonFor(token: TokenInfo): HTMLElement {
+  return within(rowFor(token)).getByRole('button', { name: /^Delete/ });
 }
 
 describe('ServiceTokensTableView', () => {
@@ -431,11 +437,6 @@ describe('ServiceTokensTableView placeholder rows', () => {
 });
 
 describe('ServiceTokensTableView background refetch', () => {
-  /** The row's own Delete button. */
-  function deleteButtonFor(token: TokenInfo): HTMLElement {
-    return within(rowFor(token)).getByRole('button', { name: /^Delete/ });
-  }
-
   it('keeps the rows as they are, not busy, while they refetch', () => {
     render(
       <ServiceTokensTableView
@@ -520,11 +521,6 @@ describe('ServiceTokensTableView background refetch', () => {
 });
 
 describe('ServiceTokensTableView deletion', () => {
-  /** The row's own Delete button. */
-  function deleteButtonFor(token: TokenInfo): HTMLElement {
-    return within(rowFor(token)).getByRole('button', { name: /^Delete/ });
-  }
-
   /** A delete handler that has not settled yet, and the means to settle it. */
   function pendingDelete() {
     let resolve: () => void = () => {};
@@ -711,5 +707,230 @@ describe('ServiceTokensTableView deletion', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     );
     expect(onDeleteToken).toHaveBeenLastCalledWith(mobuToken);
+  });
+});
+
+/**
+ * Stands in for the page: drops each deleted token from the rows before the
+ * delete resolves, as the page's refreshed listing does.
+ */
+function DeletableTable({ initialTokens }: { initialTokens: TokenInfo[] }) {
+  const [tokens, setTokens] = React.useState(initialTokens);
+  return (
+    <ServiceTokensTableView
+      tokens={tokens}
+      totalCount={tokens.length}
+      onDeleteToken={async (token) => {
+        setTokens((current) => current.filter((t) => t.token !== token.token));
+      }}
+    />
+  );
+}
+
+/** Open a row's confirmation from the keyboard, as a keyboard user would. */
+async function chooseDeleteWithKeyboard(user: UserEvent, token: TokenInfo) {
+  deleteButtonFor(token).focus();
+  await user.keyboard('{Enter}');
+  await screen.findByRole('dialog');
+}
+
+describe('ServiceTokensTableView focus after the confirmation closes', () => {
+  it("returns focus to the row's Delete button when the confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={vi.fn()}
+      />
+    );
+
+    await chooseDeleteWithKeyboard(user, timesSquareToken);
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(deleteButtonFor(timesSquareToken)).toHaveFocus()
+    );
+  });
+
+  it("returns focus to the row's Delete button after a failed delete", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServiceTokensTableView
+        tokens={mockServiceTokens}
+        totalCount={8}
+        onDeleteToken={vi
+          .fn()
+          .mockRejectedValue(new Error('Permission denied'))}
+      />
+    );
+
+    await chooseDeleteWithKeyboard(user, timesSquareToken);
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    await screen.findByRole('alert');
+    await waitFor(() =>
+      expect(deleteButtonFor(timesSquareToken)).toHaveFocus()
+    );
+  });
+
+  it("moves focus to the Delete button of the row that took the deleted row's place", async () => {
+    const user = userEvent.setup();
+    render(<DeletableTable initialTokens={mockServiceTokens} />);
+
+    await chooseDeleteWithKeyboard(user, timesSquareToken);
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(timesSquareToken.token)).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(deleteButtonFor(mockServiceTokens[2])).toHaveFocus()
+    );
+  });
+
+  it("moves focus to the previous row's Delete button when the last row was deleted", async () => {
+    const user = userEvent.setup();
+    const lastToken = mockServiceTokens[mockServiceTokens.length - 1];
+    render(<DeletableTable initialTokens={mockServiceTokens} />);
+
+    await chooseDeleteWithKeyboard(user, lastToken);
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(lastToken.token)).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(
+        deleteButtonFor(mockServiceTokens[mockServiceTokens.length - 2])
+      ).toHaveFocus()
+    );
+  });
+
+  it('moves focus to the empty message when the only row was deleted', async () => {
+    const user = userEvent.setup();
+    render(<DeletableTable initialTokens={[mobuToken]} />);
+
+    await chooseDeleteWithKeyboard(user, mobuToken);
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+
+    const table = screen.getByRole('table', { name: 'Service tokens' });
+    const empty = await within(table).findByText('No service tokens exist.');
+    await waitFor(() => expect(empty).toHaveFocus());
+  });
+});
+
+describe('ServiceTokensTableView delete failure', () => {
+  /** The props of a table whose deletes all fail with "Permission denied". */
+  function failingProps() {
+    return {
+      tokens: mockServiceTokens,
+      totalCount: 8,
+      sort: 'username',
+      order: 'asc',
+      listingKey: 'unfiltered',
+      onSortChange: vi.fn(),
+      onDeleteToken: vi.fn().mockRejectedValue(new Error('Permission denied')),
+    } as const;
+  }
+
+  /** Delete `token` from its row and wait for the failure to show. */
+  async function failDelete(user: UserEvent, token: TokenInfo) {
+    await user.click(deleteButtonFor(token));
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+    await screen.findByRole('alert');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  }
+
+  it("can be dismissed, leaving focus on the row's Delete button", async () => {
+    const user = userEvent.setup();
+    render(<ServiceTokensTableView {...failingProps()} />);
+    await failDelete(user, timesSquareToken);
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Dismiss' })
+    ).not.toBeInTheDocument();
+    expect(deleteButtonFor(timesSquareToken)).toHaveFocus();
+  });
+
+  it('stays while the listing is unchanged, re-rendered with new arrays', async () => {
+    const user = userEvent.setup();
+    const props = failingProps();
+    const { rerender } = render(<ServiceTokensTableView {...props} />);
+    await failDelete(user, timesSquareToken);
+
+    // The page passes a new array on every render, as when a background
+    // refetch lands with the same tokens.
+    rerender(
+      <ServiceTokensTableView
+        {...props}
+        tokens={mockServiceTokens.map((token) => ({ ...token }))}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Permission denied');
+  });
+
+  it('goes away when the sort changes', async () => {
+    const user = userEvent.setup();
+    const props = failingProps();
+    const { rerender } = render(<ServiceTokensTableView {...props} />);
+    await failDelete(user, timesSquareToken);
+
+    rerender(<ServiceTokensTableView {...props} sort="created" />);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('goes away when the filters change', async () => {
+    const user = userEvent.setup();
+    const props = failingProps();
+    const { rerender } = render(<ServiceTokensTableView {...props} />);
+    await failDelete(user, timesSquareToken);
+
+    // The token is still listed: the filters changing is reason enough.
+    rerender(
+      <ServiceTokensTableView {...props} listingKey="username_prefix=bot-" />
+    );
+
+    expect(rowFor(timesSquareToken)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('goes away once its token is no longer listed', async () => {
+    // Another admin revoked it, say, which is why the delete failed (a 404).
+    const user = userEvent.setup();
+    const props = failingProps();
+    const { rerender } = render(<ServiceTokensTableView {...props} />);
+    await failDelete(user, timesSquareToken);
+
+    rerender(
+      <ServiceTokensTableView
+        {...props}
+        tokens={mockServiceTokens.filter(
+          (token) => token.token !== timesSquareToken.token
+        )}
+        totalCount={7}
+      />
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('stays gone when the listing it was shown for returns', async () => {
+    const user = userEvent.setup();
+    const props = failingProps();
+    const { rerender } = render(<ServiceTokensTableView {...props} />);
+    await failDelete(user, timesSquareToken);
+
+    rerender(<ServiceTokensTableView {...props} order="desc" />);
+    rerender(<ServiceTokensTableView {...props} />);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

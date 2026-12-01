@@ -110,6 +110,9 @@ import ServiceTokenPageClient from './ServiceTokenPageClient';
 /** Gafaelfawr's default API base, where the hooks send every request. */
 const BASE_PATH = '/auth/api/v1';
 
+/** A per-user token path: `/auth/api/v1/users/<username>/tokens/<key>`. */
+const TOKEN_PATH = /^\/auth\/api\/v1\/users\/[^/]+\/tokens\/[^/]+$/;
+
 /** Login info for an admin holding `admin:token`, offering two scopes. */
 const loginInfo = {
   csrf: 'mock-csrf-token',
@@ -133,7 +136,8 @@ function json(body: unknown, status = 200, headers?: HeadersInit): Response {
 /**
  * Stand in for Gafaelfawr: answer login info, and list the dev mock's 53
  * seeded service tokens the way Gafaelfawr's admin listing does — filtered,
- * sorted, and 50 to a page with `Link` and `X-Total-Count`.
+ * sorted, and 50 to a page with `Link` and `X-Total-Count`. Every delete is
+ * refused (403), so the listing never changes under a filter.
  *
  * `holdListings()` holds every listing request from then on until the
  * function it returns is called, which answers them, or answers them with
@@ -166,6 +170,12 @@ function fakeGafaelfawr() {
           Link: buildLinkHeader(url, result),
           'X-Total-Count': String(result.totalCount),
         });
+      }
+      if (method === 'DELETE' && TOKEN_PATH.test(url.pathname)) {
+        return json(
+          { detail: [{ msg: 'Permission denied', type: 'permission_denied' }] },
+          403
+        );
       }
       throw new Error(`Unexpected fetch: ${method} ${url.href}`);
     }
@@ -491,6 +501,34 @@ describe('ServiceTokenPageClient when "Load more" fails', () => {
         .listingRequests()
         .map((request) => request.searchParams.has('cursor'))
     ).toEqual([false, true, true]);
+  });
+});
+
+describe('ServiceTokenPageClient after a failed delete', () => {
+  test('drops the failure once a filter is applied, though the token is still listed', async () => {
+    const user = userEvent.setup();
+    await renderLoaded();
+    const firstRow = screen.getAllByRole('row')[1];
+    const key = firstRow.querySelector('code')?.textContent ?? '';
+    const username =
+      within(firstRow).getByText(/^bot-/, { selector: 'span' }).textContent ??
+      '';
+
+    await user.click(
+      within(firstRow).getByRole('button', { name: /^Delete token/ })
+    );
+    await user.click(screen.getByRole('button', { name: 'Delete token' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Permission denied'
+    );
+
+    // Narrow the list to the token's own bot user, which keeps it listed.
+    await user.type(screen.getByLabelText('Bot user'), `${username}{Enter}`);
+    await waitFor(() => expect(isBusy()).toBe(false));
+
+    expect(location.getSearch().get('username_prefix')).toBe(username);
+    expect(rowKeys()).toContain(key);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
