@@ -130,3 +130,218 @@ describe('useServiceTokenFilters', () => {
     );
   });
 });
+
+describe('useServiceTokenFilters bot-user filter', () => {
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockReplace.mockClear();
+    mockSearchParams = new URLSearchParams();
+  });
+
+  it('has no bot-user filter when the URL has none', () => {
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.username).toBeUndefined();
+    expect(result.current.filters.usernamePrefix).toBeUndefined();
+    expect(result.current.isFiltered).toBe(false);
+    expect(result.current.botUserError).toBeNull();
+  });
+
+  it('reads a username prefix from the URL', () => {
+    mockSearchParams = new URLSearchParams({ username_prefix: 'bot-mo' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({
+      sort: 'username',
+      order: 'asc',
+      usernamePrefix: 'bot-mo',
+    });
+    expect(result.current.isFiltered).toBe(true);
+  });
+
+  it('reads an exact username from the URL', () => {
+    mockSearchParams = new URLSearchParams({ username: 'bot-mobu' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({
+      sort: 'username',
+      order: 'asc',
+      username: 'bot-mobu',
+    });
+    expect(result.current.isFiltered).toBe(true);
+  });
+
+  it('lets the exact username win when the URL has both filters', () => {
+    mockSearchParams = new URLSearchParams({
+      username_prefix: 'bot-mo',
+      username: 'bot-mobu',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.username).toBe('bot-mobu');
+    expect(result.current.filters.usernamePrefix).toBeUndefined();
+  });
+
+  it('keeps the sort alongside a bot-user filter', () => {
+    mockSearchParams = new URLSearchParams({
+      username_prefix: 'bot-mo',
+      sort: 'created',
+      order: 'desc',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({
+      sort: 'created',
+      order: 'desc',
+      usernamePrefix: 'bot-mo',
+    });
+  });
+
+  it('ignores empty bot-user parameters', () => {
+    mockSearchParams = new URLSearchParams({
+      username: '',
+      username_prefix: '',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters).toEqual({ sort: 'username', order: 'asc' });
+    expect(result.current.isFiltered).toBe(false);
+  });
+
+  it('falls back to a non-empty prefix when the username is empty', () => {
+    mockSearchParams = new URLSearchParams({
+      username: '',
+      username_prefix: 'bot-mo',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.usernamePrefix).toBe('bot-mo');
+  });
+
+  it.each([
+    ['prefix', { username_prefix: 'Bot_X' }],
+    ['exact username', { username: 'mobu' }],
+    ['prefix that is too long', { username_prefix: 'a'.repeat(65) }],
+  ])('reports an invalid %s from the URL', (_label, params) => {
+    mockSearchParams = new URLSearchParams(params);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.botUserError).toEqual(expect.any(String));
+    expect(result.current.isFiltered).toBe(true);
+  });
+
+  it('keeps an invalid URL value in the filters so it can be shown', () => {
+    mockSearchParams = new URLSearchParams({ username_prefix: 'Bot_X' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.filters.usernamePrefix).toBe('Bot_X');
+  });
+
+  it.each([
+    ['prefix', { username_prefix: 'bot-mo' }],
+    ['exact username', { username: 'bot-mobu' }],
+  ])('reports no error for a valid %s', (_label, params) => {
+    mockSearchParams = new URLSearchParams(params);
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    expect(result.current.botUserError).toBeNull();
+  });
+
+  it('pushes a prefix filter into the URL, keeping the sort', () => {
+    mockSearchParams = new URLSearchParams({ sort: 'created' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setBotUserFilter('bot-mo', false);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?sort=created&username_prefix=bot-mo'
+    );
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('pushes an exact filter in place of a prefix', () => {
+    mockSearchParams = new URLSearchParams({ username_prefix: 'bot-mobu' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setBotUserFilter('bot-mobu', true);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?username=bot-mobu'
+    );
+  });
+
+  it('pushes a prefix filter in place of an exact one', () => {
+    mockSearchParams = new URLSearchParams({ username: 'bot-mobu' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setBotUserFilter('bot-mobu', false);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?username_prefix=bot-mobu'
+    );
+  });
+
+  it('removes the bot-user filter when set to an empty value', () => {
+    mockSearchParams = new URLSearchParams({
+      username_prefix: 'bot-mo',
+      order: 'desc',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.setBotUserFilter('', false);
+    });
+
+    expect(mockPush).toHaveBeenCalledWith('/admin/service-tokens?order=desc');
+  });
+
+  it('clears every filter and keeps the sort', () => {
+    mockSearchParams = new URLSearchParams({
+      username: 'bot-mobu',
+      username_prefix: 'bot-mo',
+      sort: 'created',
+      order: 'desc',
+    });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.clearFilters();
+    });
+
+    expect(mockPush).toHaveBeenCalledWith(
+      '/admin/service-tokens?sort=created&order=desc'
+    );
+  });
+
+  it('does not push a history entry when there is no filter to clear', () => {
+    mockSearchParams = new URLSearchParams({ sort: 'created' });
+
+    const { result } = renderHook(() => useServiceTokenFilters());
+
+    act(() => {
+      result.current.clearFilters();
+    });
+
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});
