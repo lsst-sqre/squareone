@@ -157,7 +157,7 @@ describe('initServerSentry', () => {
 
     const { tracesSampler } = await initOptions();
 
-    expect(tracesSampler?.(requestContext('/api/health'))).toBe(0);
+    expect(tracesSampler?.(requestContext('/healthz'))).toBe(0);
   });
 
   it('traces other requests at SENTRY_TRACES_SAMPLE_RATE', async () => {

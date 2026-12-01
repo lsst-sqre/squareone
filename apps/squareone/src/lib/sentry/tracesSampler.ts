@@ -2,8 +2,8 @@
  * The trace sampling decision for the Node.js server's Sentry
  * `tracesSampler` (sentry.server.config.js).
  *
- * Every request to the health check (`GET /api/health`, see
- * src/app/api/health/route.ts) is dropped from tracing. The Kubernetes liveness
+ * Every request to the health check (`GET /healthz`, see
+ * src/app/healthz/route.ts) is dropped from tracing. The Kubernetes liveness
  * and readiness probes call it every few seconds, and some environments trace
  * at a sample rate of 1, so each probe would otherwise become a Sentry
  * transaction. Every other root span is sampled exactly as the configured
@@ -19,12 +19,12 @@ type TracesSampler = NonNullable<
 /** The context the Sentry SDK passes to `tracesSampler` for a root span. */
 export type TracesSamplingContext = Parameters<TracesSampler>[0];
 
-/** The path of the health check route (src/app/api/health/route.ts). */
-export const HEALTH_CHECK_PATH = '/api/health';
+/** The path of the health check route (src/app/healthz/route.ts). */
+export const HEALTH_CHECK_PATH = '/healthz';
 
 /**
  * The path of a request URL, which may be a bare path with a query string
- * (`/api/health?probe=liveness`) or an absolute URL. Returns undefined if it
+ * (`/healthz?probe=liveness`) or an absolute URL. Returns undefined if it
  * can't be parsed.
  */
 function toPathname(url: string): string | undefined {

@@ -32,7 +32,7 @@ export function initServerSentry({ environment }) {
 
     environment,
 
-    // Define how likely traces are sampled: never for the /api/health probe
+    // Define how likely traces are sampled: never for the /healthz probe
     // route, otherwise at SENTRY_TRACES_SAMPLE_RATE or as the upstream service
     // decided. See src/lib/sentry/tracesSampler.ts. The SDK ignores
     // tracesSampleRate while tracesSampler is set, except as its fallback if the

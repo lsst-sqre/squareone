@@ -1,7 +1,7 @@
 /**
  * Health check endpoint for Kubernetes liveness and readiness probes.
  *
- * `GET /api/health` answers 200 with the running build's identity:
+ * `GET /healthz` answers 200 with the running build's identity:
  *
  * ```json
  * { "status": "ok", "version": "0.41.4", "revision": "abc1234" }
@@ -21,6 +21,10 @@
  * The route is unauthenticated: the body publishes nothing beyond what the
  * `squareone:version` and `squareone:revision` meta tags already carry on every
  * page.
+ *
+ * It lives at the site root rather than under `/api`: on the Rubin Science
+ * Platform `/api/*` is the URL namespace of the data services, where a health
+ * route would read as reporting on them rather than on squareone.
  */
 
 import { NextResponse } from 'next/server';

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { version } from '../../../../package.json';
+import { version } from '../../../package.json';
 
 // Every path to the YAML app config (including the RSC `getStaticConfig`
 // wrapper) goes through `loadAppConfig`. Replace it with one that fails, as a
@@ -15,7 +15,7 @@ vi.mock('@/lib/config/loader', () => ({ loadAppConfig }));
 import * as route from './route';
 import { dynamic, GET } from './route';
 
-describe('GET /api/health', () => {
+describe('GET /healthz', () => {
   const originalRelease = process.env.SENTRY_RELEASE;
   const originalVersion = process.env.SQUAREONE_VERSION;
 

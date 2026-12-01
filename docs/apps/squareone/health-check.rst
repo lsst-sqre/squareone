@@ -2,7 +2,7 @@
 Health check endpoint
 #####################
 
-Squareone serves a health check at ``GET /api/health``.
+Squareone serves a health check at ``GET /healthz``.
 It is the intended target for the Kubernetes liveness and readiness probes on the Squareone deployment.
 
 What it returns
@@ -12,7 +12,7 @@ The endpoint always answers ``200 OK`` with a small JSON body that identifies th
 
 .. code-block:: console
 
-   $ curl -i http://localhost:3000/api/health
+   $ curl -i http://localhost:3000/healthz
    HTTP/1.1 200 OK
    cache-control: no-store
    content-type: application/json
@@ -52,12 +52,12 @@ A restart only throws that away, and probing a path that depends on another serv
 
 Probing the home page (``/``) has exactly that problem.
 Every render of ``/`` makes several outbound requests, to Repertoire for service discovery, to Semaphore for broadcasts and to Gafaelfawr for the user's identity and scopes, so each probe would make those requests too, and a slow or reset connection to any of them could fail the probe.
-``/api/health`` makes none of them.
+``/healthz`` makes none of them.
 
 Sentry tracing
 ==============
 
-Requests to ``/api/health`` are never traced in Sentry, whatever ``SENTRY_TRACES_SAMPLE_RATE`` is set to.
+Requests to ``/healthz`` are never traced in Sentry, whatever ``SENTRY_TRACES_SAMPLE_RATE`` is set to.
 The probes call the endpoint every few seconds, so in an environment that traces every request (a sample rate of ``1``), each probe would otherwise become a Sentry transaction.
 
 Every other request is sampled as before: at ``SENTRY_TRACES_SAMPLE_RATE``, or following the sampling decision of the upstream service when the request continues a trace.
@@ -73,14 +73,18 @@ In the Phalanx_ chart, point both probes at the health check:
 
    livenessProbe:
      httpGet:
-       path: /api/health
+       path: /healthz
        port: http
+     initialDelaySeconds: 3
    readinessProbe:
      httpGet:
-       path: /api/health
+       path: /healthz
        port: http
+     initialDelaySeconds: 3
+
+The initial delay covers the couple of seconds the Next.js server takes to start listening, so the first probes of a new container aren't refused.
 
 .. important::
 
-   Only switch the probes to ``/api/health`` once the chart's ``appVersion`` points at a Squareone release that includes the endpoint.
+   Only switch the probes to ``/healthz`` once the chart's ``appVersion`` points at a Squareone release that includes the endpoint.
    An older image answers ``404`` on that path, which fails both probes and keeps the pods restarting.

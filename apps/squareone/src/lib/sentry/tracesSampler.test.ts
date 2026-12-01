@@ -45,7 +45,7 @@ function requestContext(
 
 describe('getTracesSampleRate', () => {
   it('never samples a request to the health check', () => {
-    expect(getTracesSampleRate(requestContext('/api/health'), 1)).toBe(0);
+    expect(getTracesSampleRate(requestContext('/healthz'), 1)).toBe(0);
   });
 
   it('samples any other request at the configured rate', () => {
@@ -62,7 +62,7 @@ describe('getTracesSampleRate', () => {
   });
 
   it('drops the health check even when the upstream trace was sampled', () => {
-    const upstreamSampled = requestContext('/api/health', {
+    const upstreamSampled = requestContext('/healthz', {
       parentSampled: true,
       parentSampleRate: 1,
     });
@@ -72,16 +72,16 @@ describe('getTracesSampleRate', () => {
 
   it('drops the health check when the request has a query string', () => {
     expect(
-      getTracesSampleRate(requestContext('/api/health?probe=liveness'), 1)
+      getTracesSampleRate(requestContext('/healthz?probe=liveness'), 1)
     ).toBe(0);
   });
 
   it('samples routes that only share a prefix with the health check', () => {
-    expect(getTracesSampleRate(requestContext('/api/healthz'), 1)).toBe(1);
+    expect(getTracesSampleRate(requestContext('/healthzz'), 1)).toBe(1);
   });
 
   it('recognizes the health check from the normalized request alone', () => {
-    const context = requestContext('/api/health');
+    const context = requestContext('/healthz');
     delete context.attributes['http.target'];
 
     expect(getTracesSampleRate(context, 1)).toBe(0);
@@ -92,7 +92,7 @@ describe('getTracesSampleRate', () => {
     // which uses the current OpenTelemetry convention instead of http.target.
     const context: TracesSamplingContext = {
       name: 'GET',
-      attributes: { 'sentry.op': 'http.server', 'url.path': '/api/health' },
+      attributes: { 'sentry.op': 'http.server', 'url.path': '/healthz' },
       inheritOrSampleWith: (fallbackSampleRate) => fallbackSampleRate,
     };
 
