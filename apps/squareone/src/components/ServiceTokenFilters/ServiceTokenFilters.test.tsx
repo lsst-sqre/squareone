@@ -31,8 +31,18 @@ function renderFilters(overrides: Partial<ServiceTokenFiltersProps> = {}) {
 const botUserBox = () => screen.getByRole('textbox', { name: 'Bot user' });
 const exactMatch = () => screen.getByRole('checkbox', { name: 'Exact match' });
 const scopesTrigger = () => screen.getByRole('button', { name: 'Scopes' });
+/** The open "Scopes" picker, named by its "Tokens holding all of" heading. */
+const scopePicker = () =>
+  screen.getByRole('dialog', { name: 'Tokens holding all of' });
+const scopeFilterBox = () =>
+  within(scopePicker()).getByRole('textbox', { name: 'Filter scopes' });
 const scopeItem = (name: string) =>
-  screen.getByRole('menuitemcheckbox', { name });
+  within(scopePicker()).getByRole('checkbox', { name });
+/** The scopes the open picker lists, in order. */
+const listedScopes = () =>
+  within(scopePicker())
+    .queryAllByRole('checkbox')
+    .map((item) => item.closest('li')?.textContent);
 const selectedScopes = () =>
   screen.queryByRole('list', { name: /selected scopes/i });
 
@@ -287,16 +297,146 @@ describe('ServiceTokenFilters', () => {
 });
 
 describe('ServiceTokenFilters scopes', () => {
-  it('lists the configured scopes as unchecked items when none is selected', async () => {
+  it('opens a picker listing the configured scopes, unchecked, when none is selected', async () => {
     renderFilters();
 
     await userEvent.click(scopesTrigger());
 
-    const items = screen.getAllByRole('menuitemcheckbox');
-    expect(items.map((item) => item.textContent)).toEqual(CONFIGURED_SCOPES);
-    for (const item of items) {
-      expect(item).toHaveAttribute('aria-checked', 'false');
+    expect(listedScopes()).toEqual(CONFIGURED_SCOPES);
+    for (const item of within(scopePicker()).getAllByRole('checkbox')) {
+      expect(item).not.toBeChecked();
     }
+  });
+
+  it('focuses the "Filter scopes" box when the picker opens', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+
+    expect(scopeFilterBox()).toHaveFocus();
+    expect(scopeFilterBox()).toHaveValue('');
+  });
+
+  it('narrows the checklist to the scopes containing the typed text', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.type(scopeFilterBox(), 'exec');
+
+    expect(listedScopes()).toEqual(['exec:notebook', 'exec:portal']);
+  });
+
+  it('matches the typed text regardless of case', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.type(scopeFilterBox(), 'TAP');
+
+    expect(listedScopes()).toEqual(['read:tap']);
+  });
+
+  it('lists every scope again when the text is cleared', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.type(scopeFilterBox(), 'tap');
+    await userEvent.clear(scopeFilterBox());
+
+    expect(listedScopes()).toEqual(CONFIGURED_SCOPES);
+  });
+
+  it('says so when no scope matches the text', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.type(scopeFilterBox(), 'nothing');
+
+    expect(listedScopes()).toEqual([]);
+    expect(
+      within(scopePicker()).getByText(/no scopes match/i)
+    ).toBeInTheDocument();
+  });
+
+  it('applies nothing while the text is typed', async () => {
+    const { onScopesChange, onBotUserChange, onClearFilters } = renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.type(scopeFilterBox(), 'tap{Enter}');
+
+    expect(onScopesChange).not.toHaveBeenCalled();
+    expect(onBotUserChange).not.toHaveBeenCalled();
+    expect(onClearFilters).not.toHaveBeenCalled();
+  });
+
+  it('clears the text when the picker is opened again', async () => {
+    renderFilters();
+    const trigger = scopesTrigger();
+
+    await userEvent.click(trigger);
+    await userEvent.type(scopeFilterBox(), 'tap');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(trigger);
+
+    expect(scopeFilterBox()).toHaveValue('');
+    expect(listedScopes()).toEqual(CONFIGURED_SCOPES);
+  });
+
+  it('keeps a selected scope the text hides selected, with its badge', async () => {
+    const { onScopesChange } = renderFilters({
+      filters: { scopes: ['exec:notebook'] },
+    });
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.type(scopeFilterBox(), 'tap');
+    await userEvent.click(scopeItem('read:tap'));
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith([
+      'exec:notebook',
+      'read:tap',
+    ]);
+    await userEvent.keyboard('{Escape}');
+    expect(
+      within(selectedScopes() as HTMLElement)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['exec:notebook', 'read:tap']);
+  });
+
+  it('keeps the filter box out of password managers and autofill', async () => {
+    renderFilters();
+
+    await userEvent.click(scopesTrigger());
+
+    expect(scopeFilterBox()).toHaveAttribute('autocomplete', 'off');
+    expect(scopeFilterBox()).toHaveAttribute('data-1p-ignore');
+    expect(scopeFilterBox()).toHaveAttribute('data-form-type', 'other');
+  });
+
+  it('ticks a scope from the keyboard: Tab into the list, Space to toggle', async () => {
+    const { onScopesChange } = renderFilters();
+
+    await userEvent.click(scopesTrigger());
+    await userEvent.tab();
+    expect(scopeItem('admin:token')).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.keyboard(' ');
+
+    expect(onScopesChange).toHaveBeenCalledExactlyOnceWith(['exec:notebook']);
+    expect(scopeItem('exec:notebook')).toBeChecked();
+  });
+
+  it('closes with Escape and returns focus to the Scopes button', async () => {
+    renderFilters();
+    const trigger = scopesTrigger();
+
+    await userEvent.click(trigger);
+    await userEvent.type(scopeFilterBox(), 'tap');
+    await userEvent.keyboard('{Escape}');
+
+    expect(
+      screen.queryByRole('dialog', { name: 'Tokens holding all of' })
+    ).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it('checks the scopes already in the filter', async () => {
@@ -304,9 +444,9 @@ describe('ServiceTokenFilters scopes', () => {
 
     await userEvent.click(scopesTrigger());
 
-    expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'true');
-    expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'true');
-    expect(scopeItem('admin:token')).toHaveAttribute('aria-checked', 'false');
+    expect(scopeItem('read:tap')).toBeChecked();
+    expect(scopeItem('exec:notebook')).toBeChecked();
+    expect(scopeItem('admin:token')).not.toBeChecked();
   });
 
   it('says that a token must hold all of the selected scopes', async () => {
@@ -315,13 +455,13 @@ describe('ServiceTokenFilters scopes', () => {
     await userEvent.click(scopesTrigger());
 
     expect(
-      within(screen.getByRole('menu')).getByText(/holding all of/i)
+      within(scopePicker()).getByText(/holding all of/i)
     ).toBeInTheDocument();
   });
 
-  it('applies a ticked scope at once, keeping the menu open', async () => {
+  it('applies a ticked scope at once, keeping the picker open', async () => {
     const { onScopesChange } = renderFilters();
-    // Captured first: the open menu hides the rest of the page from the
+    // Captured first: the open picker hides the rest of the page from the
     // accessibility tree.
     const trigger = scopesTrigger();
 
@@ -329,7 +469,7 @@ describe('ServiceTokenFilters scopes', () => {
     await userEvent.click(scopeItem('read:tap'));
 
     expect(onScopesChange).toHaveBeenCalledExactlyOnceWith(['read:tap']);
-    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(scopePicker()).toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
   });
 
@@ -420,7 +560,7 @@ describe('ServiceTokenFilters scopes', () => {
 
     await userEvent.click(scopesTrigger());
     expect(
-      screen.queryByRole('menuitemcheckbox', { name: 'some:unlisted' })
+      within(scopePicker()).queryByRole('checkbox', { name: 'some:unlisted' })
     ).not.toBeInTheDocument();
     await userEvent.click(scopeItem('read:tap'));
 
@@ -435,9 +575,9 @@ describe('ServiceTokenFilters scopes', () => {
 
     await userEvent.click(scopesTrigger());
 
-    expect(screen.queryByRole('menuitemcheckbox')).not.toBeInTheDocument();
+    expect(within(scopePicker()).queryByRole('checkbox')).toBeNull();
     expect(
-      within(screen.getByRole('menu')).getByText(/no scopes to choose from/i)
+      within(scopePicker()).getByText(/no scopes to choose from/i)
     ).toBeInTheDocument();
   });
 
@@ -477,8 +617,8 @@ describe('ServiceTokenFilters scopes ahead of the URL', () => {
     );
   }
 
-  /** Close the open menu, which hides the rest of the page meanwhile. */
-  async function closeMenu() {
+  /** Close the open picker, which hides the rest of the page meanwhile. */
+  async function closePicker() {
     await userEvent.keyboard('{Escape}');
   }
 
@@ -514,7 +654,7 @@ describe('ServiceTokenFilters scopes ahead of the URL', () => {
     await userEvent.click(scopeItem('read:tap'));
 
     expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'true');
-    await closeMenu();
+    await closePicker();
     expect(badgeScopes()).toEqual(['read:tap']);
   });
 
@@ -554,7 +694,7 @@ describe('ServiceTokenFilters scopes ahead of the URL', () => {
     await userEvent.click(scopesTrigger());
     await userEvent.click(scopeItem('read:tap'));
     await userEvent.click(scopeItem('exec:notebook'));
-    await closeMenu();
+    await closePicker();
     await userEvent.click(
       screen.getByRole('button', { name: 'Remove scope read:tap' })
     );
@@ -563,7 +703,7 @@ describe('ServiceTokenFilters scopes ahead of the URL', () => {
     expect(badgeScopes()).toEqual(['exec:notebook']);
   });
 
-  it('follows a change from outside the menu, dropping the ticks ahead of the URL', async () => {
+  it('follows a change from outside the picker, dropping the ticks ahead of the URL', async () => {
     const rendered = renderFilters({ filters: { scopes: ['read:tap'] } });
 
     await userEvent.click(scopesTrigger());
@@ -573,7 +713,7 @@ describe('ServiceTokenFilters scopes ahead of the URL', () => {
 
     expect(scopeItem('read:tap')).toHaveAttribute('aria-checked', 'false');
     expect(scopeItem('exec:notebook')).toHaveAttribute('aria-checked', 'false');
-    await closeMenu();
+    await closePicker();
     expect(selectedScopes()).not.toBeInTheDocument();
   });
 

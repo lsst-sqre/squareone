@@ -214,6 +214,15 @@ function table(): HTMLElement {
   return screen.getByRole('table', { name: 'Service tokens' });
 }
 
+/**
+ * The open "Scopes" picker, named by its "Tokens holding all of" heading. It
+ * opens at once, but its checklist waits for Gafaelfawr's login info, so query
+ * inside it with `find*` first.
+ */
+function scopePicker(): HTMLElement {
+  return screen.getByRole('dialog', { name: 'Tokens holding all of' });
+}
+
 /** Whether the table is marked busy: its container's `aria-busy`. */
 function isBusy(): boolean {
   return table().closest('[aria-busy]')?.getAttribute('aria-busy') === 'true';
@@ -367,9 +376,12 @@ describe('ServiceTokenPageClient loading a new listing', () => {
       async (user) => {
         await user.click(screen.getByRole('button', { name: 'Scopes' }));
         await user.click(
-          await screen.findByRole('menuitemcheckbox', { name: 'read:tap' })
+          await within(scopePicker()).findByRole('checkbox', {
+            name: 'read:tap',
+          })
         );
-        // The open menu hides the rest of the page from assistive technology.
+        // The open picker hides the rest of the page from assistive
+        // technology.
         await user.keyboard('{Escape}');
       },
     ],
@@ -532,17 +544,45 @@ describe('ServiceTokenPageClient after a failed delete', () => {
   });
 });
 
+describe('ServiceTokenPageClient filtering the Scopes picker', () => {
+  test('sends no listing request and leaves the URL as it is while the text is typed', async () => {
+    const user = userEvent.setup();
+    const gafaelfawr = await renderLoaded('scope=read%3Atap');
+    const requests = gafaelfawr.listingRequests().length;
+    const search = location.getSearch().toString();
+
+    await user.click(screen.getByRole('button', { name: 'Scopes' }));
+    const filterBox = await within(scopePicker()).findByRole('textbox', {
+      name: 'Filter scopes',
+    });
+    await user.type(filterBox, 'exec{Enter}');
+
+    expect(
+      within(scopePicker())
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['exec:notebook']);
+    expect(location.getSearch().toString()).toBe(search);
+    expect(gafaelfawr.listingRequests()).toHaveLength(requests);
+
+    // The open picker hides the table from assistive technology.
+    await user.keyboard('{Escape}');
+    expect(isBusy()).toBe(false);
+    expect(gafaelfawr.listingRequests()).toHaveLength(requests);
+  });
+});
+
 describe('ServiceTokenPageClient ticking scopes before the URL follows', () => {
   test('keeps both of two quick scope ticks, in the URL and the listing', async () => {
     const user = userEvent.setup();
     const gafaelfawr = await renderLoaded();
     const scopeItem = (name: string) =>
-      screen.getByRole('menuitemcheckbox', { name });
+      within(scopePicker()).getByRole('checkbox', { name });
 
     location.holdPushes();
     await user.click(screen.getByRole('button', { name: 'Scopes' }));
     await user.click(
-      await screen.findByRole('menuitemcheckbox', { name: 'read:tap' })
+      await within(scopePicker()).findByRole('checkbox', { name: 'read:tap' })
     );
     await user.click(scopeItem('exec:notebook'));
 

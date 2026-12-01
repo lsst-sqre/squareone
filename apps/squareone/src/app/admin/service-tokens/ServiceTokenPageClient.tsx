@@ -277,11 +277,11 @@ function ServiceTokenListing({
  * all. Reading the URL needs `useSearchParams()`, so `page.tsx` renders this
  * under `<Suspense>`.
  *
- * The "Scopes" menu offers the scopes configured in Gafaelfawr, from its login
- * info (the full configured list, not just the admin's own scopes, since a
- * service token can hold any of them). Until login info arrives the menu is
- * empty; a scope already in the URL still filters the list and shows as a
- * badge.
+ * The "Scopes" picker offers the scopes configured in Gafaelfawr, from its
+ * login info (the full configured list, not just the admin's own scopes, since
+ * a service token can hold any of them). Until login info arrives the picker
+ * has no scopes to choose from; a scope already in the URL still filters the
+ * list and shows as a badge.
  *
  * The list is fetched in the browser only: `/admin` sits behind a
  * `GafaelfawrIngress`, so a server-side prefetch would not carry the session.
