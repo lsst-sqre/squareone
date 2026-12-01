@@ -1,26 +1,128 @@
 'use client';
 
-import { Button } from '@lsst-sqre/squared';
+import {
+  type AdminTokenFilters,
+  toGafaelfawrErrorInfo,
+  useAdminTokens,
+} from '@lsst-sqre/gafaelfawr-client';
+import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
 import Link from 'next/link';
 import React from 'react';
 
+import ServiceTokensTableView from '../../../components/ServiceTokensTableView';
 import { Lede } from '../../../components/Typography';
-import ManageServiceTokens from './ManageServiceTokens';
+import { useRepertoireUrl } from '../../../hooks/useRepertoireUrl';
+import styles from './ServiceTokenPageClient.module.css';
+
+/**
+ * The scope Gafaelfawr itself requires to list tokens across users.
+ *
+ * Distinct from the `adminPageScopes` mapping that decides who is *offered*
+ * this page: that one is deployment-configurable, while this one is fixed by
+ * the API, so a 403 from Gafaelfawr can name it outright.
+ */
+const TOKEN_ADMIN_API_SCOPE = 'admin:token';
+
+/**
+ * The listing this page shows: every service token, by bot username A–Z, 50
+ * at a time.
+ */
+const SERVICE_TOKEN_LISTING: AdminTokenFilters = {
+  tokenType: 'service',
+  sort: 'username',
+  order: 'asc',
+  limit: 50,
+};
 
 /**
  * Client component for the `/admin/service-tokens` admin landing page.
  *
- * Mirrors the user-token landing (`/settings/tokens`): it presents an entry
- * point to the creation flow — a "Create a service token" button linking to
- * `/admin/service-tokens/new` — and the manage-existing-tokens section
- * ({@link ManageServiceTokens}) for looking up and revoking a bot user's service
- * tokens. The creation form itself (and its `admin:token` gate) lives on the
- * `/new` page, so this landing page needs no login info.
+ * Mirrors the user-token landing (`/settings/tokens`): an introduction, a
+ * "Create a service token" button linking to `/admin/service-tokens/new`, and
+ * the list of every bot user's service tokens from Gafaelfawr's admin token
+ * listing (`GET /auth/api/v1/tokens`), resolved through Repertoire service
+ * discovery. The table itself is presentational
+ * ({@link ServiceTokensTableView}); what this component owns is deciding
+ * *which* answer the listing produced, because Gafaelfawr's failures here are
+ * not interchangeable:
  *
+ * - **403** means Gafaelfawr disagrees with the `adminPageScopes` mapping that
+ *   let the reader through the page gate. Not retryable, so it names the scope
+ *   the API wants instead.
+ * - **405 / 404** means this environment's Gafaelfawr predates the listing
+ *   endpoint. That is a deployment fact, not a fault, so it renders as an
+ *   informational note, again without a retry that could never succeed.
+ * - Anything else — a 5xx, a 422, a network failure — may succeed on a second
+ *   try, so it gets Gafaelfawr's message and a Retry button.
+ *
+ * The list is fetched in the browser only: `/admin` sits behind a
+ * `GafaelfawrIngress`, so a server-side prefetch would not carry the session.
  * The page sits behind the `serviceTokens` page-scope gate applied by
  * `page.tsx`.
  */
 export default function ServiceTokenPageClient() {
+  const repertoireUrl = useRepertoireUrl();
+  const {
+    tokens,
+    isLoading,
+    isLoadingMore,
+    error,
+    hasMore,
+    totalCount,
+    loadMore,
+    refetch,
+  } = useAdminTokens(SERVICE_TOKEN_LISTING, repertoireUrl);
+
+  const errorStatus = error ? toGafaelfawrErrorInfo(error).status : null;
+
+  let listing: React.ReactNode;
+  if (isLoading) {
+    listing = <div className={styles.state}>Loading service tokens…</div>;
+  } else if (errorStatus === 403) {
+    listing = (
+      <Note type="warning">
+        Gafaelfawr refused this request: your account does not hold the{' '}
+        <code>{TOKEN_ADMIN_API_SCOPE}</code> scope that listing service tokens
+        requires. Contact your administrator to request it.
+      </Note>
+    );
+  } else if (errorStatus === 405 || errorStatus === 404) {
+    listing = (
+      <Note type="info">
+        This environment&rsquo;s Gafaelfawr does not support listing service
+        tokens yet. The list will appear here once Gafaelfawr is upgraded.
+      </Note>
+    );
+  } else if (error) {
+    listing = (
+      <div className={styles.state}>
+        <ErrorMessage
+          strategy="dynamic"
+          message="Failed to load service tokens"
+        />
+        <p className={styles.errorDetail}>{error.message}</p>
+        <Button
+          appearance="outline"
+          tone="secondary"
+          size="sm"
+          onClick={() => refetch()}
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  } else {
+    listing = (
+      <ServiceTokensTableView
+        tokens={tokens ?? []}
+        totalCount={totalCount}
+        hasMore={hasMore}
+        isLoadingMore={isLoadingMore}
+        onLoadMore={loadMore}
+      />
+    );
+  }
+
   return (
     <div>
       <h1>Service tokens</h1>
@@ -51,9 +153,14 @@ export default function ServiceTokenPageClient() {
         Create a service token
       </Button>
 
-      <section>
-        <h2>Manage existing tokens</h2>
-        <ManageServiceTokens />
+      <section className={styles.listingSection}>
+        <h2>All service tokens</h2>
+        <p>
+          Every bot user&rsquo;s service tokens, by bot username. A token
+          managed by a <code>GafaelfawrServiceToken</code> Kubernetes resource
+          is regenerated by Gafaelfawr after it is deleted.
+        </p>
+        {listing}
       </section>
     </div>
   );
