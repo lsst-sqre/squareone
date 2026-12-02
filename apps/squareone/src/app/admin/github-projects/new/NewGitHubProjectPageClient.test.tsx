@@ -35,8 +35,10 @@ vi.mock('../../../../hooks/useStaticConfig', () => ({
 }));
 
 const mockPush = vi.fn();
+let mockSearchParams = new URLSearchParams();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
+  useSearchParams: () => mockSearchParams,
 }));
 
 // Import after mocking.
@@ -124,6 +126,7 @@ async function registerProject() {
 describe('NewGitHubProjectPageClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSearchParams = new URLSearchParams();
     mockConfig();
     mockLogin();
     mockCreate();
@@ -375,6 +378,139 @@ describe('NewGitHubProjectPageClient', () => {
     expect(
       await screen.findByText(/does not hold the admin:token scope/i)
     ).toBeInTheDocument();
+  });
+
+  describe('seeded from the URL', () => {
+    function seed(query: string) {
+      mockSearchParams = new URLSearchParams(query);
+    }
+
+    function lifetimeSelect() {
+      return screen.getByRole('combobox', { name: /^maximum lifetime/i });
+    }
+
+    test("fills in the link's repository, scopes and workflow", () => {
+      seed(
+        'repository=lsst-sqre/sqr-120&scopes=exec:linkcheck&workflow=.github/workflows/ci.yaml'
+      );
+      render(<NewGitHubProjectPageClient />);
+
+      expect(field(/^repository/i)).toHaveValue('lsst-sqre/sqr-120');
+      expect(field(/^workflow/i)).toHaveValue('.github/workflows/ci.yaml');
+      expect(
+        screen.getByRole('checkbox', { name: /exec:linkcheck/ })
+      ).toBeChecked();
+      expect(
+        screen.getByRole('checkbox', { name: /write:docverse/ })
+      ).not.toBeChecked();
+    });
+
+    test('registers the seeded values', async () => {
+      seed(
+        'repository=lsst-sqre/sqr-120&scopes=exec:linkcheck&workflow=.github/workflows/ci.yaml'
+      );
+      const createGitHubProject = mockCreate();
+      render(<NewGitHubProjectPageClient />);
+
+      await userEvent.click(
+        screen.getByRole('button', { name: /register project/i })
+      );
+
+      await waitFor(() =>
+        expect(createGitHubProject).toHaveBeenCalledWith({
+          repository: 'lsst-sqre/sqr-120',
+          scopes: ['exec:linkcheck'],
+          workflow: '.github/workflows/ci.yaml',
+          requested_by: 'gafaelfawr:vera',
+          max_lifetime: 3600,
+        })
+      );
+    });
+
+    test('replaces the requested-by prefill with requested_by', () => {
+      seed('requested_by=slack:U024BE7LH');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(field(/^requested by/i)).toHaveValue('slack:U024BE7LH');
+    });
+
+    test('clears the requested-by prefill for an empty requested_by', () => {
+      seed('requested_by=');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(field(/^requested by/i)).toHaveValue('');
+    });
+
+    test.each([['PT30M'], ['1800']])(
+      'selects the 30-minute preset for max_lifetime=%s',
+      (value) => {
+        seed(`max_lifetime=${value}`);
+        render(<NewGitHubProjectPageClient />);
+
+        expect(lifetimeSelect()).toHaveTextContent('30 minutes');
+      }
+    );
+
+    test('opens a max_lifetime that is not a preset as Custom', () => {
+      seed('max_lifetime=PT45M');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(lifetimeSelect()).toHaveTextContent('Custom');
+      expect(
+        screen.getByRole('textbox', { name: /custom maximum lifetime/i })
+      ).toHaveValue('45');
+      expect(
+        screen.getByRole('combobox', { name: /lifetime unit/i })
+      ).toHaveTextContent('minutes');
+    });
+
+    test('opens the identity section with the seeded identity', () => {
+      seed('uid=90000&gid=90001&groups=g_developers:1001,g_ops:1002');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(field(/^uid/i)).toBeVisible();
+      expect(field(/^uid/i)).toHaveValue('90000');
+      expect(field(/^gid/i)).toHaveValue('90001');
+      expect(field(/^groups/i)).toHaveValue('g_developers:1001\ng_ops:1002');
+    });
+
+    test('leaves malformed values at their defaults without an error', async () => {
+      seed('uid=abc&max_lifetime=forever&repository=lsst-sqre/sqr-120');
+      const createGitHubProject = mockCreate();
+      render(<NewGitHubProjectPageClient />);
+
+      expect(field(/^uid/i)).toHaveValue('');
+      expect(lifetimeSelect()).toHaveTextContent('1 hour');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: /register project/i })
+      );
+      await waitFor(() => expect(createGitHubProject).toHaveBeenCalled());
+      expect(createGitHubProject.mock.calls[0][0]).not.toHaveProperty('uid');
+      expect(createGitHubProject.mock.calls[0][0].max_lifetime).toBe(3600);
+    });
+
+    test('leaves out and names a scope the form does not offer', () => {
+      seed('scopes=admin:token,exec:linkcheck');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(
+        screen.getByRole('checkbox', { name: /exec:linkcheck/ })
+      ).toBeChecked();
+      expect(screen.getByText(/this link asked for/i)).toHaveTextContent(
+        /admin:token/
+      );
+    });
+
+    test('says nothing about scopes when every seeded scope is offered', () => {
+      seed('scopes=exec:linkcheck');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(
+        screen.queryByText(/this link asked for/i)
+      ).not.toBeInTheDocument();
+    });
   });
 
   test('returns to the listing on Cancel', async () => {
