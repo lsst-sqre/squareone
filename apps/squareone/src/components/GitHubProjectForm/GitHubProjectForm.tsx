@@ -1,5 +1,6 @@
+import type { GitHubProjectTemplate } from '@lsst-sqre/gafaelfawr-client';
 import { Button, FormField, Note } from '@lsst-sqre/squared';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type FieldErrors,
   FormProvider,
@@ -28,6 +29,7 @@ import {
   ScopesField,
   useFocusWhenEnabled,
 } from '../GitHubProjectFormFields';
+import GitHubProjectTemplateSummary from '../GitHubProjectTemplateSummary';
 import styles from './GitHubProjectForm.module.css';
 
 /**
@@ -41,6 +43,18 @@ export type GitHubProjectFormMode = 'create' | 'edit';
 export type GitHubProjectFormProps = {
   /** Register a new project or edit an existing one. Defaults to `'create'`. */
   mode?: GitHubProjectFormMode;
+  /**
+   * The template to provision the new project from, when registering one
+   * (`'create'` mode); null or omitted to register it directly.
+   *
+   * With a template, the form asks only for the repository, description and
+   * requested-by, shows what the template applies in place of the other
+   * fields, and submits with "Provision project". The other fields keep what
+   * was entered in them, though it is neither checked nor meant to be sent,
+   * so clearing the template restores the full form as it was. A change of
+   * template drops the last attempt's failure.
+   */
+  template?: GitHubProjectTemplate | null;
   /**
    * The scopes a project may be given, already narrowed to those Gafaelfawr
    * allows (`githubProjectScopeOptions`). May be empty.
@@ -107,6 +121,24 @@ const MODE_COPY: Record<
   },
 };
 
+/** Wording of the form while it provisions a project from a template. */
+const PROVISION_COPY = {
+  submitLabel: 'Provision project',
+  failureLead: 'Failed to provision the project.',
+  repositoryHelp: (templateName: string, derived: string | null) =>
+    `The public GitHub repository whose workflows may exchange their ID tokens, as owner/name. Gafaelfawr checks that the ${templateName} template allows it, and derives the bot username from it${derived ? `: ${derived}` : ' as bot-gh-<owner>-<repo>'}.`,
+};
+
+/**
+ * The fields the form shows while it provisions a project from a template;
+ * the template sets every other one.
+ */
+const PROVISION_FIELDS: readonly GitHubProjectFormField[] = [
+  'repository',
+  'description',
+  'requested_by',
+];
+
 /** Prefix of the shared field groups' input ids. */
 const ID_PREFIX = 'github-project';
 
@@ -136,12 +168,19 @@ function rule(validator: (value: string) => string | null) {
  * username means "derive it again"; turning the values into a request (a
  * create body, or a PATCH of the changed fields) is the container's job.
  *
+ * Given a `template`, the form provisions the project from it instead: it
+ * asks only for the repository, description and requested-by and shows a
+ * {@link GitHubProjectTemplateSummary} of the rest. Whether the template
+ * allows the repository is Gafaelfawr's to decide, not the form's.
+ *
  * A failed submit keeps the admin's input. Gafaelfawr's message goes on the
  * field its error names (an overlap on the repository, a lifetime over the cap
- * on the lifetime), or above the form, with a retry when one can help.
+ * on the lifetime), or above the form, with a retry when one can help; so does
+ * a failure on a field the template sets, which the form does not show.
  */
 export default function GitHubProjectForm({
   mode = 'create',
+  template = null,
   availableScopes,
   defaultValues,
   onSubmit,
@@ -151,6 +190,12 @@ export default function GitHubProjectForm({
 }: GitHubProjectFormProps) {
   const isDisabled = isSubmitting || disabled;
   const copy = MODE_COPY[mode];
+  const submitLabel = template ? PROVISION_COPY.submitLabel : copy.submitLabel;
+  const failureLead = template ? PROVISION_COPY.failureLead : copy.failureLead;
+
+  /** Whether the form shows this field, which a template may set instead. */
+  const isShownField = (field: GitHubProjectFormField) =>
+    !template || PROVISION_FIELDS.includes(field);
 
   const [failure, setFailure] = useState<FormFailure | null>(null);
   const [identityOpen, setIdentityOpen] = useState(() =>
@@ -167,9 +212,22 @@ export default function GitHubProjectForm({
     handleSubmit,
     setError,
     setFocus,
+    clearErrors,
     formState: { errors },
   } = methods;
   const focusWhenEnabled = useFocusWhenEnabled(setFocus, isDisabled);
+
+  // A failure belongs to the request that met it: after a change of template
+  // the next submit sends another request, possibly to another route, so the
+  // last one's failure, above the form or on a field, would mislead.
+  const templateName = template?.name ?? null;
+  const lastTemplateName = useRef(templateName);
+  useEffect(() => {
+    if (lastTemplateName.current === templateName) return;
+    lastTemplateName.current = templateName;
+    setFailure(null);
+    clearErrors();
+  }, [templateName, clearErrors]);
 
   const repository = useWatch({ control, name: 'repository' });
   const derivedUsername =
@@ -186,7 +244,9 @@ export default function GitHubProjectForm({
         error instanceof Error ? error.message : 'The request failed.';
       const field =
         error instanceof GitHubProjectFailureError ? error.field : null;
-      if (field && isFormField(field)) {
+      // A failure on a field the template sets has nowhere to show but
+      // above the form.
+      if (field && isFormField(field) && isShownField(field)) {
         if (isIdentityField(field)) {
           setIdentityOpen(true);
         }
@@ -218,7 +278,7 @@ export default function GitHubProjectForm({
         {failure && (
           <Note type="warning">
             <p>
-              <strong>{copy.failureLead}</strong> {failure.message}
+              <strong>{failureLead}</strong> {failure.message}
             </p>
             {failure.retryable && (
               <Button
@@ -238,7 +298,11 @@ export default function GitHubProjectForm({
         <div className={styles.formContent}>
           <FormField
             error={errors.repository?.message}
-            description={copy.repositoryHelp}
+            description={
+              template
+                ? PROVISION_COPY.repositoryHelp(template.name, derivedUsername)
+                : copy.repositoryHelp
+            }
             required
           >
             <FormField.Label htmlFor="github-project-repository">
@@ -289,58 +353,64 @@ export default function GitHubProjectForm({
             />
           </FormField>
 
-          <FormField
-            error={errors.username?.message}
-            description={copy.usernameHelp(derivedUsername)}
-          >
-            <FormField.Label htmlFor="github-project-username">
-              Bot username
-            </FormField.Label>
-            <FormField.TextInput
-              id="github-project-username"
-              placeholder="bot-gh-…"
-              disabled={isDisabled}
-              autoComplete="off"
-              spellCheck={false}
-              data-1p-ignore
-              data-form-type="other"
-              fullWidth
-              {...register('username', {
-                validate: rule(validateGitHubBotUsername),
-              })}
-            />
-          </FormField>
+          {template ? (
+            <GitHubProjectTemplateSummary template={template} />
+          ) : (
+            <>
+              <FormField
+                error={errors.username?.message}
+                description={copy.usernameHelp(derivedUsername)}
+              >
+                <FormField.Label htmlFor="github-project-username">
+                  Bot username
+                </FormField.Label>
+                <FormField.TextInput
+                  id="github-project-username"
+                  placeholder="bot-gh-…"
+                  disabled={isDisabled}
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-1p-ignore
+                  data-form-type="other"
+                  fullWidth
+                  {...register('username', {
+                    validate: rule(validateGitHubBotUsername),
+                  })}
+                />
+              </FormField>
 
-          <ConstraintFields
-            idPrefix={ID_PREFIX}
-            hint="A workflow run can exchange its ID token only if it meets every constraint that is set. Leave a constraint blank to match any value."
-            workflowDescription="A workflow in this repository, .github/workflows/<file>, or a reusable workflow in another, <owner>/<repo>/.github/workflows/<file>."
-            disabled={isDisabled}
-          />
+              <ConstraintFields
+                idPrefix={ID_PREFIX}
+                hint="A workflow run can exchange its ID token only if it meets every constraint that is set. Leave a constraint blank to match any value."
+                workflowDescription="A workflow in this repository, .github/workflows/<file>, or a reusable workflow in another, <owner>/<repo>/.github/workflows/<file>."
+                disabled={isDisabled}
+              />
 
-          <ScopesField
-            availableScopes={availableScopes}
-            description="The most a token minted for this project can carry. Leave every scope unchecked for tokens without scopes."
-            disabled={isDisabled}
-          />
+              <ScopesField
+                availableScopes={availableScopes}
+                description="The most a token minted for this project can carry. Leave every scope unchecked for tokens without scopes."
+                disabled={isDisabled}
+              />
 
-          <LifetimeField
-            id={`${ID_PREFIX}-max-lifetime`}
-            disabled={isDisabled}
-          />
+              <LifetimeField
+                id={`${ID_PREFIX}-max-lifetime`}
+                disabled={isDisabled}
+              />
 
-          <IdentityFields
-            idPrefix={ID_PREFIX}
-            hint="Optional identity stored with every token minted for this project. Leave a field blank to store none."
-            open={identityOpen}
-            onOpenChange={setIdentityOpen}
-            disabled={isDisabled}
-          />
+              <IdentityFields
+                idPrefix={ID_PREFIX}
+                hint="Optional identity stored with every token minted for this project. Leave a field blank to store none."
+                open={identityOpen}
+                onOpenChange={setIdentityOpen}
+                disabled={isDisabled}
+              />
+            </>
+          )}
         </div>
 
         <div className={styles.actions}>
           <Button type="submit" loading={isSubmitting} disabled={isDisabled}>
-            {copy.submitLabel}
+            {submitLabel}
           </Button>
           {onCancel && (
             <Button

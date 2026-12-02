@@ -39,6 +39,7 @@ import {
 import {
   GITHUB_PROJECT_TEMPLATES_PATH,
   isGitHubProjectTemplateName,
+  newGitHubProjectPath,
 } from '../../../../../lib/githubProjects/paths';
 import { countProjectsByTemplate } from '../../../../../lib/githubProjects/projectCounts';
 import {
@@ -202,6 +203,10 @@ function TemplateEditSection({
  * (its owners with the GitHub ids pinned when each was added, who created and
  * last changed it), how many projects were provisioned from it, an edit
  * form, disabling or enabling it, and deleting it.
+ *
+ * A "Provision a project" button opens the registration page with the
+ * template preselected. Gafaelfawr refuses to provision from a disabled
+ * template, so the button is unavailable while the template is disabled.
  *
  * Editing reuses {@link GitHubProjectTemplateForm} in `edit` mode, with the
  * name read-only, and sends a sparse PATCH of the changed fields (see
@@ -454,6 +459,27 @@ export default function GitHubProjectTemplateDetailPageClient({
       {backLink}
       <h1 className={styles.heading}>{template.name}</h1>
       {template.description ? <p>{template.description}</p> : null}
+
+      <div className={styles.toolbar}>
+        {template.enabled ? (
+          <Button as={Link} href={newGitHubProjectPath(template.name)}>
+            Provision a project
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="button"
+              disabled
+              aria-describedby="provision-unavailable"
+            >
+              Provision a project
+            </Button>
+            <p id="provision-unavailable" className={styles.muted}>
+              Enable the template to provision projects from it.
+            </p>
+          </>
+        )}
+      </div>
 
       <KeyValueList className={styles.metadata} items={metadata} />
 

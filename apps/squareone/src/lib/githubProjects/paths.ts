@@ -6,6 +6,21 @@ import { GITHUB_PROJECT_TEMPLATE_NAME_PATTERN } from '@lsst-sqre/gafaelfawr-clie
 /** The listing of every GitHub project. */
 export const GITHUB_PROJECTS_PATH = '/admin/github-projects';
 
+/** The page that registers a GitHub project, directly or from a template. */
+export const NEW_GITHUB_PROJECT_PATH = `${GITHUB_PROJECTS_PATH}/new`;
+
+/**
+ * The registration page, with the named template preselected through its
+ * `template` query parameter when one is given.
+ */
+export function newGitHubProjectPath(templateName?: string): string {
+  if (!templateName) {
+    return NEW_GITHUB_PROJECT_PATH;
+  }
+  const query = new URLSearchParams({ template: templateName });
+  return `${NEW_GITHUB_PROJECT_PATH}?${query}`;
+}
+
 /** The listing of every GitHub project template. */
 export const GITHUB_PROJECT_TEMPLATES_PATH = `${GITHUB_PROJECTS_PATH}/templates`;
 
@@ -23,6 +38,39 @@ export function githubProjectTemplatePath(name: string): string {
 /** The detail page of the project with this id. */
 export function githubProjectPath(projectId: number): string {
   return `${GITHUB_PROJECTS_PATH}/${projectId}`;
+}
+
+/**
+ * The query parameter that marks a project detail page as reached by
+ * provisioning a repository that had already been provisioned from the same
+ * template, so the page can say that the project already existed.
+ */
+export const ALREADY_PROVISIONED_PARAM = 'provisioned';
+
+/** The value of {@link ALREADY_PROVISIONED_PARAM} that marks it. */
+const ALREADY_PROVISIONED_VALUE = 'existing';
+
+/**
+ * The detail page of a project that provisioning returned unchanged, because
+ * the repository had already been provisioned from the same template: the
+ * page then says so ({@link isAlreadyProvisionedParam}).
+ */
+export function alreadyProvisionedGitHubProjectPath(projectId: number): string {
+  const query = new URLSearchParams({
+    [ALREADY_PROVISIONED_PARAM]: ALREADY_PROVISIONED_VALUE,
+  });
+  return `${githubProjectPath(projectId)}?${query}`;
+}
+
+/**
+ * Whether a detail page's {@link ALREADY_PROVISIONED_PARAM} search parameter,
+ * as a Next.js page receives it, marks the project as already provisioned.
+ */
+export function isAlreadyProvisionedParam(
+  value: string | string[] | undefined
+): boolean {
+  const values = Array.isArray(value) ? value : [value];
+  return values.includes(ALREADY_PROVISIONED_VALUE);
 }
 
 /**

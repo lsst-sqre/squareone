@@ -14,14 +14,12 @@ import { useGitHubProjectActions } from '../../../hooks/useGitHubProjectActions'
 import { useRepertoireUrl } from '../../../hooks/useRepertoireUrl';
 import useRepositoryFilterParam from '../../../hooks/useRepositoryFilterParam';
 import { GITHUB_PROJECTS_API_SCOPE } from '../../../lib/githubProjects/errors';
+import { NEW_GITHUB_PROJECT_PATH } from '../../../lib/githubProjects/paths';
 import styles from './GitHubProjectsPageClient.module.css';
 
 /** Gafaelfawr's guide to GitHub Actions token exchange. */
 const GITHUB_ACTIONS_GUIDE_URL =
   'https://gafaelfawr.lsst.io/user-guide/github-actions.html';
-
-/** The page that registers a project directly. */
-const NEW_PROJECT_URL = '/admin/github-projects/new';
 
 /**
  * No server-side filters: the listing loads every project and the repository
@@ -139,7 +137,7 @@ export default function GitHubProjectsPageClient() {
           refuses the admin, so the button is offered only elsewhere. */}
       {!isNotConfigured && !isForbidden && (
         <div className={styles.toolbar}>
-          <Button as={Link} href={NEW_PROJECT_URL}>
+          <Button as={Link} href={NEW_GITHUB_PROJECT_PATH}>
             Register a GitHub project
           </Button>
         </div>

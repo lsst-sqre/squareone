@@ -122,7 +122,7 @@ The list is sorted by repository and can be re-sorted by any column.
 The filter box narrows the list to the projects whose ``owner/name`` contains the typed text, ignoring case.
 The filter is kept in the URL as the ``q`` query parameter, so a filtered view can be shared or bookmarked: ``/admin/github-projects?q=sqr-`` opens with the filter in place.
 
-The "Register a GitHub project" button opens ``/admin/github-projects/new``, which registers a project directly.
+The "Register a GitHub project" button opens ``/admin/github-projects/new``, which registers a project directly or from a template.
 Only the repository is required.
 The scopes on offer are the environment's configured scopes other than the ``admin:`` and ``user:`` scopes, which Gafaelfawr never grants a project, and a project may have none.
 The workflow, environment and Git ref constraints match any value when left blank, and a blank bot username is derived by Gafaelfawr as ``bot-gh-<owner>-<repo>``.
@@ -135,8 +135,16 @@ For example, ``/admin/github-projects/new?repository=lsst-sqre/sqr-120&scopes=ex
 A ``max_lifetime`` that is not one of the presets opens as Custom.
 A value that can't be parsed, such as a UID that isn't a number, is ignored and leaves its field at the default, and a scope the form doesn't offer is left out, with a note naming it.
 
+The optional "Template" select at the top of the form lists the enabled templates (see below).
+With a template chosen, the form asks only for the repository, description and requested-by, and shows in place of the other fields what the template applies: its owners and repository pattern, its workflow, environment and Git ref constraints, its scopes and its maximum token lifetime.
+Submitting provisions the project from the template, which gives it everything else and has Gafaelfawr derive its bot username; Gafaelfawr, not the form, checks that the repository belongs to one of the template's owners and matches its pattern, and its refusal is shown on the repository field with your input kept.
+Provisioning a repository that was already provisioned from the same template changes nothing: the page goes to the existing project, which says that it already existed.
+Choosing "None" restores the full form for registering directly, with what you had entered in it.
+If the templates can't be loaded, a note says so and the page registers projects directly.
+A ``template`` query parameter preselects a template, so ``/admin/github-projects/new?template=technote`` opens the form for provisioning from ``technote``; a template that doesn't exist or is disabled is ignored, with a note, and the form registers directly.
+
 Each project's repository links to its page, ``/admin/github-projects/<id>``, where a newly registered project also lands.
-The page shows what Gafaelfawr recorded about the project: its id, the repository (linked to GitHub), the bot username (including one Gafaelfawr derived), the repository and owner ids pinned when the repository was set, the template it was provisioned from or "Created directly", whether it is enabled, whom it was requested by, and who created and last modified it, and when.
+The page shows what Gafaelfawr recorded about the project: its id, the repository (linked to GitHub), the bot username (including one Gafaelfawr derived), the repository and owner ids pinned when the repository was set, the template it was provisioned from (linked to the template's page) or "Created directly", whether it is enabled, whom it was requested by, and who created and last modified it, and when.
 
 A workflow snippet follows, with a button to copy it: the GitHub Actions job fragment that obtains a token for the project, with the job's ``permissions`` (``contents: read`` and ``id-token: write``) and a step running `lsst-sqre/gafaelfawr-token-action <https://github.com/lsst-sqre/gafaelfawr-token-action>`__ with this site's ``baseUrl`` as its ``base-url`` input and the project's scopes as its ``scopes`` input (left out when the project has no scopes).
 Beneath the snippet, the page names the workflow file, GitHub environment and Git ref that the job must match, for those the project sets, and says that later steps of the job read the token as ``${{ steps.gafaelfawr.outputs.token }}``.
@@ -172,6 +180,7 @@ A name already in use, an owner GitHub doesn't know, and a lifetime above the en
 
 Each template's name links to its page, ``/admin/github-projects/templates/<name>``, where a newly created template also lands.
 The page shows the template's name, whether it is enabled, its owners with the GitHub ids Gafaelfawr pinned when each was added (so a renamed or reused account is not trusted), how many projects were provisioned from it, and who created and last modified it, and when.
+Its "Provision a project" button opens ``/admin/github-projects/new?template=<name>``, the registration form with the template chosen; while the template is disabled, the button is unavailable.
 Beneath is the same form as for creating, filled in with the template's values, with the name shown but not editable.
 Saving sends Gafaelfawr only the fields you changed, and a field you cleared is cleared; saving with nothing changed sends nothing.
 Edits apply only to projects provisioned from the template afterwards: the projects already provisioned from it keep the settings they were given.

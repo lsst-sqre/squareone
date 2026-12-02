@@ -1,12 +1,17 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  ALREADY_PROVISIONED_PARAM,
+  alreadyProvisionedGitHubProjectPath,
   GITHUB_PROJECT_TEMPLATES_PATH,
   GITHUB_PROJECTS_PATH,
   githubProjectPath,
   githubProjectTemplatePath,
+  isAlreadyProvisionedParam,
   isGitHubProjectTemplateName,
+  NEW_GITHUB_PROJECT_PATH,
   NEW_GITHUB_PROJECT_TEMPLATE_PATH,
+  newGitHubProjectPath,
   parseGitHubProjectId,
 } from './paths';
 
@@ -14,6 +19,55 @@ describe('githubProjectPath', () => {
   test('is the project detail page under the listing', () => {
     expect(GITHUB_PROJECTS_PATH).toBe('/admin/github-projects');
     expect(githubProjectPath(42)).toBe('/admin/github-projects/42');
+  });
+});
+
+describe('alreadyProvisionedGitHubProjectPath', () => {
+  test('is the project detail page, marked as already provisioned', () => {
+    expect(alreadyProvisionedGitHubProjectPath(42)).toBe(
+      `/admin/github-projects/42?${ALREADY_PROVISIONED_PARAM}=existing`
+    );
+  });
+});
+
+describe('isAlreadyProvisionedParam', () => {
+  test('reads the mark alreadyProvisionedGitHubProjectPath sets', () => {
+    const query = new URL(
+      alreadyProvisionedGitHubProjectPath(42),
+      'https://example.org'
+    ).searchParams;
+    expect(
+      isAlreadyProvisionedParam(
+        query.get(ALREADY_PROVISIONED_PARAM) ?? undefined
+      )
+    ).toBe(true);
+  });
+
+  test('reads a repeated parameter', () => {
+    expect(isAlreadyProvisionedParam(['other', 'existing'])).toBe(true);
+  });
+
+  test.each([undefined, '', 'new', []])('ignores %j', (value) => {
+    expect(isAlreadyProvisionedParam(value)).toBe(false);
+  });
+});
+
+describe('newGitHubProjectPath', () => {
+  test('is the registration page under the listing', () => {
+    expect(NEW_GITHUB_PROJECT_PATH).toBe('/admin/github-projects/new');
+    expect(newGitHubProjectPath()).toBe('/admin/github-projects/new');
+  });
+
+  test('preselects a template', () => {
+    expect(newGitHubProjectPath('technote')).toBe(
+      '/admin/github-projects/new?template=technote'
+    );
+  });
+
+  test('encodes the template name', () => {
+    expect(newGitHubProjectPath('a&b c')).toBe(
+      '/admin/github-projects/new?template=a%26b+c'
+    );
   });
 });
 

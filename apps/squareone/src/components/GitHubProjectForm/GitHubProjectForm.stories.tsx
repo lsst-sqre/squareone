@@ -1,3 +1,7 @@
+import {
+  type GitHubProjectTemplate,
+  mockGitHubProjectTemplates,
+} from '@lsst-sqre/gafaelfawr-client';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
@@ -9,6 +13,11 @@ const scopes = [
   { name: 'read:tap', description: 'Query TAP services' },
   { name: 'write:docverse', description: 'Publish documentation' },
 ];
+
+/** Two owners, a repository pattern, a reusable workflow and two scopes. */
+const technote = mockGitHubProjectTemplates.find(
+  (template) => template.name === 'technote'
+) as GitHubProjectTemplate;
 
 const meta = {
   title: 'Components/GitHubProjectForm',
@@ -269,5 +278,82 @@ export const Edit: Story = {
         })
       )
     );
+  },
+};
+
+/**
+ * Provisioning from a template: the form asks only for the repository,
+ * description and requested-by, and shows what the template applies in place
+ * of the other fields.
+ */
+export const FromTemplate: Story = {
+  args: {
+    template: technote,
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole('textbox', { name: /^bot username/i })
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('region', { name: /technote template/i })
+    ).toBeInTheDocument();
+
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: /^repository/i }),
+      'lsst-sqre/sqr-120'
+    );
+    await expect(
+      canvas.getByRole('textbox', { name: /^repository/i })
+    ).toHaveAccessibleDescription(/bot-gh-lsst-sqre-sqr-120/);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Provision project' })
+    );
+
+    await waitFor(() =>
+      expect(args.onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repository: 'lsst-sqre/sqr-120',
+          requested_by: 'gafaelfawr:vera',
+        })
+      )
+    );
+  },
+};
+
+/**
+ * Gafaelfawr's refusal of a repository the template does not allow is shown
+ * on the repository, with the admin's input kept.
+ */
+export const FromTemplateRepositoryNotAllowed: Story = {
+  args: {
+    template: technote,
+    defaultValues: {
+      repository: 'lsst/sqr-120',
+      requested_by: 'gafaelfawr:vera',
+    },
+    onSubmit: fn(async () => {
+      throw new GitHubProjectFailureError({
+        message:
+          'Repository lsst/sqr-120 is not allowed by GitHub project template technote',
+        field: 'repository',
+        retryable: false,
+      });
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Provision project' })
+    );
+
+    const repository = canvas.getByRole('textbox', { name: /^repository/i });
+    await waitFor(() =>
+      expect(repository).toHaveAccessibleDescription(
+        expect.stringContaining('is not allowed by GitHub project template')
+      )
+    );
+    await expect(repository).toHaveValue('lsst/sqr-120');
   },
 };

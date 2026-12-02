@@ -7,6 +7,7 @@ import {
   githubProjectScopeOptions,
   toGitHubProjectCreate,
   toGitHubProjectFormValues,
+  toGitHubProjectProvision,
   toGitHubProjectUpdate,
 } from './formValues';
 
@@ -278,6 +279,55 @@ describe('toGitHubProjectCreate', () => {
     expect(body).not.toHaveProperty('uid');
     expect(body).not.toHaveProperty('gid');
     expect(body).not.toHaveProperty('groups');
+  });
+});
+
+describe('toGitHubProjectProvision', () => {
+  test('sends the repository, description and requested-by, trimmed', () => {
+    expect(
+      toGitHubProjectProvision(
+        values({
+          repository: ' lsst-sqre/sqr-120 ',
+          description: ' Docs for SQR-120 ',
+          requested_by: ' gafaelfawr:vera ',
+        })
+      )
+    ).toEqual({
+      repository: 'lsst-sqre/sqr-120',
+      description: 'Docs for SQR-120',
+      requested_by: 'gafaelfawr:vera',
+    });
+  });
+
+  test('leaves out a blank description and a cleared requested-by', () => {
+    expect(
+      toGitHubProjectProvision(
+        values({
+          repository: 'lsst-sqre/sqr-120',
+          description: '  ',
+          requested_by: '',
+        })
+      )
+    ).toEqual({ repository: 'lsst-sqre/sqr-120' });
+  });
+
+  test('sends none of the fields the template sets', () => {
+    expect(
+      toGitHubProjectProvision(
+        values({
+          repository: 'lsst-sqre/sqr-120',
+          username: 'bot-gh-docs',
+          workflow: '.github/workflows/ci.yaml',
+          environment: 'production',
+          ref: 'refs/heads/main',
+          scopes: ['exec:linkcheck'],
+          max_lifetime: { type: 'preset', seconds: 1800 },
+          uid: '90000',
+          gid: '90001',
+          groups: 'g_docs:1001',
+        })
+      )
+    ).toEqual({ repository: 'lsst-sqre/sqr-120' });
   });
 });
 

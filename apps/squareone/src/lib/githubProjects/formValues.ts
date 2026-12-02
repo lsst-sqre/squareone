@@ -6,6 +6,7 @@ import type {
   Scope as GafaelfawrScope,
   GitHubProject,
   GitHubProjectCreate,
+  GitHubProjectProvision,
   GitHubProjectUpdate,
 } from '@lsst-sqre/gafaelfawr-client';
 
@@ -206,6 +207,33 @@ export function toGitHubProjectCreate(
   };
 
   for (const field of ['requested_by', 'username'] as const) {
+    const value = values[field].trim();
+    if (value !== '') {
+      body[field] = value;
+    }
+  }
+
+  return body;
+}
+
+/**
+ * The body of `POST /auth/api/v1/github/project-templates/{name}/projects`
+ * for the form's values, when the project is provisioned from a template.
+ *
+ * Only the repository, description and requested-by can be chosen: the
+ * template sets every other field, and Gafaelfawr derives the bot username
+ * from the repository, so whatever the form's other fields hold is not sent.
+ * The repository is trimmed; the description and requested-by are trimmed
+ * and sent only when set, so a cleared requested-by is recorded as unset.
+ */
+export function toGitHubProjectProvision(
+  values: GitHubProjectFormValues
+): GitHubProjectProvision {
+  const body: GitHubProjectProvision = {
+    repository: values.repository.trim(),
+  };
+
+  for (const field of ['description', 'requested_by'] as const) {
     const value = values[field].trim();
     if (value !== '') {
       body[field] = value;

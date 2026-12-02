@@ -1,9 +1,11 @@
 import type {
   GitHubProject,
+  GitHubProjectTemplate,
   LoginInfo,
   UseCreateGitHubProjectReturn,
+  UseProvisionGitHubProjectReturn,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -14,12 +16,14 @@ import {
 import type { AdminPageScopes } from '../../../../lib/config/adminPageScopes';
 import NewGitHubProjectPageClient from './NewGitHubProjectPageClient';
 
-// Only the hook that reaches the network is mocked; the error class and
+// Only the hooks that reach the network are mocked; the error class and
 // `toGafaelfawrErrorInfo` stay real so the page's status branching is
 // exercised the same way it is in the app.
 vi.mock('@lsst-sqre/gafaelfawr-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@lsst-sqre/gafaelfawr-client')>()),
   useCreateGitHubProject: vi.fn(),
+  useGitHubProjectTemplates: vi.fn(),
+  useProvisionGitHubProject: vi.fn(),
 }));
 
 vi.mock('../../../../hooks/useLoginInfo', () => ({
@@ -45,7 +49,10 @@ vi.mock('next/navigation', () => ({
 import {
   GafaelfawrError,
   mockGitHubProjects,
+  mockGitHubProjectTemplates,
   useCreateGitHubProject,
+  useGitHubProjectTemplates,
+  useProvisionGitHubProject,
 } from '@lsst-sqre/gafaelfawr-client';
 import { useLoginInfo } from '../../../../hooks/useLoginInfo';
 
@@ -108,8 +115,58 @@ function mockCreate(
   return createGitHubProject;
 }
 
+/**
+ * Point the templates listing at a given outcome: by default the mock
+ * templates, of which technote and times-square are enabled and legacy-docs
+ * is disabled. Returns the listing's refetch spy.
+ */
+function mockTemplates(
+  overrides: Partial<ReturnType<typeof useGitHubProjectTemplates>> = {}
+) {
+  const refetch = vi.fn();
+  vi.mocked(useGitHubProjectTemplates).mockReturnValue({
+    templates: mockGitHubProjectTemplates,
+    isLoading: false,
+    isPending: false,
+    error: null,
+    isNotConfigured: false,
+    refetch,
+    invalidate: vi.fn(),
+    ...overrides,
+  });
+  return refetch;
+}
+
+/** Point the provisioning hook at a given outcome and return its spy. */
+function mockProvision(
+  impl: UseProvisionGitHubProjectReturn['provisionGitHubProject'] = async () => ({
+    project: { ...createdProject, template: 'technote' },
+    created: true,
+  })
+) {
+  const provisionGitHubProject = vi.fn(impl);
+  vi.mocked(useProvisionGitHubProject).mockReturnValue({
+    provisionGitHubProject,
+    isProvisioning: false,
+    error: null,
+    reset: vi.fn(),
+  });
+  return provisionGitHubProject;
+}
+
 function field(name: RegExp) {
   return screen.getByRole('textbox', { name });
+}
+
+/** The template select, named by its choice. */
+function templateSelect() {
+  return screen.getByRole('combobox', { name: /^template/i });
+}
+
+/** Choose a template, or "None", from the template select. */
+async function chooseTemplate(name: string | RegExp) {
+  await userEvent.click(templateSelect());
+  await userEvent.click(await screen.findByRole('option', { name }));
 }
 
 /** Fill in the repository and one scope, and submit. */
@@ -130,6 +187,8 @@ describe('NewGitHubProjectPageClient', () => {
     mockConfig();
     mockLogin();
     mockCreate();
+    mockTemplates();
+    mockProvision();
   });
 
   test('renders the heading and the registration form', () => {
@@ -148,6 +207,12 @@ describe('NewGitHubProjectPageClient', () => {
     render(<NewGitHubProjectPageClient />);
 
     expect(useCreateGitHubProject).toHaveBeenCalledWith(
+      'https://example.org/repertoire'
+    );
+    expect(useProvisionGitHubProject).toHaveBeenCalledWith(
+      'https://example.org/repertoire'
+    );
+    expect(useGitHubProjectTemplates).toHaveBeenCalledWith(
       'https://example.org/repertoire'
     );
   });
@@ -510,6 +575,376 @@ describe('NewGitHubProjectPageClient', () => {
       expect(
         screen.queryByText(/this link asked for/i)
       ).not.toBeInTheDocument();
+    });
+  });
+
+  describe('from a template', () => {
+    function seed(query: string) {
+      mockSearchParams = new URLSearchParams(query);
+    }
+
+    async function provision() {
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Provision project' })
+      );
+    }
+
+    test('starts with no template, registering directly', () => {
+      render(<NewGitHubProjectPageClient />);
+
+      expect(templateSelect()).toHaveTextContent(/none/i);
+      expect(
+        screen.getByRole('button', { name: /register project/i })
+      ).toBeInTheDocument();
+    });
+
+    test('offers the enabled templates only', async () => {
+      render(<NewGitHubProjectPageClient />);
+
+      await userEvent.click(templateSelect());
+
+      expect(
+        (await screen.findAllByRole('option')).map(
+          (option) => option.textContent
+        )
+      ).toEqual([expect.stringMatching(/none/i), 'technote', 'times-square']);
+    });
+
+    test('reduces the form to the repository, description and requested-by', async () => {
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+
+      expect(screen.getAllByRole('textbox').map((input) => input.id)).toEqual([
+        'github-project-repository',
+        'github-project-description',
+        'github-project-requested-by',
+      ]);
+      expect(field(/^requested by/i)).toHaveValue('gafaelfawr:vera');
+      expect(
+        screen.getByRole('region', { name: /technote template/i })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    });
+
+    test('names the template summary after the chosen template', async () => {
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('times-square');
+
+      expect(
+        within(
+          screen.getByRole('region', { name: /times-square template/i })
+        ).getByText('production')
+      ).toBeInTheDocument();
+    });
+
+    test('provisions the project and goes to its page', async () => {
+      const createGitHubProject = mockCreate();
+      const provisionGitHubProject = mockProvision();
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/admin/github-projects/42')
+      );
+      expect(provisionGitHubProject).toHaveBeenCalledWith('technote', {
+        repository: 'lsst-sqre/sqr-120',
+        requested_by: 'gafaelfawr:vera',
+      });
+      expect(createGitHubProject).not.toHaveBeenCalled();
+    });
+
+    test('goes to a project that already existed, marked to say so', async () => {
+      mockProvision(async () => ({
+        project: { ...createdProject, template: 'technote' },
+        created: false,
+      }));
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith(
+          '/admin/github-projects/42?provisioned=existing'
+        )
+      );
+    });
+
+    test('shows a repository the template does not allow on the field, keeping the input', async () => {
+      mockProvision(async () => {
+        throw new GafaelfawrError(
+          'Repository lsst/sqr-120 is not allowed by GitHub project template technote',
+          422,
+          undefined,
+          {
+            errorType: 'repository_not_allowed',
+            loc: ['body', 'repository'],
+          }
+        );
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst/sqr-120');
+      await userEvent.type(field(/^description/i), 'Docs for SQR-120');
+      await provision();
+
+      await waitFor(() =>
+        expect(field(/^repository/i)).toHaveAccessibleDescription(
+          expect.stringContaining('is not allowed by GitHub project template')
+        )
+      );
+      expect(field(/^repository/i)).toHaveValue('lsst/sqr-120');
+      expect(field(/^description/i)).toHaveValue('Docs for SQR-120');
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    test('shows an unknown repository on the field', async () => {
+      mockProvision(async () => {
+        throw new GafaelfawrError(
+          'Repository lsst-sqre/does-not-exist not found on GitHub',
+          422,
+          undefined,
+          { errorType: 'unknown_repository', loc: ['body', 'repository'] }
+        );
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/does-not-exist');
+      await provision();
+
+      await waitFor(() =>
+        expect(field(/^repository/i)).toHaveAccessibleDescription(
+          expect.stringContaining('not found on GitHub')
+        )
+      );
+    });
+
+    test('shows an overlap with another project on the repository', async () => {
+      mockProvision(async () => {
+        throw new GafaelfawrError(
+          'Constraints overlap GitHub project 3 for lsst-sqre/sqr-120',
+          409,
+          undefined,
+          { errorType: 'github_project_overlap', loc: ['body', 'repository'] }
+        );
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      await waitFor(() =>
+        expect(field(/^repository/i)).toHaveAccessibleDescription(
+          expect.stringContaining('Constraints overlap GitHub project 3')
+        )
+      );
+    });
+
+    test('shows a derived username already in use above the form', async () => {
+      mockProvision(async () => {
+        throw new GafaelfawrError(
+          'Username bot-gh-lsst-sqre-sqr-120 is already used by GitHub project 3',
+          409,
+          undefined,
+          { errorType: 'duplicate_username', loc: ['body', 'username'] }
+        );
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      expect(
+        await screen.findByText(/is already used by GitHub project 3/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText('Failed to provision the project.')
+      ).toBeInTheDocument();
+    });
+
+    test('says how to go on when the template has been disabled', async () => {
+      mockProvision(async () => {
+        throw new GafaelfawrError(
+          'GitHub project template technote is disabled',
+          409,
+          undefined,
+          { errorType: 'template_disabled', loc: ['path', 'name'] }
+        );
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      expect(
+        await screen.findByText(/technote is disabled\. enable it/i)
+      ).toBeInTheDocument();
+      expect(field(/^repository/i)).toHaveValue('lsst-sqre/sqr-120');
+    });
+
+    test('says nothing changed when GitHub is unavailable, and retries', async () => {
+      const provisionGitHubProject = vi
+        .fn<UseProvisionGitHubProjectReturn['provisionGitHubProject']>()
+        .mockRejectedValueOnce(
+          new GafaelfawrError(
+            'GitHub lookup failed, retry later',
+            502,
+            undefined,
+            { errorType: 'github_unavailable' }
+          )
+        )
+        .mockResolvedValueOnce({ project: createdProject, created: true });
+      mockProvision(provisionGitHubProject);
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      expect(
+        await screen.findByText(/nothing was changed/i)
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /try again/i }));
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/admin/github-projects/42')
+      );
+      expect(provisionGitHubProject).toHaveBeenCalledTimes(2);
+    });
+
+    test('restores the full direct form when the template is cleared', async () => {
+      const createGitHubProject = mockCreate();
+      const provisionGitHubProject = mockProvision();
+      render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await chooseTemplate(/none/i);
+
+      expect(field(/^workflow/i)).toBeInTheDocument();
+      expect(field(/^repository/i)).toHaveValue('lsst-sqre/sqr-120');
+      await userEvent.click(
+        screen.getByRole('button', { name: /register project/i })
+      );
+      await waitFor(() => expect(createGitHubProject).toHaveBeenCalled());
+      expect(provisionGitHubProject).not.toHaveBeenCalled();
+    });
+
+    test('preselects the template a link names', () => {
+      seed('template=technote&repository=lsst-sqre/sqr-120');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(templateSelect()).toHaveTextContent('technote');
+      expect(
+        screen.getByRole('region', { name: /technote template/i })
+      ).toBeInTheDocument();
+      expect(field(/^repository/i)).toHaveValue('lsst-sqre/sqr-120');
+    });
+
+    test.each([['legacy-docs'], ['no-such-template']])(
+      'registers directly when the link names %s, saying why',
+      (name) => {
+        seed(`template=${name}`);
+        render(<NewGitHubProjectPageClient />);
+
+        expect(templateSelect()).toHaveTextContent(/none/i);
+        expect(
+          screen.getByRole('button', { name: /register project/i })
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText(/no enabled template is named/i)
+        ).toHaveTextContent(name);
+      }
+    );
+
+    test('waits for the templates before showing the form for a linked template', () => {
+      seed('template=technote');
+      mockTemplates({ templates: undefined, isLoading: true, isPending: true });
+      render(<NewGitHubProjectPageClient />);
+
+      expect(
+        screen.getByText('Loading the technote template…')
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    test('offers the direct form while the templates load', () => {
+      mockTemplates({ templates: undefined, isLoading: true, isPending: true });
+      render(<NewGitHubProjectPageClient />);
+
+      expect(templateSelect()).toBeDisabled();
+      expect(field(/^repository/i)).toBeEnabled();
+    });
+
+    test('registers directly when the templates fail to load, saying why', async () => {
+      const refetch = mockTemplates({
+        templates: undefined,
+        error: new GafaelfawrError('Service unavailable', 503),
+      });
+      seed('template=technote');
+      render(<NewGitHubProjectPageClient />);
+
+      expect(
+        screen.queryByRole('combobox', { name: /^template/i })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/templates could not be loaded/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /register project/i })
+      ).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: /reload templates/i })
+      );
+      expect(refetch).toHaveBeenCalled();
+    });
+
+    test('offers no retry when Gafaelfawr refuses the templates', () => {
+      mockTemplates({
+        templates: undefined,
+        error: new GafaelfawrError('Permission denied', 403),
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      expect(
+        screen.getByText(/templates could not be loaded/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /reload templates/i })
+      ).not.toBeInTheDocument();
+    });
+
+    test('says when no template is enabled', () => {
+      mockTemplates({
+        templates: mockGitHubProjectTemplates.filter(
+          (template) => !template.enabled
+        ),
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      expect(templateSelect()).toBeDisabled();
+      expect(templateSelect()).toHaveAccessibleDescription(
+        /no template is enabled/i
+      );
+    });
+
+    test('disables the template select without the configured scope', () => {
+      mockLogin({ loginInfo: { ...mockLoginInfo, scopes: ['exec:admin'] } });
+      render(<NewGitHubProjectPageClient />);
+
+      expect(templateSelect()).toBeDisabled();
     });
   });
 

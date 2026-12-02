@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   describeGitHubProjectActionFailure,
   describeGitHubProjectFailure,
+  describeGitHubProjectProvisionFailure,
   describeGitHubProjectTemplateActionFailure,
   GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
   GITHUB_PROJECTS_API_SCOPE,
@@ -272,5 +273,69 @@ describe('describeGitHubProjectTemplateActionFailure', () => {
     expect(describeGitHubProjectTemplateActionFailure(error)).toContain(
       GITHUB_PROJECTS_API_SCOPE
     );
+  });
+});
+
+describe('describeGitHubProjectProvisionFailure', () => {
+  test('says how to go on when the template is disabled', () => {
+    const error = new GafaelfawrError(
+      'GitHub project template technote is disabled',
+      409,
+      undefined,
+      { errorType: 'template_disabled', loc: ['path', 'name'] }
+    );
+
+    expect(describeGitHubProjectProvisionFailure(error, 'technote')).toEqual({
+      message:
+        "GitHub project template technote is disabled. Enable it on the template's page, or choose another template.",
+      field: null,
+      retryable: false,
+    });
+  });
+
+  test('says the template is gone on a 404', () => {
+    const error = new GafaelfawrError(
+      'GitHub project template technote not found',
+      404
+    );
+
+    expect(describeGitHubProjectProvisionFailure(error, 'technote')).toEqual({
+      message:
+        'The technote template no longer exists. It may have been deleted by another administrator. Choose another template, or register the project directly.',
+      field: null,
+      retryable: false,
+    });
+  });
+
+  test('puts a repository the template does not allow on the repository field', () => {
+    const error = new GafaelfawrError(
+      'Repository lsst/sqr-120 is not allowed by GitHub project template technote',
+      422,
+      undefined,
+      { errorType: 'repository_not_allowed', loc: ['body', 'repository'] }
+    );
+
+    expect(describeGitHubProjectProvisionFailure(error, 'technote')).toEqual({
+      message:
+        'Repository lsst/sqr-120 is not allowed by GitHub project template technote',
+      field: 'repository',
+      retryable: false,
+    });
+  });
+
+  test('says nothing was changed when GitHub is unavailable', () => {
+    const error = new GafaelfawrError(
+      'GitHub lookup failed, retry later',
+      502,
+      undefined,
+      { errorType: 'github_unavailable' }
+    );
+
+    expect(describeGitHubProjectProvisionFailure(error, 'technote')).toEqual({
+      message:
+        'Gafaelfawr could not reach GitHub to look up the repository, so nothing was changed. Try again in a few minutes.',
+      field: null,
+      retryable: true,
+    });
   });
 });

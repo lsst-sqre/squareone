@@ -41,6 +41,18 @@
   color: var(--rsd-component-text-secondary-color);
 }
 
+/* The "Provision a project" button, and why it is unavailable when it is. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sqo-space-xs) var(--sqo-space-sm);
+}
+
+.toolbar p {
+  margin: 0;
+}
+
 .section {
   display: flex;
   flex-direction: column;

@@ -202,3 +202,36 @@ export function describeGitHubProjectTemplateActionFailure(
   }
   return message;
 }
+
+/**
+ * Turn a failed provisioning of a GitHub project from a template into what
+ * the registration form should show, as {@link describeGitHubProjectFailure}
+ * does for a direct registration.
+ *
+ * A 404 on the provisioning route means the template is gone: the page only
+ * offers templates it has just loaded, so the environment does have token
+ * exchange. Gafaelfawr's 409 `template_disabled` is followed by what the
+ * admin can do about it. Its refusals of the repository (422
+ * `repository_not_allowed` or `unknown_repository`, a 409 overlap) go on the
+ * repository field through their `loc`, and a 502 `github_unavailable` says
+ * that nothing was changed, as for a direct registration.
+ *
+ * @param error - Anything thrown by the provisioning mutation
+ * @param templateName - The template the project was provisioned from
+ */
+export function describeGitHubProjectProvisionFailure(
+  error: unknown,
+  templateName: string
+): GitHubProjectFailure {
+  const failure = describeGitHubProjectFailure(error, {
+    notFound: `The ${templateName} template no longer exists. It may have been deleted by another administrator. Choose another template, or register the project directly.`,
+  });
+  const { status, errorType } = toGafaelfawrErrorInfo(error);
+  if (status === 409 && errorType === 'template_disabled') {
+    return {
+      ...failure,
+      message: `${asSentence(failure.message)} Enable it on the template's page, or choose another template.`,
+    };
+  }
+  return failure;
+}
