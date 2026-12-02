@@ -38,6 +38,7 @@ import {
 } from '../../../../../lib/githubProjects/formValues';
 import {
   GITHUB_PROJECT_TEMPLATES_PATH,
+  githubProjectTemplateProjectsPath,
   isGitHubProjectTemplateName,
   newGitHubProjectPath,
 } from '../../../../../lib/githubProjects/paths';
@@ -201,8 +202,9 @@ function TemplateEditSection({
  *
  * Holds a template's life after creation: what Gafaelfawr recorded about it
  * (its owners with the GitHub ids pinned when each was added, who created and
- * last changed it), how many projects were provisioned from it, an edit
- * form, disabling or enabling it, and deleting it.
+ * last changed it), how many projects were provisioned from it (linked to
+ * the listing of those projects), an edit form, disabling or enabling it, and
+ * deleting it.
  *
  * A "Provision a project" button opens the registration page with the
  * template preselected. Gafaelfawr refuses to provision from a disabled
@@ -444,9 +446,13 @@ export default function GitHubProjectTemplateDetailPageClient({
     {
       key: 'Projects',
       value:
-        projectCount === undefined
-          ? EMPTY_VALUE
-          : formatProjectCount(projectCount),
+        projectCount === undefined ? (
+          EMPTY_VALUE
+        ) : (
+          <Link href={githubProjectTemplateProjectsPath(template.name)}>
+            {formatProjectCount(projectCount)}
+          </Link>
+        ),
     },
     { key: 'Created', value: formatUtcTimestamp(template.created) },
     { key: 'Created by', value: template.created_by },

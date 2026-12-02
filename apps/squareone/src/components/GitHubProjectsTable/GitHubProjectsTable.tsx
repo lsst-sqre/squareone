@@ -20,7 +20,10 @@ import {
   useState,
 } from 'react';
 
-import { githubProjectPath } from '../../lib/githubProjects/paths';
+import {
+  githubProjectPath,
+  githubProjectTemplatePath,
+} from '../../lib/githubProjects/paths';
 import { filterProjectsByRepository } from '../../lib/githubProjects/repositoryFilter';
 import { shortenWorkflow } from '../../lib/githubProjects/workflow';
 import { formatUtcTimestamp } from '../../lib/utils/dateFormatters';
@@ -41,6 +44,13 @@ export type GitHubProjectsTableProps = {
   filter: string;
   /** Called with the filter box's new value on every change. */
   onFilterChange: (filter: string) => void;
+  /**
+   * What the table says when there are no projects at all, such as a listing
+   * of one template's projects saying that none were provisioned from it.
+   * Defaults to saying that no projects are registered in this environment.
+   * (A filter that rules out every project has its own message.)
+   */
+  emptyMessage?: string;
   /**
    * Disable a project, once the admin has confirmed its row's "Disable"
    * action. Resolve once Gafaelfawr has disabled it, or reject with an
@@ -64,6 +74,10 @@ export type GitHubProjectsTableProps = {
    */
   onDeleteProject?: (project: GitHubProject) => Promise<void>;
 };
+
+/** The empty state of a listing of every project. */
+const NO_PROJECTS_MESSAGE =
+  'No GitHub projects are registered in this environment yet.';
 
 /** A row action that asks for confirmation first. */
 type ConfirmedAction = 'disable' | 'delete';
@@ -301,7 +315,11 @@ function ProjectDetail({
         {project.template ? (
           <div className={styles.fact}>
             <dt>Template</dt>
-            <dd>{project.template}</dd>
+            <dd>
+              <Link href={githubProjectTemplatePath(project.template)}>
+                {project.template}
+              </Link>
+            </dd>
           </div>
         ) : null}
       </dl>
@@ -322,7 +340,8 @@ function formatCount(shown: number, total: number, filtered: boolean): string {
  * the project's page, with a "Disabled" badge when it no longer matches any
  * workflow run), the workflow
  * it is constrained to, and when it was registered, over a full-width detail
- * row with its description, scopes and any environment, ref or template.
+ * row with its description, scopes and any environment, ref or template (a
+ * link to the template's page).
  *
  * Gafaelfawr returns every project in one response, so both the sort (by
  * repository, ascending, to start with) and the repository filter work over
@@ -352,6 +371,7 @@ export default function GitHubProjectsTable({
   projects,
   filter,
   onFilterChange,
+  emptyMessage = NO_PROJECTS_MESSAGE,
   onDisableProject,
   onEnableProject,
   onDeleteProject,
@@ -556,7 +576,7 @@ export default function GitHubProjectsTable({
             <span ref={emptyMessageRef} tabIndex={-1}>
               {filtered
                 ? `No projects match “${filter.trim()}”.`
-                : 'No GitHub projects are registered in this environment yet.'}
+                : emptyMessage}
             </span>
           }
           renderDetailRow={(project) => (

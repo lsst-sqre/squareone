@@ -135,11 +135,39 @@ describe('GitHubProjectTemplatesTable', () => {
     expect(cellsOf('times-square')[3]).toBe('0');
   });
 
+  test('links each count to the projects provisioned from the template', () => {
+    renderTable({ projectCounts: new Map([['technote', 4]]) });
+
+    expect(
+      within(rowOf('technote')).getByRole('link', {
+        name: '4 projects provisioned from technote',
+      })
+    ).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates/technote/projects'
+    );
+    // A count of zero still opens the (empty) listing, which offers to
+    // provision the first project.
+    expect(
+      within(rowOf('times-square')).getByRole('link', {
+        name: '0 projects provisioned from times-square',
+      })
+    ).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates/times-square/projects'
+    );
+  });
+
   test('leaves the counts blank when they are not known', () => {
     renderTable({ projectCounts: undefined });
 
     for (const name of ['technote', 'times-square', 'legacy-docs']) {
       expect(cellsOf(name)[3]).toBe('');
+      expect(
+        within(rowOf(name)).queryByRole('link', {
+          name: /projects provisioned/,
+        })
+      ).not.toBeInTheDocument();
     }
   });
 

@@ -257,6 +257,19 @@ describe('GitHubProjectTemplateDetailPageClient', () => {
       expect(metadataValue('Projects')).toHaveTextContent('2 projects');
     });
 
+    test('links the count to the projects provisioned from it', () => {
+      renderPage();
+
+      expect(
+        within(metadataValue('Projects')).getByRole('link', {
+          name: '2 projects',
+        })
+      ).toHaveAttribute(
+        'href',
+        '/admin/github-projects/templates/technote/projects'
+      );
+    });
+
     test('counts none for a template without projects', () => {
       mockQuery(legacyDocs);
       renderPage('legacy-docs');
@@ -272,6 +285,9 @@ describe('GitHubProjectTemplateDetailPageClient', () => {
       renderPage();
 
       expect(metadataValue('Projects')).toHaveTextContent('—');
+      expect(
+        within(metadataValue('Projects')).queryByRole('link')
+      ).not.toBeInTheDocument();
       // The template itself still shows.
       expect(metadataValue('Status')).toHaveTextContent('Enabled');
     });
