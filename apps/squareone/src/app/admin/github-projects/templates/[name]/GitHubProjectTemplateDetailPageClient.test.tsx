@@ -292,6 +292,30 @@ describe('GitHubProjectTemplateDetailPageClient', () => {
     });
   });
 
+  describe('provisioning', () => {
+    test('links to registering a project from the template', () => {
+      renderPage();
+
+      expect(
+        screen.getByRole('link', { name: 'Provision a project' })
+      ).toHaveAttribute('href', '/admin/github-projects/new?template=technote');
+    });
+
+    test('offers no provisioning from a disabled template, saying why', () => {
+      mockQuery(legacyDocs);
+      renderPage(legacyDocs.name);
+
+      expect(
+        screen.queryByRole('link', { name: 'Provision a project' })
+      ).not.toBeInTheDocument();
+      const button = screen.getByRole('button', {
+        name: 'Provision a project',
+      });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(/enable the template/i);
+    });
+  });
+
   describe('load failures', () => {
     test('treats a name no template can have as not found, without asking', () => {
       renderPage('Not A Template');

@@ -11,8 +11,17 @@ vi.mock('../../../../lib/config/rsc', () => ({
 // about the detail flows (covered by GitHubProjectDetailPageClient's own
 // tests).
 vi.mock('./GitHubProjectDetailPageClient', () => ({
-  default: ({ projectId }: { projectId: string }) => (
-    <div>GitHub project detail body for {projectId}</div>
+  default: ({
+    projectId,
+    alreadyProvisioned,
+  }: {
+    projectId: string;
+    alreadyProvisioned?: boolean;
+  }) => (
+    <div>
+      GitHub project detail body for {projectId}
+      {alreadyProvisioned ? ', already provisioned' : ''}
+    </div>
   ),
 }));
 
@@ -49,7 +58,10 @@ function makeConfig(overrides: Partial<StaticConfig> = {}): StaticConfig {
   } as StaticConfig;
 }
 
-async function renderPageWithScopes(scopes: string[]) {
+async function renderPageWithScopes(
+  scopes: string[],
+  searchParams: Record<string, string | string[] | undefined> = {}
+) {
   vi.mocked(useStaticConfig).mockReturnValue(
     makeConfig() as AppConfigContextValue
   );
@@ -72,7 +84,10 @@ async function renderPageWithScopes(scopes: string[]) {
   });
 
   render(
-    await GitHubProjectDetailPage({ params: Promise.resolve({ id: '42' }) })
+    await GitHubProjectDetailPage({
+      params: Promise.resolve({ id: '42' }),
+      searchParams: Promise.resolve(searchParams),
+    })
   );
 }
 
@@ -102,6 +117,14 @@ describe('GitHubProjectDetailPage scope gate', () => {
 
     expect(
       screen.getByText('GitHub project detail body for 42')
+    ).toBeInTheDocument();
+  });
+
+  test('tells the page that provisioning found the project already there', async () => {
+    await renderPageWithScopes(['admin:token'], { provisioned: 'existing' });
+
+    expect(
+      screen.getByText('GitHub project detail body for 42, already provisioned')
     ).toBeInTheDocument();
   });
 

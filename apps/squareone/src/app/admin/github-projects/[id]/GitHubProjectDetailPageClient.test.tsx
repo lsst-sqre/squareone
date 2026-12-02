@@ -150,8 +150,16 @@ function lastQueryEnabled() {
   return vi.mocked(useGitHubProject).mock.lastCall?.[2]?.enabled;
 }
 
-function renderPage(projectId = String(phalanx.id)) {
-  return render(<GitHubProjectDetailPageClient projectId={projectId} />);
+function renderPage(
+  projectId = String(phalanx.id),
+  { alreadyProvisioned = false }: { alreadyProvisioned?: boolean } = {}
+) {
+  return render(
+    <GitHubProjectDetailPageClient
+      projectId={projectId}
+      alreadyProvisioned={alreadyProvisioned}
+    />
+  );
 }
 
 function field(name: RegExp) {
@@ -220,14 +228,38 @@ describe('GitHubProjectDetailPageClient', () => {
       expect(metadataValue('Modified by')).toHaveTextContent('vera');
     });
 
-    test('names the template a project was provisioned from', () => {
+    test('links the template a project was provisioned from', () => {
       mockQuery(mockProject(1));
       renderPage('1');
 
-      expect(metadataValue('Template')).toHaveTextContent('technote');
+      expect(
+        within(metadataValue('Template')).getByRole('link', {
+          name: 'technote',
+        })
+      ).toHaveAttribute('href', '/admin/github-projects/templates/technote');
       expect(metadataValue('Requested by')).toHaveTextContent(
         'slack:U024BE7LH'
       );
+    });
+
+    test('says when provisioning found the project already there', () => {
+      mockQuery(mockProject(1));
+      renderPage('1', { alreadyProvisioned: true });
+
+      expect(
+        screen.getByText(
+          /had already been provisioned from the technote template/i
+        )
+      ).toBeInTheDocument();
+    });
+
+    test('says nothing of provisioning otherwise', () => {
+      mockQuery(mockProject(1));
+      renderPage('1');
+
+      expect(
+        screen.queryByText(/had already been provisioned/i)
+      ).not.toBeInTheDocument();
     });
 
     test('shows a disabled project as disabled', () => {

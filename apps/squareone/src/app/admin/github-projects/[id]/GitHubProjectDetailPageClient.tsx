@@ -44,6 +44,7 @@ import {
 } from '../../../../lib/githubProjects/formValues';
 import {
   GITHUB_PROJECTS_PATH,
+  githubProjectTemplatePath,
   parseGitHubProjectId,
 } from '../../../../lib/githubProjects/paths';
 import { formatUtcTimestamp } from '../../../../lib/utils/dateFormatters';
@@ -55,6 +56,12 @@ export type GitHubProjectDetailPageClientProps = {
    * integer names no project, and is shown as not found without a request.
    */
   projectId: string;
+  /**
+   * Whether the admin arrived from provisioning a repository that had already
+   * been provisioned from the same template (Gafaelfawr's 200), so the page
+   * says that this project already existed and nothing was changed.
+   */
+  alreadyProvisioned?: boolean;
 };
 
 /** Placeholder for a metadata field Gafaelfawr left null. */
@@ -202,11 +209,16 @@ function ProjectEditSection({
  * gate, so it names the scope the API wants; anything else may succeed on a
  * second try, so it offers a retry.
  *
+ * Provisioning a repository already provisioned from the same template lands
+ * here with `alreadyProvisioned`, and the page then says that the project
+ * already existed.
+ *
  * The page sits behind the `githubProjects` page-scope gate applied by
  * `page.tsx`.
  */
 export default function GitHubProjectDetailPageClient({
   projectId: projectIdSegment,
+  alreadyProvisioned = false,
 }: GitHubProjectDetailPageClientProps) {
   const router = useRouter();
   const repertoireUrl = useRepertoireUrl();
@@ -399,7 +411,11 @@ export default function GitHubProjectDetailPageClient({
     { key: 'Owner ID', value: <code>{project.repository_owner_id}</code> },
     {
       key: 'Template',
-      value: project.template ?? (
+      value: project.template ? (
+        <Link href={githubProjectTemplatePath(project.template)}>
+          {project.template}
+        </Link>
+      ) : (
         <span className={styles.muted}>Created directly</span>
       ),
     },
@@ -426,6 +442,15 @@ export default function GitHubProjectDetailPageClient({
     <div className={styles.container}>
       {backLink}
       <h1 className={styles.heading}>{project.repository}</h1>
+      {alreadyProvisioned && project.template ? (
+        <Note type="info">
+          <p>
+            This repository had already been provisioned from the{' '}
+            {project.template} template, so Gafaelfawr changed nothing and
+            returned the existing project.
+          </p>
+        </Note>
+      ) : null}
       {project.description ? <p>{project.description}</p> : null}
 
       <KeyValueList className={styles.metadata} items={metadata} />

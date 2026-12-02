@@ -1,0 +1,10 @@
+/* NewGitHubProjectPageClient: the notes, template select and form of the
+ * registration page */
+
+/* Spaced and as wide as the form beneath them. */
+.registration {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rsd-space-3x, 1.5rem);
+  max-width: 800px;
+}

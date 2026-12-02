@@ -1,3 +1,7 @@
+import {
+  type GitHubProjectTemplate,
+  mockGitHubProjectTemplates,
+} from '@lsst-sqre/gafaelfawr-client';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -401,5 +405,198 @@ describe('GitHubProjectForm in edit mode', () => {
     expect(
       await screen.findByText('Failed to save the project.')
     ).toBeInTheDocument();
+  });
+});
+
+describe('GitHubProjectForm with a template', () => {
+  const technote = mockGitHubProjectTemplates.find(
+    (template) => template.name === 'technote'
+  ) as GitHubProjectTemplate;
+
+  async function provision() {
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Provision project' })
+    );
+  }
+
+  test('asks only for the repository, description and requested-by', () => {
+    renderForm({ template: technote });
+
+    expect(screen.getAllByRole('textbox').map((input) => input.id)).toEqual([
+      'github-project-repository',
+      'github-project-description',
+      'github-project-requested-by',
+    ]);
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: /maximum lifetime/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('shows what the template applies in place of the other fields', () => {
+    renderForm({ template: technote });
+
+    expect(
+      screen.getByRole('region', { name: /technote template/i })
+    ).toBeInTheDocument();
+  });
+
+  test('says Gafaelfawr checks the repository and derives the bot username', async () => {
+    renderForm({ template: technote });
+
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+
+    expect(field(/^repository/i)).toHaveAccessibleDescription(
+      /technote template allows it.*bot-gh-lsst-sqre-sqr-120/i
+    );
+  });
+
+  test('submits with a "Provision project" button', async () => {
+    const { onSubmit } = renderForm({
+      template: technote,
+      defaultValues: { requested_by: 'gafaelfawr:vera' },
+    });
+
+    expect(
+      screen.queryByRole('button', { name: /register project/i })
+    ).not.toBeInTheDocument();
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    await userEvent.type(field(/^description/i), 'Docs for SQR-120');
+    await provision();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      repository: 'lsst-sqre/sqr-120',
+      description: 'Docs for SQR-120',
+      requested_by: 'gafaelfawr:vera',
+    });
+  });
+
+  test('does not hold back a submit over a field the template sets', async () => {
+    const { onSubmit } = renderForm({
+      template: technote,
+      defaultValues: { repository: 'lsst-sqre/sqr-120', ref: 'main' },
+    });
+
+    await provision();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  test('shows a refused repository on the repository field, keeping the input', async () => {
+    renderForm({
+      template: technote,
+      onSubmit: async () => {
+        throw new GitHubProjectFailureError({
+          message:
+            'Repository lsst/sqr-120 is not allowed by template technote',
+          field: 'repository',
+          retryable: false,
+        });
+      },
+    });
+
+    await userEvent.type(field(/^repository/i), 'lsst/sqr-120');
+    await provision();
+
+    await waitFor(() =>
+      expect(field(/^repository/i)).toHaveAccessibleDescription(
+        expect.stringContaining('is not allowed by template technote')
+      )
+    );
+    expect(field(/^repository/i)).toHaveValue('lsst/sqr-120');
+  });
+
+  test('shows a failure on a field the template sets above the form', async () => {
+    renderForm({
+      template: technote,
+      defaultValues: { repository: 'lsst-sqre/sqr-120' },
+      onSubmit: async () => {
+        throw new GitHubProjectFailureError({
+          message: 'Username bot-gh-lsst-sqre-sqr-120 is already in use',
+          field: 'username',
+          retryable: false,
+        });
+      },
+    });
+
+    await provision();
+
+    expect(
+      await screen.findByText('Failed to provision the project.')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/bot-gh-lsst-sqre-sqr-120 is already in use/)
+    ).toBeInTheDocument();
+  });
+
+  test('restores the full form, with its values, when the template is cleared', async () => {
+    const { rerender } = render(
+      <GitHubProjectForm
+        availableScopes={scopes}
+        onSubmit={vi.fn()}
+        template={null}
+      />
+    );
+    await userEvent.type(field(/^workflow/i), '.github/workflows/ci.yaml');
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: /exec:linkcheck/ })
+    );
+
+    rerender(
+      <GitHubProjectForm
+        availableScopes={scopes}
+        onSubmit={vi.fn()}
+        template={technote}
+      />
+    );
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    rerender(
+      <GitHubProjectForm
+        availableScopes={scopes}
+        onSubmit={vi.fn()}
+        template={null}
+      />
+    );
+
+    expect(field(/^repository/i)).toHaveValue('lsst-sqre/sqr-120');
+    expect(field(/^workflow/i)).toHaveValue('.github/workflows/ci.yaml');
+    expect(
+      screen.getByRole('checkbox', { name: /exec:linkcheck/ })
+    ).toBeChecked();
+    expect(
+      screen.getByRole('button', { name: /register project/i })
+    ).toBeInTheDocument();
+  });
+
+  test("drops the last attempt's failure when the template changes", async () => {
+    const onSubmit = vi.fn(async () => {
+      throw new GitHubProjectFailureError({
+        message: 'GitHub project template technote is disabled.',
+        field: null,
+        retryable: false,
+      });
+    });
+    const { rerender } = render(
+      <GitHubProjectForm
+        availableScopes={scopes}
+        onSubmit={onSubmit}
+        template={technote}
+        defaultValues={{ repository: 'lsst-sqre/sqr-120' }}
+      />
+    );
+    await provision();
+    expect(await screen.findByText(/is disabled/)).toBeInTheDocument();
+
+    rerender(
+      <GitHubProjectForm
+        availableScopes={scopes}
+        onSubmit={onSubmit}
+        template={null}
+        defaultValues={{ repository: 'lsst-sqre/sqr-120' }}
+      />
+    );
+
+    expect(screen.queryByText(/is disabled/)).not.toBeInTheDocument();
   });
 });

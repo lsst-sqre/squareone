@@ -2,6 +2,10 @@ import type { Metadata } from 'next';
 
 import AdminRequired from '../../../../components/AdminRequired';
 import { getStaticConfig } from '../../../../lib/config/rsc';
+import {
+  ALREADY_PROVISIONED_PARAM,
+  isAlreadyProvisionedParam,
+} from '../../../../lib/githubProjects/paths';
 import GitHubProjectDetailPageClient from './GitHubProjectDetailPageClient';
 
 const pageDescription =
@@ -9,11 +13,12 @@ const pageDescription =
 
 type GitHubProjectDetailPageProps = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export async function generateMetadata({
   params,
-}: GitHubProjectDetailPageProps): Promise<Metadata> {
+}: Pick<GitHubProjectDetailPageProps, 'params'>): Promise<Metadata> {
   const { id } = await params;
   const config = await getStaticConfig();
   return {
@@ -39,14 +44,27 @@ export async function generateMetadata({
  * The title carries the route id rather than the repository: the project is
  * fetched in the browser (`/admin` sits behind a Gafaelfawr ingress, so the
  * server has nothing to fetch it with).
+ *
+ * The registration page marks the URL with `?provisioned=existing`
+ * ({@link ALREADY_PROVISIONED_PARAM}) when provisioning found the repository
+ * already provisioned from the same template, and the client says so. It is
+ * read here, from the page's search parameters, so the client needs neither
+ * `useSearchParams()` nor a `<Suspense>` boundary for it.
  */
 export default async function GitHubProjectDetailPage({
   params,
+  searchParams,
 }: GitHubProjectDetailPageProps) {
   const { id } = await params;
+  const query = await searchParams;
   return (
     <AdminRequired pageId="githubProjects">
-      <GitHubProjectDetailPageClient projectId={id} />
+      <GitHubProjectDetailPageClient
+        projectId={id}
+        alreadyProvisioned={isAlreadyProvisionedParam(
+          query[ALREADY_PROVISIONED_PARAM]
+        )}
+      />
     </AdminRequired>
   );
 }
