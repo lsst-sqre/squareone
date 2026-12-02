@@ -145,7 +145,12 @@ export default function GitHubProjectTemplateForm({
   );
 
   const methods = useForm<GitHubProjectTemplateFormValues>({
-    mode: 'onBlur',
+    // Checked on submit, never on blur: a press on the submit button blurs the
+    // field, and an error shown then would move the button out from under the
+    // pointer before the release, so the click would miss it. Once a submit
+    // has shown errors, each one updates as its field changes.
+    mode: 'onSubmit',
+    reValidateMode: 'onChange',
     defaultValues: {
       ...EMPTY_GITHUB_PROJECT_TEMPLATE_FORM_VALUES,
       ...defaultValues,

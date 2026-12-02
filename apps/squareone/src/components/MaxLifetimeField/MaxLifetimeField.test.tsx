@@ -48,6 +48,18 @@ describe('MaxLifetimeField', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
+  test('takes focus from its label', async () => {
+    render(<Harness />);
+    const select = lifetimeSelect();
+    expect(select).toHaveAttribute('id', 'lifetime');
+
+    await userEvent.click(screen.getByText('Maximum lifetime'));
+
+    // The squared Select opens on a label's click, on the chosen preset.
+    expect(select).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('option', { name: '1 hour' })).toHaveFocus();
+  });
+
   test('offers the presets and Custom', async () => {
     render(<Harness />);
 
