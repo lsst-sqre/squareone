@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   type GitHubProjectFormSeed,
   parseGitHubProjectFormParams,
+  parseGitHubProjectTemplateFormParams,
   parseSharedFormParams,
   restrictToOfferedScopes,
 } from './formParams';
@@ -196,5 +197,62 @@ describe('parseSharedFormParams', () => {
       gid: '90001',
       groups: 'g_ops:1002',
     });
+  });
+});
+
+describe('parseGitHubProjectTemplateFormParams', () => {
+  function parseTemplate(query: string) {
+    return parseGitHubProjectTemplateFormParams(new URLSearchParams(query));
+  }
+
+  test('seeds the name, owners and scopes of a link', () => {
+    expect(
+      parseTemplate(
+        'name=technote&owners=lsst-sqre,lsst-dm&scopes=write:docverse'
+      )
+    ).toEqual({
+      name: 'technote',
+      owners: 'lsst-sqre\nlsst-dm',
+      scopes: ['write:docverse'],
+    });
+  });
+
+  test('seeds the repository pattern, trimmed', () => {
+    expect(parseTemplate('repository_pattern=+^[a-z]%2B-[0-9]{3,}$+')).toEqual({
+      repository_pattern: '^[a-z]+-[0-9]{3,}$',
+    });
+  });
+
+  test('trims the owners and drops empty and repeated ones', () => {
+    expect(
+      parseTemplate('owners=+lsst-sqre+,,lsst-dm,lsst-sqre&owners=lsst')
+    ).toEqual({
+      owners: 'lsst-sqre\nlsst-dm\nlsst',
+    });
+  });
+
+  test('seeds the fields the project form shares', () => {
+    expect(
+      parseTemplate(
+        'description=Technotes&workflow=.github/workflows/ci.yaml&environment=production&ref=refs/heads/main&max_lifetime=1800&uid=90000&gid=90001&groups=g_ops:1002'
+      )
+    ).toEqual({
+      description: 'Technotes',
+      workflow: '.github/workflows/ci.yaml',
+      environment: 'production',
+      ref: 'refs/heads/main',
+      max_lifetime: { type: 'preset', seconds: 1800 },
+      uid: '90000',
+      gid: '90001',
+      groups: 'g_ops:1002',
+    });
+  });
+
+  test('leaves out blank values and the project-only fields', () => {
+    expect(
+      parseTemplate(
+        'name=&owners=,&repository_pattern=&repository=lsst-sqre/sqr-120&username=bot-gh-x&requested_by=slack:U1'
+      )
+    ).toEqual({});
   });
 });

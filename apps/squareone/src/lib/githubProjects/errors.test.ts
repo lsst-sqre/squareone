@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   describeGitHubProjectActionFailure,
   describeGitHubProjectFailure,
+  GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
   GITHUB_PROJECTS_API_SCOPE,
   GitHubProjectFailureError,
 } from './errors';
@@ -83,6 +84,45 @@ describe('describeGitHubProjectFailure', () => {
     expect(failure.message).toMatch(/nothing was changed/i);
     expect(failure.field).toBeNull();
     expect(failure.retryable).toBe(true);
+  });
+
+  test("uses the call site's sentence when GitHub is unavailable, if given", () => {
+    const error = new GafaelfawrError(
+      'GitHub lookup failed, retry later',
+      502,
+      undefined,
+      { errorType: 'github_unavailable' }
+    );
+
+    expect(
+      describeGitHubProjectFailure(error, {
+        notFound: NOT_CONFIGURED,
+        githubUnavailable: GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
+      })
+    ).toEqual({
+      message: GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
+      field: null,
+      retryable: true,
+    });
+    expect(GITHUB_OWNERS_UNAVAILABLE_MESSAGE).toMatch(/owners/);
+    expect(GITHUB_OWNERS_UNAVAILABLE_MESSAGE).toMatch(/nothing was changed/i);
+  });
+
+  test('puts an unknown owner on the owners field', () => {
+    const error = new GafaelfawrError(
+      'GitHub owner no-such-owner not found',
+      422,
+      undefined,
+      { errorType: 'unknown_owner', loc: ['body', 'owners'] }
+    );
+
+    expect(
+      describeGitHubProjectFailure(error, { notFound: NOT_CONFIGURED })
+    ).toEqual({
+      message: 'GitHub owner no-such-owner not found',
+      field: 'owners',
+      retryable: false,
+    });
   });
 
   test("uses the call site's sentence for a 404", () => {

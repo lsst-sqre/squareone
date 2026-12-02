@@ -6,6 +6,8 @@ import {
   validateGitRef,
   validateRepository,
   validateRequestedBy,
+  validateTemplateName,
+  validateTemplateOwners,
   validateWorkflow,
 } from './validation';
 
@@ -117,6 +119,72 @@ describe('validateRequestedBy', () => {
 
   test('refuses a value longer than 256 characters', () => {
     expect(validateRequestedBy('x'.repeat(257))).toMatch(/256/);
+  });
+});
+
+describe('validateTemplateName', () => {
+  test.each(['technote', 'times-square', 'a', 'sqr2', '  technote  '])(
+    'accepts %j',
+    (value) => {
+      expect(validateTemplateName(value)).toBeNull();
+    }
+  );
+
+  test('requires a name', () => {
+    expect(validateTemplateName('  ')).toMatch(/required/i);
+  });
+
+  test.each([
+    'Technote',
+    'tech_note',
+    'tech note',
+    '-technote',
+    'technote-',
+    'tech--note',
+  ])('refuses %j, which is not a lowercase slug', (value) => {
+    expect(validateTemplateName(value)).toMatch(/lowercase letters/);
+  });
+
+  test('refuses a name longer than 64 characters', () => {
+    expect(validateTemplateName('a'.repeat(65))).toMatch(/64/);
+  });
+
+  test('refuses "new", which is the address of the page creating a template', () => {
+    expect(validateTemplateName('new')).toMatch(/reserved/);
+  });
+});
+
+describe('validateTemplateOwners', () => {
+  test.each([
+    'lsst-sqre',
+    'lsst-sqre\nlsst-dm',
+    '  lsst-sqre  \n\n  lsst-dm\n',
+    'lsst-sqre, lsst-dm',
+  ])('accepts %j', (value) => {
+    expect(validateTemplateOwners(value)).toBeNull();
+  });
+
+  test('requires at least one owner', () => {
+    expect(validateTemplateOwners(' \n ')).toMatch(/at least one/i);
+  });
+
+  test.each(['lsst/sqre', '-lsst', 'lsst--sqre', 'lsst_sqre'])(
+    'refuses %j, which is not a GitHub account name',
+    (value) => {
+      const message = validateTemplateOwners(`lsst-dm\n${value}`);
+      expect(message).toMatch(/not a GitHub organization or user name/);
+      expect(message).toContain(`"${value}"`);
+    }
+  );
+
+  test('refuses an owner longer than 39 characters', () => {
+    expect(validateTemplateOwners('a'.repeat(40))).toMatch(/39/);
+  });
+
+  test('refuses an owner listed twice, in any case', () => {
+    expect(validateTemplateOwners('lsst-sqre\nLSST-SQRE')).toMatch(
+      /LSST-SQRE.*more than once/
+    );
   });
 });
 

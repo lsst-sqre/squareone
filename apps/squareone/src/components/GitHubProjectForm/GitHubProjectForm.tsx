@@ -1,8 +1,8 @@
 import { Button, FormField, Note } from '@lsst-sqre/squared';
 import { useState } from 'react';
 import {
-  Controller,
   type FieldErrors,
+  FormProvider,
   useForm,
   useWatch,
 } from 'react-hook-form';
@@ -14,21 +14,20 @@ import {
   type GitHubProjectFormValues,
   type GitHubProjectScopeOption,
 } from '../../lib/githubProjects/formValues';
-import { validateLifetime } from '../../lib/githubProjects/lifetime';
 import {
   derivedBotUsername,
   validateGitHubBotUsername,
-  validateGitRef,
   validateRepository,
   validateRequestedBy,
-  validateWorkflow,
 } from '../../lib/githubProjects/validation';
 import {
-  validateGroupsField,
-  validateIdField,
-} from '../../lib/tokens/serviceTokenMetadata';
-import MaxLifetimeField from '../MaxLifetimeField';
-import { ScopeSelector } from '../TokenForm';
+  ConstraintFields,
+  IDENTITY_FIELDS,
+  IdentityFields,
+  LifetimeField,
+  ScopesField,
+  useFocusWhenEnabled,
+} from '../GitHubProjectFormFields';
 import styles from './GitHubProjectForm.module.css';
 
 /**
@@ -108,15 +107,15 @@ const MODE_COPY: Record<
   },
 };
 
-/** The fields inside the collapsible token identity section. */
-const IDENTITY_FIELDS: readonly GitHubProjectFormField[] = [
-  'uid',
-  'gid',
-  'groups',
-];
+/** Prefix of the shared field groups' input ids. */
+const ID_PREFIX = 'github-project';
 
 function isFormField(field: string): field is GitHubProjectFormField {
   return Object.hasOwn(EMPTY_GITHUB_PROJECT_FORM_VALUES, field);
+}
+
+function isIdentityField(field: string): boolean {
+  return (IDENTITY_FIELDS as readonly string[]).includes(field);
 }
 
 /** Adapt a `string | null` validator to react-hook-form's `true | string`. */
@@ -158,16 +157,19 @@ export default function GitHubProjectForm({
     IDENTITY_FIELDS.some((field) => Boolean(defaultValues?.[field]))
   );
 
+  const methods = useForm<GitHubProjectFormValues>({
+    mode: 'onBlur',
+    defaultValues: { ...EMPTY_GITHUB_PROJECT_FORM_VALUES, ...defaultValues },
+  });
   const {
     control,
     register,
     handleSubmit,
     setError,
+    setFocus,
     formState: { errors },
-  } = useForm<GitHubProjectFormValues>({
-    mode: 'onBlur',
-    defaultValues: { ...EMPTY_GITHUB_PROJECT_FORM_VALUES, ...defaultValues },
-  });
+  } = methods;
+  const focusWhenEnabled = useFocusWhenEnabled(setFocus, isDisabled);
 
   const repository = useWatch({ control, name: 'repository' });
   const derivedUsername =
@@ -185,10 +187,11 @@ export default function GitHubProjectForm({
       const field =
         error instanceof GitHubProjectFailureError ? error.field : null;
       if (field && isFormField(field)) {
-        if (IDENTITY_FIELDS.includes(field)) {
+        if (isIdentityField(field)) {
           setIdentityOpen(true);
         }
-        setError(field, { type: 'server', message }, { shouldFocus: true });
+        setError(field, { type: 'server', message });
+        focusWhenEnabled(field);
       } else {
         setFailure({
           message,
@@ -210,278 +213,147 @@ export default function GitHubProjectForm({
   const submitForm = handleSubmit(submit, handleInvalid);
 
   return (
-    <form className={styles.form} onSubmit={submitForm} noValidate>
-      {failure && (
-        <Note type="warning">
-          <p>
-            <strong>{copy.failureLead}</strong> {failure.message}
-          </p>
-          {failure.retryable && (
+    <FormProvider {...methods}>
+      <form className={styles.form} onSubmit={submitForm} noValidate>
+        {failure && (
+          <Note type="warning">
+            <p>
+              <strong>{copy.failureLead}</strong> {failure.message}
+            </p>
+            {failure.retryable && (
+              <Button
+                type="button"
+                appearance="outline"
+                tone="secondary"
+                size="sm"
+                onClick={() => submitForm()}
+                disabled={isDisabled}
+              >
+                Try again
+              </Button>
+            )}
+          </Note>
+        )}
+
+        <div className={styles.formContent}>
+          <FormField
+            error={errors.repository?.message}
+            description={copy.repositoryHelp}
+            required
+          >
+            <FormField.Label htmlFor="github-project-repository">
+              Repository
+            </FormField.Label>
+            <FormField.TextInput
+              id="github-project-repository"
+              placeholder="lsst-sqre/sqr-120"
+              disabled={isDisabled}
+              autoComplete="off"
+              spellCheck={false}
+              fullWidth
+              {...register('repository', {
+                validate: rule(validateRepository),
+              })}
+            />
+          </FormField>
+
+          <FormField description="Free text for administrators about what the project is for.">
+            <FormField.Label htmlFor="github-project-description">
+              Description
+            </FormField.Label>
+            <FormField.TextArea
+              id="github-project-description"
+              rows={2}
+              disabled={isDisabled}
+              fullWidth
+              {...register('description')}
+            />
+          </FormField>
+
+          <FormField
+            error={errors.requested_by?.message}
+            description="Whom the project was registered for, as <source>:<identifier>. Recorded with the project, never interpreted."
+          >
+            <FormField.Label htmlFor="github-project-requested-by">
+              Requested by
+            </FormField.Label>
+            <FormField.TextInput
+              id="github-project-requested-by"
+              disabled={isDisabled}
+              autoComplete="off"
+              spellCheck={false}
+              fullWidth
+              {...register('requested_by', {
+                validate: rule(validateRequestedBy),
+              })}
+            />
+          </FormField>
+
+          <FormField
+            error={errors.username?.message}
+            description={copy.usernameHelp(derivedUsername)}
+          >
+            <FormField.Label htmlFor="github-project-username">
+              Bot username
+            </FormField.Label>
+            <FormField.TextInput
+              id="github-project-username"
+              placeholder="bot-gh-…"
+              disabled={isDisabled}
+              autoComplete="off"
+              spellCheck={false}
+              data-1p-ignore
+              data-form-type="other"
+              fullWidth
+              {...register('username', {
+                validate: rule(validateGitHubBotUsername),
+              })}
+            />
+          </FormField>
+
+          <ConstraintFields
+            idPrefix={ID_PREFIX}
+            hint="A workflow run can exchange its ID token only if it meets every constraint that is set. Leave a constraint blank to match any value."
+            workflowDescription="A workflow in this repository, .github/workflows/<file>, or a reusable workflow in another, <owner>/<repo>/.github/workflows/<file>."
+            disabled={isDisabled}
+          />
+
+          <ScopesField
+            availableScopes={availableScopes}
+            description="The most a token minted for this project can carry. Leave every scope unchecked for tokens without scopes."
+            disabled={isDisabled}
+          />
+
+          <LifetimeField
+            id={`${ID_PREFIX}-max-lifetime`}
+            disabled={isDisabled}
+          />
+
+          <IdentityFields
+            idPrefix={ID_PREFIX}
+            hint="Optional identity stored with every token minted for this project. Leave a field blank to store none."
+            open={identityOpen}
+            onOpenChange={setIdentityOpen}
+            disabled={isDisabled}
+          />
+        </div>
+
+        <div className={styles.actions}>
+          <Button type="submit" loading={isSubmitting} disabled={isDisabled}>
+            {copy.submitLabel}
+          </Button>
+          {onCancel && (
             <Button
               type="button"
-              appearance="outline"
-              tone="secondary"
-              size="sm"
-              onClick={() => submitForm()}
-              disabled={isDisabled}
+              onClick={onCancel}
+              disabled={isSubmitting}
+              variant="secondary"
             >
-              Try again
+              Cancel
             </Button>
           )}
-        </Note>
-      )}
-
-      <div className={styles.formContent}>
-        <FormField
-          error={errors.repository?.message}
-          description={copy.repositoryHelp}
-          required
-        >
-          <FormField.Label htmlFor="github-project-repository">
-            Repository
-          </FormField.Label>
-          <FormField.TextInput
-            id="github-project-repository"
-            placeholder="lsst-sqre/sqr-120"
-            disabled={isDisabled}
-            autoComplete="off"
-            spellCheck={false}
-            fullWidth
-            {...register('repository', { validate: rule(validateRepository) })}
-          />
-        </FormField>
-
-        <FormField description="Free text for administrators about what the project is for.">
-          <FormField.Label htmlFor="github-project-description">
-            Description
-          </FormField.Label>
-          <FormField.TextArea
-            id="github-project-description"
-            rows={2}
-            disabled={isDisabled}
-            fullWidth
-            {...register('description')}
-          />
-        </FormField>
-
-        <FormField
-          error={errors.requested_by?.message}
-          description="Whom the project was registered for, as <source>:<identifier>. Recorded with the project, never interpreted."
-        >
-          <FormField.Label htmlFor="github-project-requested-by">
-            Requested by
-          </FormField.Label>
-          <FormField.TextInput
-            id="github-project-requested-by"
-            disabled={isDisabled}
-            autoComplete="off"
-            spellCheck={false}
-            fullWidth
-            {...register('requested_by', {
-              validate: rule(validateRequestedBy),
-            })}
-          />
-        </FormField>
-
-        <FormField
-          error={errors.username?.message}
-          description={copy.usernameHelp(derivedUsername)}
-        >
-          <FormField.Label htmlFor="github-project-username">
-            Bot username
-          </FormField.Label>
-          <FormField.TextInput
-            id="github-project-username"
-            placeholder="bot-gh-…"
-            disabled={isDisabled}
-            autoComplete="off"
-            spellCheck={false}
-            data-1p-ignore
-            data-form-type="other"
-            fullWidth
-            {...register('username', {
-              validate: rule(validateGitHubBotUsername),
-            })}
-          />
-        </FormField>
-
-        <fieldset className={styles.group}>
-          <legend className={styles.groupLegend}>Constraints</legend>
-          <p className={styles.hint}>
-            A workflow run can exchange its ID token only if it meets every
-            constraint that is set. Leave a constraint blank to match any value.
-          </p>
-
-          <FormField
-            error={errors.workflow?.message}
-            description="A workflow in this repository, .github/workflows/<file>, or a reusable workflow in another, <owner>/<repo>/.github/workflows/<file>."
-          >
-            <FormField.Label htmlFor="github-project-workflow">
-              Workflow
-            </FormField.Label>
-            <FormField.TextInput
-              id="github-project-workflow"
-              placeholder=".github/workflows/ci.yaml"
-              disabled={isDisabled}
-              autoComplete="off"
-              spellCheck={false}
-              fullWidth
-              {...register('workflow', { validate: rule(validateWorkflow) })}
-            />
-          </FormField>
-
-          <FormField
-            error={errors.environment?.message}
-            description="The GitHub Actions environment the job must run in."
-          >
-            <FormField.Label htmlFor="github-project-environment">
-              Environment
-            </FormField.Label>
-            <FormField.TextInput
-              id="github-project-environment"
-              placeholder="production"
-              disabled={isDisabled}
-              autoComplete="off"
-              spellCheck={false}
-              fullWidth
-              {...register('environment')}
-            />
-          </FormField>
-
-          <FormField
-            error={errors.ref?.message}
-            description="An exact Git ref such as refs/heads/main, or a prefix ending in / such as refs/tags/."
-          >
-            <FormField.Label htmlFor="github-project-ref">Ref</FormField.Label>
-            <FormField.TextInput
-              id="github-project-ref"
-              placeholder="refs/heads/main"
-              disabled={isDisabled}
-              autoComplete="off"
-              spellCheck={false}
-              fullWidth
-              {...register('ref', { validate: rule(validateGitRef) })}
-            />
-          </FormField>
-        </fieldset>
-
-        <FormField error={errors.scopes?.message}>
-          <Controller
-            name="scopes"
-            control={control}
-            render={({ field }) => (
-              <ScopeSelector
-                legend="Scopes"
-                description="The most a token minted for this project can carry. Leave every scope unchecked for tokens without scopes."
-                required={false}
-                scopes={availableScopes}
-                selectedScopes={field.value}
-                onChange={field.onChange}
-                disabled={isDisabled}
-                name="scopes"
-              />
-            )}
-          />
-        </FormField>
-
-        <Controller
-          name="max_lifetime"
-          control={control}
-          rules={{ validate: (value) => validateLifetime(value) ?? true }}
-          render={({ field }) => (
-            <MaxLifetimeField
-              id="github-project-max-lifetime"
-              value={field.value}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-              inputRef={field.ref}
-              disabled={isDisabled}
-              error={errors.max_lifetime?.message}
-            />
-          )}
-        />
-
-        <details
-          className={styles.identity}
-          open={identityOpen}
-          onToggle={(event) => setIdentityOpen(event.currentTarget.open)}
-        >
-          <summary className={styles.identitySummary}>Token identity</summary>
-          <div className={styles.identityContent}>
-            <p className={styles.hint}>
-              Optional identity stored with every token minted for this project.
-              Leave a field blank to store none.
-            </p>
-
-            <FormField error={errors.uid?.message}>
-              <FormField.Label htmlFor="github-project-uid">
-                UID
-              </FormField.Label>
-              <FormField.TextInput
-                id="github-project-uid"
-                inputMode="numeric"
-                placeholder="e.g. 90000"
-                disabled={isDisabled}
-                autoComplete="off"
-                fullWidth
-                {...register('uid', {
-                  validate: (value) => validateIdField(value, 'UID') ?? true,
-                })}
-              />
-            </FormField>
-
-            <FormField error={errors.gid?.message}>
-              <FormField.Label htmlFor="github-project-gid">
-                GID
-              </FormField.Label>
-              <FormField.TextInput
-                id="github-project-gid"
-                inputMode="numeric"
-                placeholder="e.g. 90001"
-                disabled={isDisabled}
-                autoComplete="off"
-                fullWidth
-                {...register('gid', {
-                  validate: (value) => validateIdField(value, 'GID') ?? true,
-                })}
-              />
-            </FormField>
-
-            <FormField
-              error={errors.groups?.message}
-              description='One group per line as "name:id" (e.g. g_developers:1001).'
-            >
-              <FormField.Label htmlFor="github-project-groups">
-                Groups
-              </FormField.Label>
-              <FormField.TextArea
-                id="github-project-groups"
-                rows={3}
-                placeholder={'g_developers:1001\ng_ops:1002'}
-                disabled={isDisabled}
-                fullWidth
-                {...register('groups', { validate: rule(validateGroupsField) })}
-              />
-            </FormField>
-          </div>
-        </details>
-      </div>
-
-      <div className={styles.actions}>
-        <Button type="submit" loading={isSubmitting} disabled={isDisabled}>
-          {copy.submitLabel}
-        </Button>
-        {onCancel && (
-          <Button
-            type="button"
-            onClick={onCancel}
-            disabled={isSubmitting}
-            variant="secondary"
-          >
-            Cancel
-          </Button>
-        )}
-      </div>
-    </form>
+        </div>
+      </form>
+    </FormProvider>
   );
 }

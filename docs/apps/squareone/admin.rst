@@ -160,6 +160,16 @@ Beneath it are its description, the pattern a repository name must match (or "An
 The list is sorted by name and can be re-sorted by any column.
 The project counts come from the list of every project, grouped by the template each was provisioned from; if that list can't be loaded, the templates are still listed, with the counts left blank.
 
+The "New template" button opens ``/admin/github-projects/templates/new``, which creates a template.
+The name and at least one owner are required.
+The name is a lowercase identifier of letters, digits and single hyphens, such as ``technote``, that provisioners use to name the template; it can't be changed later, and ``new`` is refused because it is the address of the create page.
+The owners are the GitHub organizations or users whose repositories may be provisioned from the template, entered one per line; Gafaelfawr looks each up on GitHub and refuses one it can't find.
+The optional repository pattern is a regular expression that a repository's name, without its owner, must match in full, ignoring case; Gafaelfawr checks it and shows its refusal on the field.
+The workflow, environment and Git ref constraints, the scopes, the maximum token lifetime and the identity fields are those of the project form, and every project provisioned from the template gets them.
+A link can fill in the form with the same kind of query parameters as the project form: ``name``, ``description``, ``owners`` (comma-separated), ``repository_pattern``, ``workflow``, ``environment``, ``ref``, ``scopes``, ``max_lifetime``, ``uid``, ``gid`` and ``groups``.
+For example, ``/admin/github-projects/templates/new?name=technote&owners=lsst-sqre,lsst-dm&scopes=write:docverse`` opens the form with that name, those two owners and that scope.
+A name already in use, an owner GitHub doesn't know, and a lifetime above the environment's limit are each shown on their field with the rest of the form kept; when Gafaelfawr can't reach GitHub, the form says that nothing was changed and offers to try again.
+
 Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
 Where it is not, the pages say that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.
 Every one of Gafaelfawr's GitHub project and template routes requires the ``admin:token`` scope, which is why that is the pages' default scope.

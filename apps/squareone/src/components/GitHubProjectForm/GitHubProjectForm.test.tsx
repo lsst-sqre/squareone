@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import { GitHubProjectFailureError } from '../../lib/githubProjects/errors';
@@ -221,6 +222,40 @@ describe('GitHubProjectForm', () => {
     expect(
       screen.queryByRole('button', { name: /try again/i })
     ).not.toBeInTheDocument();
+  });
+
+  test('moves focus to the field the failure names once the form is enabled again', async () => {
+    // As in the page, the form is disabled while the request is in flight, so
+    // the field cannot take focus until the failure has re-enabled it.
+    function Harness() {
+      const [isSubmitting, setIsSubmitting] = useState(false);
+      return (
+        <GitHubProjectForm
+          availableScopes={scopes}
+          defaultValues={{ repository: 'lsst-sqre/sqr-120' }}
+          isSubmitting={isSubmitting}
+          onSubmit={async () => {
+            setIsSubmitting(true);
+            try {
+              // Let React render the disabled form, as during a request.
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              throw new GitHubProjectFailureError({
+                message: 'Constraints overlap GitHub project 3',
+                field: 'repository',
+                retryable: false,
+              });
+            } finally {
+              setIsSubmitting(false);
+            }
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+
+    await register();
+
+    await waitFor(() => expect(field(/^repository/i)).toHaveFocus());
   });
 
   test('shows an over-cap lifetime on the lifetime field', async () => {

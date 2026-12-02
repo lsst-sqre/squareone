@@ -13,6 +13,7 @@ import {
   lifetimeFromSeconds,
   parseIsoDuration,
 } from './lifetime';
+import type { GitHubProjectTemplateFormValues } from './templateFormValues';
 
 /**
  * The subset of `URLSearchParams` the parsers read, so they accept both
@@ -221,6 +222,37 @@ export function parseGitHubProjectFormParams(
   const requestedBy = searchParams.get('requested_by');
   if (requestedBy !== null) {
     seed.requested_by = requestedBy.trim();
+  }
+
+  return seed;
+}
+
+/** Template form values a link can seed; a field it does not set is absent. */
+export type GitHubProjectTemplateFormSeed =
+  Partial<GitHubProjectTemplateFormValues>;
+
+/**
+ * Parse `/admin/github-projects/templates/new`'s search parameters into
+ * initial values for the GitHub project template form: the shared fields
+ * ({@link parseSharedFormParams}) plus `name` and `repository_pattern`
+ * (trimmed text) and `owners` (comma-separated, as `scopes`), which seeds the
+ * owners field one owner per line.
+ */
+export function parseGitHubProjectTemplateFormParams(
+  searchParams: SearchParamsReader
+): GitHubProjectTemplateFormSeed {
+  const seed: GitHubProjectTemplateFormSeed =
+    parseSharedFormParams(searchParams);
+  for (const field of ['name', 'repository_pattern'] as const) {
+    const value = textParam(searchParams, field);
+    if (value !== undefined) {
+      seed[field] = value;
+    }
+  }
+
+  const owners = listParam(searchParams, 'owners');
+  if (owners) {
+    seed.owners = owners.join('\n');
   }
 
   return seed;

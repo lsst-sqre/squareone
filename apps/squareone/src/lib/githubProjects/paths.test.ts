@@ -4,6 +4,8 @@ import {
   GITHUB_PROJECT_TEMPLATES_PATH,
   GITHUB_PROJECTS_PATH,
   githubProjectPath,
+  githubProjectTemplatePath,
+  NEW_GITHUB_PROJECT_TEMPLATE_PATH,
   parseGitHubProjectId,
 } from './paths';
 
@@ -18,6 +20,28 @@ describe('GITHUB_PROJECT_TEMPLATES_PATH', () => {
   test('is the templates listing under the projects listing', () => {
     expect(GITHUB_PROJECT_TEMPLATES_PATH).toBe(
       '/admin/github-projects/templates'
+    );
+  });
+});
+
+describe('NEW_GITHUB_PROJECT_TEMPLATE_PATH', () => {
+  test('is the create page under the templates listing', () => {
+    expect(NEW_GITHUB_PROJECT_TEMPLATE_PATH).toBe(
+      '/admin/github-projects/templates/new'
+    );
+  });
+});
+
+describe('githubProjectTemplatePath', () => {
+  test('is the template detail page under the templates listing', () => {
+    expect(githubProjectTemplatePath('technote')).toBe(
+      '/admin/github-projects/templates/technote'
+    );
+  });
+
+  test('encodes the name as one path segment', () => {
+    expect(githubProjectTemplatePath('a/b c')).toBe(
+      '/admin/github-projects/templates/a%2Fb%20c'
     );
   });
 });

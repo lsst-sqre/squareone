@@ -44,6 +44,38 @@ export type GitHubProjectFormValues = {
 /** A field of {@link GitHubProjectFormValues}. */
 export type GitHubProjectFormField = keyof GitHubProjectFormValues;
 
+/**
+ * The fields the project and template forms share, with the same names,
+ * controls and rules: a template fixes them for every project provisioned
+ * from it.
+ */
+export type GitHubProjectSharedFormValues = Pick<
+  GitHubProjectFormValues,
+  | 'description'
+  | 'workflow'
+  | 'environment'
+  | 'ref'
+  | 'scopes'
+  | 'max_lifetime'
+  | 'uid'
+  | 'gid'
+  | 'groups'
+>;
+
+/** The request fields {@link toSharedCreateFields} produces. */
+export type GitHubProjectSharedCreateFields = Pick<
+  GitHubProjectCreate,
+  | 'description'
+  | 'workflow'
+  | 'environment'
+  | 'ref'
+  | 'scopes'
+  | 'max_lifetime'
+  | 'uid'
+  | 'gid'
+  | 'groups'
+>;
+
 /** A blank form: no scopes and the one-hour default lifetime. */
 export const EMPTY_GITHUB_PROJECT_FORM_VALUES: GitHubProjectFormValues = {
   repository: '',
@@ -70,6 +102,14 @@ const OPTIONAL_TEXT_FIELDS = [
   'ref',
 ] as const;
 
+/** The optional text fields both forms share. */
+const SHARED_OPTIONAL_TEXT_FIELDS = [
+  'description',
+  'workflow',
+  'environment',
+  'ref',
+] as const;
+
 /** A positive integer typed into a UID or GID field, or null. */
 function parseId(value: string): number | null {
   const trimmed = value.trim();
@@ -81,25 +121,23 @@ function parseId(value: string): number | null {
 }
 
 /**
- * The body of `POST /auth/api/v1/github/projects` for the form's values.
+ * The create-body fields of the values both forms share
+ * ({@link GitHubProjectSharedFormValues}).
  *
- * The repository, scopes (possibly none) and maximum lifetime, in seconds,
- * are always sent. Every other field is sent only when it is set, so a blank
- * bot username is derived by Gafaelfawr, blank constraints match anything,
- * and a cleared requested-by is recorded as unset.
+ * The scopes (possibly none) and maximum lifetime, in seconds, are always
+ * sent. The description and constraints are trimmed and sent only when set,
+ * so blank constraints match anything, and so are the identity fields, the
+ * UID and GID as numbers and the groups as `{ name, id }` entries.
  *
  * Expects values the form has validated; a custom lifetime that is not a
  * positive number is left out, so Gafaelfawr applies its default.
  */
-export function toGitHubProjectCreate(
-  values: GitHubProjectFormValues
-): GitHubProjectCreate {
-  const body: GitHubProjectCreate = {
-    repository: values.repository.trim(),
-    scopes: values.scopes,
-  };
+export function toSharedCreateFields(
+  values: GitHubProjectSharedFormValues
+): GitHubProjectSharedCreateFields {
+  const body: GitHubProjectSharedCreateFields = { scopes: values.scopes };
 
-  for (const field of OPTIONAL_TEXT_FIELDS) {
+  for (const field of SHARED_OPTIONAL_TEXT_FIELDS) {
     const value = values[field].trim();
     if (value !== '') {
       body[field] = value;
@@ -122,6 +160,35 @@ export function toGitHubProjectCreate(
   const groups = parseGroups(values.groups);
   if (groups.length > 0) {
     body.groups = groups;
+  }
+
+  return body;
+}
+
+/**
+ * The body of `POST /auth/api/v1/github/projects` for the form's values.
+ *
+ * The repository, scopes (possibly none) and maximum lifetime, in seconds,
+ * are always sent. Every other field is sent only when it is set, so a blank
+ * bot username is derived by Gafaelfawr, blank constraints match anything,
+ * and a cleared requested-by is recorded as unset.
+ *
+ * Expects values the form has validated; a custom lifetime that is not a
+ * positive number is left out, so Gafaelfawr applies its default.
+ */
+export function toGitHubProjectCreate(
+  values: GitHubProjectFormValues
+): GitHubProjectCreate {
+  const body: GitHubProjectCreate = {
+    repository: values.repository.trim(),
+    ...toSharedCreateFields(values),
+  };
+
+  for (const field of ['requested_by', 'username'] as const) {
+    const value = values[field].trim();
+    if (value !== '') {
+      body[field] = value;
+    }
   }
 
   return body;
