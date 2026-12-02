@@ -153,9 +153,16 @@ Disabling and deleting both revoke the tokens Gafaelfawr has already issued for 
 Enabling takes effect at once, without a confirmation, unless the project's constraints now overlap those of another enabled project for the same repository: Gafaelfawr then refuses, and its message is shown in the project's row or beside the button.
 Deleting a project from its page returns to the listing.
 
+``/admin/github-projects/templates`` lists the GitHub project templates: the pre-approved shapes that a provisioner such as Templatebot creates projects from, with only the ``admin:github-oidc-provision`` scope (see `provisioning projects from templates <https://gafaelfawr.lsst.io/user-guide/github-actions.html#github-actions-provisioning>`__).
+While you are on any ``/admin/github-projects`` page, the sidebar shows a "Templates" link indented beneath "GitHub projects".
+Each template is listed with its name (marked "Disabled" when no more projects may be provisioned from it), the GitHub owners whose repositories may use it, the workflow it constrains projects to, how many projects were provisioned from it, and when it was created.
+Beneath it are its description, the pattern a repository name must match (or "Any repository name"), and the scopes its projects get.
+The list is sorted by name and can be re-sorted by any column.
+The project counts come from the list of every project, grouped by the template each was provisioned from; if that list can't be loaded, the templates are still listed, with the counts left blank.
+
 Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
-Where it is not, the page says that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.
-Every one of Gafaelfawr's GitHub project routes requires the ``admin:token`` scope, which is why that is the page's default scope.
+Where it is not, the pages say that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.
+Every one of Gafaelfawr's GitHub project and template routes requires the ``admin:token`` scope, which is why that is the pages' default scope.
 
 .. _admin-discovery:
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  GITHUB_PROJECT_TEMPLATES_PATH,
   GITHUB_PROJECTS_PATH,
   githubProjectPath,
   parseGitHubProjectId,
@@ -10,6 +11,14 @@ describe('githubProjectPath', () => {
   test('is the project detail page under the listing', () => {
     expect(GITHUB_PROJECTS_PATH).toBe('/admin/github-projects');
     expect(githubProjectPath(42)).toBe('/admin/github-projects/42');
+  });
+});
+
+describe('GITHUB_PROJECT_TEMPLATES_PATH', () => {
+  test('is the templates listing under the projects listing', () => {
+    expect(GITHUB_PROJECT_TEMPLATES_PATH).toBe(
+      '/admin/github-projects/templates'
+    );
   });
 });
 

@@ -5,6 +5,9 @@
 /** The listing of every GitHub project. */
 export const GITHUB_PROJECTS_PATH = '/admin/github-projects';
 
+/** The listing of every GitHub project template. */
+export const GITHUB_PROJECT_TEMPLATES_PATH = `${GITHUB_PROJECTS_PATH}/templates`;
+
 /** The detail page of the project with this id. */
 export function githubProjectPath(projectId: number): string {
   return `${GITHUB_PROJECTS_PATH}/${projectId}`;

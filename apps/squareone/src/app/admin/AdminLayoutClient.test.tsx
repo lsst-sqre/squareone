@@ -127,6 +127,61 @@ describe('AdminLayoutClient', () => {
     expect(currentSidebarLinks()).toEqual([['GitHub projects', 'page']]);
   });
 
+  test('highlights Templates, not GitHub projects, on the templates listing', () => {
+    navigation.pathname = '/admin/github-projects/templates';
+    renderWithScopes(['admin:token']);
+
+    expect(currentSidebarLinks()).toEqual([['Templates', 'page']]);
+  });
+
+  test('keeps GitHub projects highlighted on a project’s page', () => {
+    navigation.pathname = '/admin/github-projects/42';
+    renderWithScopes(['admin:token']);
+
+    expect(currentSidebarLinks()).toEqual([['GitHub projects', 'true']]);
+  });
+
+  test('shows Templates beneath GitHub projects while on a GitHub projects page', () => {
+    navigation.pathname = '/admin/github-projects';
+    renderWithScopes(['admin:token']);
+
+    const templates = screen.getByRole('link', { name: 'Templates' });
+    expect(templates).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates'
+    );
+    // Indented beneath its parent: the sub-page list sits inside the parent's
+    // list item.
+    const parentItem = screen
+      .getByRole('link', { name: 'GitHub projects' })
+      .closest('li');
+    expect(parentItem).toContainElement(templates);
+  });
+
+  test('hides Templates away from the GitHub projects pages', () => {
+    navigation.pathname = '/admin/service-tokens';
+    renderWithScopes(['admin:token']);
+
+    expect(
+      screen.getByRole('link', { name: 'GitHub projects' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Templates' })
+    ).not.toBeInTheDocument();
+  });
+
+  test('offers neither GitHub projects nor Templates without the githubProjects scopes', () => {
+    navigation.pathname = '/admin/github-projects/templates';
+    renderWithScopes(['admin:oidc']);
+
+    expect(
+      screen.queryByRole('link', { name: 'GitHub projects' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Templates' })
+    ).not.toBeInTheDocument();
+  });
+
   test('offers GitHub projects only to holders of its page scopes', () => {
     renderWithScopes(['admin:oidc', 'exec:admin']);
 
