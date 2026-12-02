@@ -11,8 +11,10 @@ vi.mock('../../hooks/useUserScopes', () => ({
   useUserScopes: vi.fn(),
 }));
 
+const navigation = vi.hoisted(() => ({ pathname: '/admin/sentry' }));
+
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/admin/sentry',
+  usePathname: () => navigation.pathname,
 }));
 
 // AdminRequired resolves `adminPageScopes` through the config hook rather than
@@ -67,9 +69,55 @@ function renderWithScopes(scopes: string[]) {
   render(<AdminLayoutClient config={config}>Admin Content</AdminLayoutClient>);
 }
 
+/** All the admin page scopes, so every sidebar item is listed. */
+const ALL_ADMIN_SCOPES = [
+  'exec:admin',
+  'admin:token',
+  'admin:notifications',
+  'admin:oidc',
+];
+
+/** The admin sidebar links that carry an `aria-current` value. */
+function currentSidebarLinks() {
+  const nav = screen.getByRole('navigation', { name: 'Admin' });
+  return within(nav)
+    .getAllByRole('link')
+    .filter((link) => link.hasAttribute('aria-current'))
+    .map((link) => [link.textContent, link.getAttribute('aria-current')]);
+}
+
 describe('AdminLayoutClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigation.pathname = '/admin/sentry';
+  });
+
+  test('highlights only Overview, as the current page, on /admin', () => {
+    navigation.pathname = '/admin';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['Overview', 'page']]);
+  });
+
+  test('highlights OIDC clients, not Overview, on /admin/oidc-clients/new', () => {
+    navigation.pathname = '/admin/oidc-clients/new';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['OIDC clients', 'true']]);
+  });
+
+  test('highlights User notifications on a notification’s detail page', () => {
+    navigation.pathname = '/admin/notifications/abc123';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['User notifications', 'true']]);
+  });
+
+  test('highlights Service tokens as the current page on /admin/service-tokens', () => {
+    navigation.pathname = '/admin/service-tokens';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['Service tokens', 'page']]);
   });
 
   test('lists only the admin pages the user holds scopes for', () => {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { resolveActiveNavItem } from './activeNavItem';
 import styles from './Sidebar.module.css';
 import type { NavSection } from './SidebarLayout';
 import SidebarNavSection from './SidebarNavSection';
@@ -16,7 +17,9 @@ export type SidebarProps = {
 /*
  * Sidebar component that renders the navigation structure.
  * Displays title as a clickable heading and renders navigation sections
- * with optional labels and proper semantic HTML structure.
+ * with optional labels and proper semantic HTML structure. The active item is
+ * resolved once across every section, so only the longest path-prefix match
+ * in the whole sidebar is highlighted.
  */
 export default function Sidebar({
   title,
@@ -27,6 +30,8 @@ export default function Sidebar({
   disclosureId,
   disclosureAriaLabelledby,
 }: SidebarProps) {
+  const activeMatch = resolveActiveNavItem(navSections, currentPath);
+
   return (
     <aside
       className={styles.root}
@@ -47,6 +52,7 @@ export default function Sidebar({
             section={section}
             sectionIndex={sectionIndex}
             currentPath={currentPath}
+            activeMatch={activeMatch}
             onNavigate={onNavigate}
           />
         ))}

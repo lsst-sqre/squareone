@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { expect, userEvent, within } from 'storybook/test';
+import type { NavSection } from './SidebarLayout';
 import SidebarLayout from './SidebarLayout';
 
 const meta: Meta<typeof SidebarLayout> = {
@@ -502,5 +504,91 @@ export const MobileNavigationVisualStates: Story = {
   },
   globals: {
     viewport: { value: 'iphone14' },
+  },
+};
+
+const mockNestedNavSections: NavSection[] = [
+  {
+    items: [
+      { href: '/admin', label: 'Overview' },
+      { href: '/admin/oidc-clients', label: 'OIDC clients' },
+      {
+        href: '/admin/github-projects',
+        label: 'GitHub projects',
+        children: [
+          { href: '/admin/github-projects/templates', label: 'Templates' },
+        ],
+      },
+      { href: '/admin/discovery', label: 'Service discovery' },
+    ],
+  },
+];
+
+export const NestedNavigation: Story = {
+  args: {
+    sidebarTitle: 'Admin',
+    navSections: mockNestedNavSections,
+    currentPath: '/admin/github-projects/templates/technote',
+    onNavigate: (e) => {
+      e.preventDefault();
+    },
+    children: (
+      <div>
+        <h1>Nested Navigation</h1>
+        <p>
+          "Templates" is a sub-page of "GitHub projects". It is listed indented
+          beneath its parent only while the current page is inside the "GitHub
+          projects" section. The current page lies beneath "Templates", the
+          longest matching item, so only "Templates" is highlighted.
+        </p>
+      </div>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation', {
+      name: 'Admin',
+    });
+
+    await expect(
+      within(nav).getByRole('link', { name: 'Templates' })
+    ).toHaveAttribute('aria-current', 'true');
+    await expect(
+      within(nav).getByRole('link', { name: 'GitHub projects' })
+    ).not.toHaveAttribute('aria-current');
+  },
+};
+
+export const MobileNestedNavigation: Story = {
+  args: {
+    ...NestedNavigation.args,
+    currentPath: '/admin/github-projects/42',
+    children: (
+      <div>
+        <h1>Mobile Nested Navigation</h1>
+        <p>
+          The mobile menu lists sub-pages the same way. On a page beneath
+          "GitHub projects" (but outside "Templates"), the parent is highlighted
+          and its "Templates" child is listed beneath it.
+        </p>
+      </div>
+    ),
+  },
+  globals: {
+    viewport: { value: 'iphone14' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const toggle = canvas.getByRole('button', { name: /navigation menu/i });
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const menu = canvas.getByTestId('sidebar-container');
+    await expect(
+      within(menu).getByRole('link', { name: 'GitHub projects' })
+    ).toHaveAttribute('aria-current', 'true');
+    await expect(
+      within(menu).getByRole('link', { name: 'Templates' })
+    ).toBeVisible();
   },
 };
