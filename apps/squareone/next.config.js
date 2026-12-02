@@ -80,6 +80,22 @@ module.exports = (phase) => {
           source: '/auth/api/v1/github/projects',
           destination: '/api/dev/gafaelfawr/v1/github/projects',
         },
+        // Mock Gafaelfawr provisioning a GitHub project from a template, then
+        // template detail / update / delete, then template list / create (most
+        // specific first, as above)
+        {
+          source: '/auth/api/v1/github/project-templates/:name/projects',
+          destination:
+            '/api/dev/gafaelfawr/v1/github/project-templates/:name/projects',
+        },
+        {
+          source: '/auth/api/v1/github/project-templates/:name',
+          destination: '/api/dev/gafaelfawr/v1/github/project-templates/:name',
+        },
+        {
+          source: '/auth/api/v1/github/project-templates',
+          destination: '/api/dev/gafaelfawr/v1/github/project-templates',
+        },
         // Mock Repertoire (this is never triggered by a production ingress)
         {
           source: '/repertoire/discovery',
