@@ -69,6 +69,17 @@ module.exports = (phase) => {
           source: '/auth/api/v1/oidc-clients',
           destination: '/api/dev/gafaelfawr/v1/oidc-clients',
         },
+        // Mock Gafaelfawr GitHub project detail / update / delete (must
+        // precede the collection rewrite, as for the OIDC clients)
+        {
+          source: '/auth/api/v1/github/projects/:projectId',
+          destination: '/api/dev/gafaelfawr/v1/github/projects/:projectId',
+        },
+        // Mock Gafaelfawr GitHub project list / create
+        {
+          source: '/auth/api/v1/github/projects',
+          destination: '/api/dev/gafaelfawr/v1/github/projects',
+        },
         // Mock Repertoire (this is never triggered by a production ingress)
         {
           source: '/repertoire/discovery',

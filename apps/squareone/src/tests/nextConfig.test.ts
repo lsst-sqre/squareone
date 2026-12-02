@@ -6,8 +6,12 @@ import {
 } from 'next/constants';
 import { describe, expect, it } from 'vitest';
 
-// Narrow view of the resolved Next.js config — only the field under test.
-type ResolvedConfig = { pageExtensions: string[] };
+// Narrow view of the resolved Next.js config — only the fields under test.
+type Rewrite = { source: string; destination: string };
+type ResolvedConfig = {
+  pageExtensions: string[];
+  rewrites: () => Promise<Rewrite[]>;
+};
 type NextConfigFn = (
   phase: string,
   context: { defaultConfig: Record<string, unknown> }
@@ -41,5 +45,32 @@ describe('next.config phase-aware pageExtensions', () => {
 
     expect(config.pageExtensions).toContain('dev.tsx');
     expect(config.pageExtensions).toContain('dev.ts');
+  });
+});
+
+describe('next.config dev rewrites', () => {
+  it('routes the Gafaelfawr GitHub projects API to its mocks in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    const rewrites = await config.rewrites();
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/projects',
+      destination: '/api/dev/gafaelfawr/v1/github/projects',
+    });
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/projects/:projectId',
+      destination: '/api/dev/gafaelfawr/v1/github/projects/:projectId',
+    });
+  });
+
+  it('routes nothing to the dev mocks in production builds', async () => {
+    const config = await resolveConfig(PHASE_PRODUCTION_BUILD);
+
+    // Sentry adds its own tunnel rewrites in every phase; none of the dev
+    // mock rewrites may remain.
+    const destinations = (await config.rewrites()).map(
+      (rewrite) => rewrite.destination
+    );
+    expect(destinations.some((d) => d.startsWith('/api/dev/'))).toBe(false);
   });
 });
