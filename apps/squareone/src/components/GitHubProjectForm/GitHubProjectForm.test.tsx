@@ -314,3 +314,57 @@ describe('GitHubProjectForm', () => {
     expect(onCancel).toHaveBeenCalled();
   });
 });
+
+describe('GitHubProjectForm in edit mode', () => {
+  const project = {
+    repository: 'lsst-sqre/phalanx',
+    username: 'bot-gh-lsst-sqre-phalanx',
+    ref: 'refs/heads/main',
+    scopes: ['exec:linkcheck'],
+  };
+
+  test('saves the seeded values with a "Save changes" button', async () => {
+    const { onSubmit } = renderForm({ mode: 'edit', defaultValues: project });
+
+    expect(
+      screen.queryByRole('button', { name: /register project/i })
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject(project);
+  });
+
+  test('says that clearing the bot username derives it again', () => {
+    renderForm({ mode: 'edit', defaultValues: project });
+
+    expect(field(/^bot username/i)).toHaveValue('bot-gh-lsst-sqre-phalanx');
+    expect(field(/^bot username/i)).toHaveAccessibleDescription(
+      /clear it to have gafaelfawr derive bot-gh-lsst-sqre-phalanx/i
+    );
+  });
+
+  test('says that changing the repository keeps the bot username', () => {
+    renderForm({ mode: 'edit', defaultValues: project });
+
+    expect(field(/^repository/i)).toHaveAccessibleDescription(
+      /keeps the bot username/i
+    );
+  });
+
+  test('names a failed save as such', async () => {
+    renderForm({
+      mode: 'edit',
+      defaultValues: project,
+      onSubmit: async () => {
+        throw new Error('Something went wrong');
+      },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText('Failed to save the project.')
+    ).toBeInTheDocument();
+  });
+});

@@ -48,9 +48,9 @@ export type UseUpdateGitHubProjectReturn = {
  * revokes its outstanding tokens) and enabling it.
  *
  * Requires the `admin:token` scope. On success the updated project replaces
- * its entry in every cached listing of the deployment at once, and those
- * listings and the project's detail entry are then invalidated, so they
- * refetch.
+ * its entry in every cached listing of the deployment and its own detail
+ * entry at once, and those listings and the detail entry are then
+ * invalidated, so they refetch.
  *
  * @endpoint PATCH /auth/api/v1/github/projects/{project_id}
  *
@@ -94,6 +94,13 @@ export function useUpdateGitHubProject(
       queryClient.setQueriesData(
         { queryKey: gafaelfawrKeys.githubProjects(variables.baseUrl) },
         (data: unknown) => replaceGitHubProjectInList(data, project)
+      );
+      // Likewise the project's own detail entry, so a detail page that made
+      // the change shows Gafaelfawr's answer (a new status, a re-derived bot
+      // username) at once.
+      queryClient.setQueryData(
+        gafaelfawrKeys.githubProject(variables.baseUrl, variables.projectId),
+        project
       );
 
       for (const key of updateGitHubProjectMutationConfig.getInvalidateKeys(

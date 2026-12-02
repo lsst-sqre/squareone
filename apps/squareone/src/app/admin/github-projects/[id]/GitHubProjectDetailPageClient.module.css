@@ -1,0 +1,84 @@
+/* GitHubProjectDetailPageClient: metadata, edit, status and delete for one
+ * GitHub project */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-md, 16px);
+  max-width: 800px;
+}
+
+.backLink {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.heading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata {
+  margin: 0;
+  align-items: baseline;
+}
+
+/* Repository names and bot usernames can run long; let them wrap inside the
+ * value column rather than widening the page. */
+.metadata dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-sm, 12px);
+  align-items: flex-start;
+  padding-top: var(--sqo-space-md, 16px);
+  border-top: 1px solid var(--rsd-component-divider-color);
+}
+
+.section h2 {
+  margin: 0;
+}
+
+.section p {
+  margin: 0;
+}
+
+/* The form and the notes above it take the section's full width, unlike the
+ * section's buttons. */
+.sectionWide {
+  align-self: stretch;
+}
+
+/* Focusable from script, so focus has somewhere to go when a save remounts
+ * the form under it; no ring, since nothing here is interactive. */
+.savedNote:focus {
+  outline: none;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sqo-space-xs);
+  padding: var(--sqo-space-xl);
+  text-align: center;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.errorDetail {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.errorHeading {
+  margin-top: 0;
+}

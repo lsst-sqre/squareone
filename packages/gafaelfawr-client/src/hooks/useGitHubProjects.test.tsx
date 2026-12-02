@@ -421,6 +421,30 @@ describe('useUpdateGitHubProject', () => {
     expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(true);
   });
 
+  it('writes the updated project into its cached detail before invalidating it', async () => {
+    const disabled = { ...mockGitHubProjects[2], enabled: false };
+    server.use(
+      http.patch(`${BASE}/github/projects/3`, () => HttpResponse.json(disabled))
+    );
+    const { Wrapper, queryClient } = createWrapper();
+    const detailKey = gafaelfawrKeys.githubProject(KEY_BASE, 3);
+    queryClient.setQueryData(detailKey, mockGitHubProjects[2]);
+
+    const { result } = renderHook(() => useUpdateGitHubProject(), {
+      wrapper: Wrapper,
+    });
+    await waitForCsrf(queryClient);
+
+    await act(async () => {
+      await result.current.updateGitHubProject(3, { enabled: false });
+    });
+
+    // A detail page shows the change at once, without waiting for a refetch.
+    expect(queryClient.getQueryData(detailKey)).toEqual(disabled);
+    // Written before invalidating, so the detail still refetches when shown.
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+  });
+
   it('exposes a 422 with the field location it names', async () => {
     server.use(
       http.patch(`${BASE}/github/projects/3`, () =>

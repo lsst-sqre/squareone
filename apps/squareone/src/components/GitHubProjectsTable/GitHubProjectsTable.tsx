@@ -11,6 +11,7 @@ import {
   TextInput,
 } from '@lsst-sqre/squared';
 import { MoreHorizontal, Search, X } from 'lucide-react';
+import Link from 'next/link';
 import {
   createContext,
   useCallback,
@@ -19,6 +20,7 @@ import {
   useState,
 } from 'react';
 
+import { githubProjectPath } from '../../lib/githubProjects/paths';
 import { filterProjectsByRepository } from '../../lib/githubProjects/repositoryFilter';
 import { shortenWorkflow } from '../../lib/githubProjects/workflow';
 import { formatUtcTimestamp } from '../../lib/utils/dateFormatters';
@@ -104,10 +106,10 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * A row's actions menu: Disable or Enable, whichever applies, and Delete. The
- * trigger's accessible name carries the repository, since every row's icon is
- * the same, and its `data-project-id` the project id, so focus can be moved
- * to it.
+ * A row's actions menu: Edit (a link to the project's page), Disable or
+ * Enable, whichever applies, and Delete. The trigger's accessible name
+ * carries the repository, since every row's icon is the same, and its
+ * `data-project-id` the project id, so focus can be moved to it.
  */
 function ProjectActionsMenu({ project }: { project: GitHubProject }) {
   const { requestDisable, enable, requestDelete, enablingId } =
@@ -131,6 +133,9 @@ function ProjectActionsMenu({ project }: { project: GitHubProject }) {
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end">
+        <DropdownMenu.Item asChild>
+          <Link href={githubProjectPath(project.id)}>Edit</Link>
+        </DropdownMenu.Item>
         {project.enabled && requestDisable ? (
           <DropdownMenu.Item onSelect={() => requestDisable(project)}>
             Disable
@@ -161,9 +166,12 @@ const columns: DataTableColumnDef<GitHubProject>[] = [
     sortFn: 'text',
     cell: (info) => (
       <span className={styles.repositoryCell}>
-        <span className={styles.repository}>
+        <Link
+          href={githubProjectPath(info.row.original.id)}
+          className={styles.repository}
+        >
           {info.row.original.repository}
-        </span>
+        </Link>
         {info.row.original.enabled ? null : (
           <Badge color="gray" size="sm">
             Disabled
@@ -310,8 +318,9 @@ function formatCount(shown: number, total: number, filtered: boolean): string {
 /**
  * Presentational listing of GitHub Actions token exchange projects.
  *
- * Each project is a two-row unit: a primary row of its repository (with a
- * "Disabled" badge when it no longer matches any workflow run), the workflow
+ * Each project is a two-row unit: a primary row of its repository (a link to
+ * the project's page, with a "Disabled" badge when it no longer matches any
+ * workflow run), the workflow
  * it is constrained to, and when it was registered, over a full-width detail
  * row with its description, scopes and any environment, ref or template.
  *
@@ -322,8 +331,8 @@ function formatCount(shown: number, total: number, filtered: boolean): string {
  * and counts them.
  *
  * With any of `onDisableProject`, `onEnableProject` and `onDeleteProject`,
- * each row ends in an actions menu offering Disable or Enable, whichever
- * applies, and Delete, for the handlers given. Disable and Delete revoke the
+ * each row ends in an actions menu offering Edit (the project's page),
+ * Disable or Enable, whichever applies, and Delete, for the handlers given. Disable and Delete revoke the
  * project's outstanding tokens, so each opens a confirmation naming the
  * repository (`DisableGitHubProjectModal`, `DeleteGitHubProjectModal`), and
  * only confirming calls the handler; the dialog stays open, its buttons

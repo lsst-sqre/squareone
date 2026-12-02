@@ -135,9 +135,18 @@ For example, ``/admin/github-projects/new?repository=lsst-sqre/sqr-120&scopes=ex
 A ``max_lifetime`` that is not one of the presets opens as Custom.
 A value that can't be parsed, such as a UID that isn't a number, is ignored and leaves its field at the default, and a scope the form doesn't offer is left out, with a note naming it.
 
-Each project's actions menu disables or enables it and deletes it.
+Each project's repository links to its page, ``/admin/github-projects/<id>``, where a newly registered project also lands.
+The page shows what Gafaelfawr recorded about the project: its id, the repository (linked to GitHub), the bot username (including one Gafaelfawr derived), the repository and owner ids pinned when the repository was set, the template it was provisioned from or "Created directly", whether it is enabled, whom it was requested by, and who created and last modified it, and when.
+Beneath is the same form as for registering, filled in with the project's values.
+Saving sends Gafaelfawr only the fields you changed; a field you cleared is cleared, and clearing the bot username has Gafaelfawr derive it again from the repository.
+Changing the repository keeps the bot username unless you clear that too.
+Saving with nothing changed sends nothing.
+Edits apply to tokens minted afterwards: tokens already minted keep their scopes and lifetime until they expire.
+
+Each project's actions menu in the listing opens its page ("Edit"), disables or enables it, and deletes it, as do the buttons on the project's page.
 Disabling and deleting both revoke the tokens Gafaelfawr has already issued for the project, so each asks for confirmation first; a disabled project can be enabled again, a deleted one cannot.
-Enabling takes effect at once, without a confirmation, unless the project's constraints now overlap those of another enabled project for the same repository: Gafaelfawr then refuses, and its message is shown in the project's row.
+Enabling takes effect at once, without a confirmation, unless the project's constraints now overlap those of another enabled project for the same repository: Gafaelfawr then refuses, and its message is shown in the project's row or beside the button.
+Deleting a project from its page returns to the listing.
 
 Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
 Where it is not, the page says that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.

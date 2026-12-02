@@ -100,6 +100,17 @@ describe('GitHubProjectsTable', () => {
     expect(screen.getAllByText('Disabled')).toHaveLength(1);
   });
 
+  test('links each repository to its project page', () => {
+    renderTable();
+
+    expect(
+      screen.getByRole('link', { name: 'lsst-sqre/phalanx' })
+    ).toHaveAttribute('href', '/admin/github-projects/3');
+    expect(
+      screen.getByRole('link', { name: 'lsst/times-square-notebooks' })
+    ).toHaveAttribute('href', '/admin/github-projects/5');
+  });
+
   test('shows the workflow without its .github/workflows/ directory', () => {
     renderTable();
 
@@ -294,24 +305,34 @@ describe('GitHubProjectsTable row actions', () => {
     ).toEqual(['Repository', 'Workflow', 'Created', 'Actions']);
   });
 
-  test('offers Disable and Delete for an enabled project', async () => {
+  test('offers Edit, Disable and Delete for an enabled project', async () => {
     renderWithActions();
 
     await userEvent.click(menuTriggerOf('lsst-sqre/sqr-120'));
 
     expect(
       (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
-    ).toEqual(['Disable', 'Delete']);
+    ).toEqual(['Edit', 'Disable', 'Delete']);
   });
 
-  test('offers Enable and Delete for a disabled project', async () => {
+  test('offers Edit, Enable and Delete for a disabled project', async () => {
     renderWithActions();
 
     await userEvent.click(menuTriggerOf('lsst-sqre/old-pipeline'));
 
     expect(
       (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
-    ).toEqual(['Enable', 'Delete']);
+    ).toEqual(['Edit', 'Enable', 'Delete']);
+  });
+
+  test('links Edit to the project page', async () => {
+    renderWithActions();
+
+    await userEvent.click(menuTriggerOf('lsst-sqre/phalanx'));
+
+    expect(
+      await screen.findByRole('menuitem', { name: 'Edit' })
+    ).toHaveAttribute('href', '/admin/github-projects/3');
   });
 
   test('works from the keyboard', async () => {
@@ -319,9 +340,9 @@ describe('GitHubProjectsTable row actions', () => {
 
     menuTriggerOf('lsst-sqre/sqr-120').focus();
     await userEvent.keyboard('{Enter}');
-    expect(
-      await screen.findByRole('menuitem', { name: 'Disable' })
-    ).toHaveFocus();
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Disable' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(
