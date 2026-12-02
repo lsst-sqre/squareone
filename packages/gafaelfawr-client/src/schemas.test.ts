@@ -34,6 +34,7 @@ describe('TokenTypeSchema', () => {
     expect(TokenTypeSchema.parse('internal')).toBe('internal');
     expect(TokenTypeSchema.parse('service')).toBe('service');
     expect(TokenTypeSchema.parse('oidc')).toBe('oidc');
+    expect(TokenTypeSchema.parse('github')).toBe('github');
   });
 
   it('rejects invalid token types', () => {
@@ -188,6 +189,34 @@ describe('LoginInfoSchema', () => {
   });
 });
 
+/**
+ * A token minted by GitHub Actions token exchange, as Gafaelfawr returns it:
+ * owned by the project's bot user, with no name, and carrying the project id.
+ */
+const githubToken = {
+  username: 'bot-gh-lsst-sqre-sqr-062',
+  token_type: 'github',
+  scopes: ['exec:linkcheck', 'write:docverse'],
+  created: 1764684000,
+  expires: 1764687600,
+  token: 'gH1tHuBtOkEnKeY0123456',
+  github_project_id: 42,
+};
+
+/** The history entry Gafaelfawr records when it mints {@link githubToken}. */
+const githubHistoryEntry = {
+  token: githubToken.token,
+  username: githubToken.username,
+  token_type: 'github',
+  scopes: githubToken.scopes,
+  expires: githubToken.expires,
+  actor: githubToken.username,
+  action: 'create',
+  ip_address: '198.51.100.7',
+  event_time: githubToken.created,
+  github_project_id: 42,
+};
+
 describe('TokenInfoSchema', () => {
   it('parses mock tokens', () => {
     for (const token of mockTokens) {
@@ -207,6 +236,36 @@ describe('TokenInfoSchema', () => {
     const result = TokenInfoSchema.parse(minimal);
     expect(result.username).toBe('user');
     expect(result.token_type).toBe('user');
+  });
+
+  it('keeps the GitHub project id of a github token', () => {
+    const result = TokenInfoSchema.parse(githubToken);
+    expect(result.token_type).toBe('github');
+    expect(result.github_project_id).toBe(42);
+  });
+
+  it('accepts a null GitHub project id', () => {
+    const result = TokenInfoSchema.parse({
+      ...githubToken,
+      token_type: 'service',
+      github_project_id: null,
+    });
+    expect(result.github_project_id).toBeNull();
+  });
+
+  it('parses a token without a GitHub project id', () => {
+    const { github_project_id: _omitted, ...withoutProject } = githubToken;
+    const result = TokenInfoSchema.parse(withoutProject);
+    expect(result).not.toHaveProperty('github_project_id');
+  });
+
+  it('rejects a GitHub project id that is not an integer', () => {
+    expect(() =>
+      TokenInfoSchema.parse({ ...githubToken, github_project_id: 4.2 })
+    ).toThrow();
+    expect(() =>
+      TokenInfoSchema.parse({ ...githubToken, github_project_id: '42' })
+    ).toThrow();
   });
 
   it('validates token key length', () => {
@@ -237,6 +296,27 @@ describe('TokenChangeHistoryEntrySchema', () => {
       expect(result.token).toHaveLength(22);
       expect(result.event_time).toBeGreaterThan(0);
     }
+  });
+
+  it('keeps the GitHub project id of a github token entry', () => {
+    const result = TokenChangeHistoryEntrySchema.parse(githubHistoryEntry);
+    expect(result.token_type).toBe('github');
+    expect(result.github_project_id).toBe(42);
+  });
+
+  it('parses an entry without a GitHub project id', () => {
+    const { github_project_id: _omitted, ...withoutProject } =
+      githubHistoryEntry;
+    const result = TokenChangeHistoryEntrySchema.parse(withoutProject);
+    expect(result).not.toHaveProperty('github_project_id');
+  });
+
+  it('accepts a null GitHub project id', () => {
+    const result = TokenChangeHistoryEntrySchema.parse({
+      ...githubHistoryEntry,
+      github_project_id: null,
+    });
+    expect(result.github_project_id).toBeNull();
   });
 
   it('validates action type', () => {

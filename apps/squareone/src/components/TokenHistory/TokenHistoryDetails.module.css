@@ -59,6 +59,19 @@
 }
 
 /**
+ * A link that names something rather than showing a key, such as the GitHub
+ * project of a github token: the link color without the monospace face
+ */
+.textLink {
+  color: var(--rsd-component-text-link-color);
+  text-decoration: none;
+}
+
+.textLink:hover {
+  text-decoration: underline;
+}
+
+/**
  * IP address button styling
  * Appears as link but is button for accessibility
  */

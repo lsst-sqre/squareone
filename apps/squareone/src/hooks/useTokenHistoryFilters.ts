@@ -1,4 +1,4 @@
-import type { TokenType } from '@lsst-sqre/gafaelfawr-client';
+import { type TokenType, TokenTypeSchema } from '@lsst-sqre/gafaelfawr-client';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
 import usePushQueryParams from './usePushQueryParams';
@@ -37,20 +37,14 @@ function parseDate(value: string | null): Date | undefined {
 
 /**
  * Parse token type from URL parameter
+ *
+ * Any type the client's {@link TokenTypeSchema} knows is accepted, so a token
+ * type Gafaelfawr adds needs no change here.
  */
 function parseTokenType(value: string | null): TokenType | undefined {
   if (!value) return undefined;
-  const validTypes: TokenType[] = [
-    'session',
-    'user',
-    'notebook',
-    'internal',
-    'service',
-    'oidc',
-  ];
-  return validTypes.includes(value as TokenType)
-    ? (value as TokenType)
-    : undefined;
+  const result = TokenTypeSchema.safeParse(value);
+  return result.success ? result.data : undefined;
 }
 
 /**

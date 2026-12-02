@@ -289,6 +289,21 @@ describe('TokenHistoryItem', () => {
       expect(screen.queryByText(/session token/)).not.toBeInTheDocument();
       expect(screen.getByText(/^Created token/)).toBeInTheDocument();
     });
+
+    test('names a github token for GitHub', () => {
+      const githubEntry: TokenChangeHistoryEntry = {
+        ...baseEntry,
+        token_name: null,
+        token_type: 'github',
+        github_project_id: 1,
+      };
+
+      render(<TokenHistoryItem entry={githubEntry} showTokenType={true} />);
+
+      expect(
+        screen.getByText(`Created GitHub token ${githubEntry.token}`)
+      ).toBeInTheDocument();
+    });
   });
 
   describe('action types', () => {

@@ -352,6 +352,7 @@ export async function fetchTokenChangeHistory(
     old_scopes: entry.old_scopes ?? null,
     old_expires: entry.old_expires ?? null,
     ip_address: entry.ip_address ?? null,
+    github_project_id: entry.github_project_id ?? null,
   }));
 
   // Parse pagination info from headers

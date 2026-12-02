@@ -10,7 +10,14 @@ import { z } from 'zod';
 // Enums
 // =============================================================================
 
-/** Token type enum matching Gafaelfawr's token types */
+/**
+ * Token type enum matching Gafaelfawr's token types.
+ *
+ * `github` tokens are minted by GitHub Actions token exchange for the bot
+ * user of a registered GitHub project, and carry that project's id in
+ * `github_project_id`. Code that handles every type should derive the list
+ * from {@link TokenTypeSchema}`.options` rather than spell it out.
+ */
 export const TokenTypeSchema = z.enum([
   'session',
   'user',
@@ -18,6 +25,7 @@ export const TokenTypeSchema = z.enum([
   'internal',
   'service',
   'oidc',
+  'github',
 ]);
 
 /** Token change action enum for history entries */
@@ -126,6 +134,11 @@ export const TokenInfoSchema = z.object({
   token_name: z.string().max(64).nullable().optional(),
   last_used: z.number().int().nullable().optional(),
   parent: z.string().length(22).nullable().optional(),
+  /**
+   * Id of the GitHub project that authorized the token. Only set for tokens
+   * of type `github`; Gafaelfawr leaves it out otherwise.
+   */
+  github_project_id: z.number().int().nullable().optional(),
 });
 
 /**
@@ -148,6 +161,11 @@ export const TokenChangeHistoryEntrySchema = z.object({
   old_expires: z.number().int().nullable().optional(),
   ip_address: z.string().nullable().optional(),
   event_time: z.number().int(),
+  /**
+   * Id of the GitHub project that authorized the token. Only set for tokens
+   * of type `github`; Gafaelfawr leaves it out otherwise.
+   */
+  github_project_id: z.number().int().nullable().optional(),
 });
 
 // =============================================================================

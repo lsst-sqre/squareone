@@ -22,6 +22,11 @@ describe('package index exports', () => {
   it('exports the TAP quota schema', () => {
     expect(packageIndex.TapQuotaSchema).toBeDefined();
   });
+
+  it('exports the mock github tokens and their history', () => {
+    expect(packageIndex.mockGitHubTokens).toBeDefined();
+    expect(packageIndex.mockGitHubTokenHistory).toBeDefined();
+  });
 });
 
 describe('hooks index exports', () => {

@@ -1,6 +1,7 @@
 import type { TokenChangeHistoryEntry } from '@lsst-sqre/gafaelfawr-client';
 import React from 'react';
 
+import { formatTokenType } from '../../lib/tokens/tokenType';
 import { formatEventTime } from '../TokenDate/formatters';
 import styles from './TokenHistorySummary.module.css';
 
@@ -43,7 +44,9 @@ function getTokenIdentifier(
     return `"${entry.token_name}"`;
   }
 
-  const typePrefix = showTokenType ? `${entry.token_type} token` : 'token';
+  const typePrefix = showTokenType
+    ? `${formatTokenType(entry.token_type)} token`
+    : 'token';
   return `${typePrefix} ${entry.token}`;
 }
 
