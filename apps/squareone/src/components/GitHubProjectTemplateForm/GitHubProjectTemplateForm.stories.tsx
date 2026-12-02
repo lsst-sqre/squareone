@@ -234,3 +234,46 @@ export const Disabled: Story = {
     ).toBeDisabled();
   },
 };
+
+/**
+ * Editing a template on its detail page: every field starts at the
+ * template's value, the name is shown but cannot be changed, and saving hands
+ * back the edited values.
+ */
+export const Edit: Story = {
+  args: {
+    mode: 'edit',
+    onCancel: undefined,
+    defaultValues: {
+      name: 'technote',
+      description: 'Documentation builds for technotes created by Templatebot',
+      owners: 'lsst-sqre\nlsst-dm',
+      repository_pattern: '^[a-z]+-[0-9]{3,}$',
+      workflow:
+        'lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml',
+      scopes: ['write:docverse', 'exec:linkcheck'],
+      max_lifetime: { type: 'preset', seconds: 3600 },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const name = canvas.getByRole('textbox', { name: /^name/i });
+    await expect(name).toHaveAttribute('readonly');
+    await expect(name).toHaveAccessibleDescription(/cannot be changed/i);
+
+    await userEvent.click(
+      canvas.getByRole('checkbox', { name: /exec:linkcheck/ })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(args.onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'technote',
+          owners: 'lsst-sqre\nlsst-dm',
+          scopes: ['write:docverse'],
+        })
+      )
+    );
+  },
+};

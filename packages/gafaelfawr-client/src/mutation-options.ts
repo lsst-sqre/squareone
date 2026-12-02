@@ -432,6 +432,34 @@ export const updateGitHubProjectTemplateMutationConfig = {
 };
 
 /**
+ * A cached GitHub project template listing
+ * (`gafaelfawrKeys.githubProjectTemplates`) with the template a successful
+ * update returned in place of its old entry, for `queryClient.setQueriesData`.
+ *
+ * Returns `undefined` ("leave the query alone") when the data is not a
+ * listing or does not hold the template. As with
+ * {@link replaceGitHubProjectInList}, apply it only with Gafaelfawr's
+ * response, and before invalidating: writing a query's data clears its
+ * invalidation.
+ */
+export function replaceGitHubProjectTemplateInList(
+  data: unknown,
+  updated: GitHubProjectTemplate
+): GitHubProjectTemplate[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some(
+      (template: GitHubProjectTemplate) => template.name === updated.name
+    )
+  ) {
+    return undefined;
+  }
+  return data.map((template: GitHubProjectTemplate) =>
+    template.name === updated.name ? updated : template
+  );
+}
+
+/**
  * Mutation options for deleting a GitHub project template.
  *
  * The deleted template's detail entry is removed rather than invalidated (a

@@ -4,6 +4,7 @@ import type React from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import DeleteGitHubProjectModal from './DeleteGitHubProjectModal';
+import DeleteGitHubProjectTemplateModal from './DeleteGitHubProjectTemplateModal';
 import DisableGitHubProjectModal from './DisableGitHubProjectModal';
 
 /** The props both confirmation modals take, under a shared pending flag. */
@@ -155,6 +156,78 @@ describe('DisableGitHubProjectModal', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       /failed to disable the project/i
+    );
+  });
+});
+
+describe('DeleteGitHubProjectTemplateModal', () => {
+  function renderTemplateModal(
+    props: Partial<
+      React.ComponentProps<typeof DeleteGitHubProjectTemplateModal>
+    >
+  ) {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <DeleteGitHubProjectTemplateModal
+        isOpen
+        name="legacy-docs"
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+        isDeleting={false}
+        {...props}
+      />
+    );
+    return { onConfirm, onCancel };
+  }
+
+  test('asks to delete the template, naming it, and says it cannot be undone', () => {
+    renderTemplateModal({});
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAccessibleName(
+      'Are you sure you want to delete this template?'
+    );
+    expect(dialog).toHaveAccessibleDescription(/legacy-docs/);
+    expect(dialog).toHaveAccessibleDescription(/cannot be undone/i);
+  });
+
+  test('says a template with projects cannot be deleted, only disabled', () => {
+    renderTemplateModal({});
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      /provisioned from it .* disable it instead/i
+    );
+  });
+
+  test('confirming calls onConfirm', async () => {
+    const { onConfirm, onCancel } = renderTemplateModal({});
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Delete template' })
+    );
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  test('cannot be confirmed again or dismissed while the request is in flight', async () => {
+    const { onCancel } = renderTemplateModal({ isDeleting: true });
+
+    expect(
+      screen.getByRole('button', { name: 'Delete template' })
+    ).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  test('names the failed action', () => {
+    renderTemplateModal({
+      error: 'GitHub project template legacy-docs is used by 1 project',
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /failed to delete the template\. github project template legacy-docs is used by 1 project/i
     );
   });
 });

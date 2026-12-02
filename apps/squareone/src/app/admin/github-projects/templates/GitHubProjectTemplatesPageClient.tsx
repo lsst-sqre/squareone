@@ -12,6 +12,7 @@ import { useMemo } from 'react';
 
 import GitHubProjectTemplatesTable from '../../../../components/GitHubProjectTemplatesTable';
 import { Lede } from '../../../../components/Typography';
+import { useGitHubProjectTemplateActions } from '../../../../hooks/useGitHubProjectTemplateActions';
 import { useRepertoireUrl } from '../../../../hooks/useRepertoireUrl';
 import { GITHUB_PROJECTS_API_SCOPE } from '../../../../lib/githubProjects/errors';
 import { NEW_GITHUB_PROJECT_TEMPLATE_PATH } from '../../../../lib/githubProjects/paths';
@@ -35,9 +36,12 @@ const ALL_PROJECTS: GitHubProjectFilters = {};
  * Resolves Gafaelfawr through Repertoire service discovery (falling back to
  * `/auth/api/v1`) and lists every GitHub project template, the pre-approved
  * shapes provisioners such as Templatebot register projects from. The table
- * is presentational ({@link GitHubProjectTemplatesTable}). A "New template"
- * button opens the create page, except where Gafaelfawr answered that it has
- * no token exchange or refuses the admin.
+ * is presentational ({@link GitHubProjectTemplatesTable}); this component
+ * hands it each row's disable, enable and delete actions
+ * ({@link useGitHubProjectTemplateActions}), whose changes the listing shows
+ * as soon as Gafaelfawr confirms them. A "New template" button opens the
+ * create page, except where Gafaelfawr answered that it has no token exchange
+ * or refuses the admin.
  *
  * Gafaelfawr reports no project count on a template, so the page also loads
  * every project, in one unfiltered request, and counts them by the template
@@ -65,6 +69,8 @@ export default function GitHubProjectTemplatesPageClient() {
   const { templates, isLoading, error, isNotConfigured, refetch } =
     useGitHubProjectTemplates(repertoireUrl);
   const { projects } = useGitHubProjects(ALL_PROJECTS, repertoireUrl);
+  const { disableTemplate, enableTemplate, deleteTemplate } =
+    useGitHubProjectTemplateActions(repertoireUrl);
 
   const projectCounts = useMemo(
     () => (projects ? countProjectsByTemplate(projects) : undefined),
@@ -119,6 +125,9 @@ export default function GitHubProjectTemplatesPageClient() {
       <GitHubProjectTemplatesTable
         templates={templates ?? []}
         projectCounts={projectCounts}
+        onDisableTemplate={disableTemplate}
+        onEnableTemplate={enableTemplate}
+        onDeleteTemplate={deleteTemplate}
       />
     );
   }

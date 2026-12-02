@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   describeGitHubProjectActionFailure,
   describeGitHubProjectFailure,
+  describeGitHubProjectTemplateActionFailure,
   GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
   GITHUB_PROJECTS_API_SCOPE,
   GitHubProjectFailureError,
@@ -229,5 +230,47 @@ describe('describeGitHubProjectActionFailure', () => {
     expect(
       describeGitHubProjectActionFailure(new TypeError('Failed to fetch'))
     ).toBe('Failed to fetch');
+  });
+});
+
+describe('describeGitHubProjectTemplateActionFailure', () => {
+  test('advises disabling a template that projects were provisioned from', () => {
+    const error = new GafaelfawrError(
+      'GitHub project template technote is used by 4 projects and cannot be deleted, disable it instead',
+      409,
+      undefined,
+      { errorType: 'template_in_use', loc: ['path', 'name'] }
+    );
+
+    expect(describeGitHubProjectTemplateActionFailure(error)).toBe(
+      'GitHub project template technote is used by 4 projects and cannot be deleted, disable it instead. To retire the template, disable it: no new projects can then be provisioned from it, and the projects already provisioned from it keep working.'
+    );
+  });
+
+  test('passes any other refusal through as it is', () => {
+    const error = new GafaelfawrError('Something else conflicts', 409);
+
+    expect(describeGitHubProjectTemplateActionFailure(error)).toBe(
+      'Something else conflicts'
+    );
+  });
+
+  test('says the template is gone on a 404', () => {
+    const error = new GafaelfawrError(
+      'GitHub project template technote not found',
+      404
+    );
+
+    expect(describeGitHubProjectTemplateActionFailure(error)).toBe(
+      'This GitHub project template no longer exists. It may have been deleted by another administrator.'
+    );
+  });
+
+  test('names the scope the API requires on a 403', () => {
+    const error = new GafaelfawrError('Permission denied', 403);
+
+    expect(describeGitHubProjectTemplateActionFailure(error)).toContain(
+      GITHUB_PROJECTS_API_SCOPE
+    );
   });
 });

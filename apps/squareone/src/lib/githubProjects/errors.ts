@@ -21,6 +21,20 @@ export const GITHUB_PROJECT_GONE_MESSAGE =
   'This GitHub project no longer exists. It may have been deleted by another administrator.';
 
 /**
+ * What a 404 means on the per-template routes: this template is gone, not
+ * that the environment lacks token exchange.
+ */
+export const GITHUB_PROJECT_TEMPLATE_GONE_MESSAGE =
+  'This GitHub project template no longer exists. It may have been deleted by another administrator.';
+
+/**
+ * The advice that follows Gafaelfawr's 409 `template_in_use`, which refuses to
+ * delete a template that projects were provisioned from.
+ */
+export const GITHUB_PROJECT_TEMPLATE_IN_USE_ADVICE =
+  'To retire the template, disable it: no new projects can then be provisioned from it, and the projects already provisioned from it keep working.';
+
+/**
  * What a 502 `github_unavailable` means on the project routes: Gafaelfawr's
  * lookup of the repository on GitHub failed before anything was written.
  */
@@ -154,4 +168,37 @@ export function describeGitHubProjectActionFailure(error: unknown): string {
   return describeGitHubProjectFailure(error, {
     notFound: GITHUB_PROJECT_GONE_MESSAGE,
   }).message;
+}
+
+/** `sentence` ending in a full stop, unless it ends in punctuation already. */
+function asSentence(sentence: string): string {
+  return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+}
+
+/**
+ * Turn a failed disable, enable or delete of a GitHub project template into
+ * the sentence to show where the admin acted: in the delete confirmation, in
+ * the template's row, or beside the template page's buttons.
+ *
+ * As {@link describeGitHubProjectFailure}, with a 404 meaning the template
+ * was deleted in the meantime. Gafaelfawr's 409 `template_in_use`, refusing
+ * to delete a template that projects were provisioned from (Gafaelfawr's
+ * message counts them), is followed by the advice to disable the template
+ * instead ({@link GITHUB_PROJECT_TEMPLATE_IN_USE_ADVICE}).
+ *
+ * @param error - Anything thrown by a client function or mutation hook
+ * @returns A sentence to render inline
+ */
+export function describeGitHubProjectTemplateActionFailure(
+  error: unknown
+): string {
+  const { message } = describeGitHubProjectFailure(error, {
+    notFound: GITHUB_PROJECT_TEMPLATE_GONE_MESSAGE,
+    githubUnavailable: GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
+  });
+  const { status, errorType } = toGafaelfawrErrorInfo(error);
+  if (status === 409 && errorType === 'template_in_use') {
+    return `${asSentence(message)} ${GITHUB_PROJECT_TEMPLATE_IN_USE_ADVICE}`;
+  }
+  return message;
 }

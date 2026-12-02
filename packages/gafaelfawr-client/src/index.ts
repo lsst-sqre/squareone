@@ -222,6 +222,7 @@ export {
   pruneGitHubProjectList,
   pruneGitHubProjectTemplateList,
   replaceGitHubProjectInList,
+  replaceGitHubProjectTemplateInList,
   updateGitHubProjectMutationConfig,
   updateGitHubProjectTemplateMutationConfig,
   updateOidcClientMutationConfig,

@@ -2,9 +2,10 @@ import {
   type GitHubProjectTemplate,
   mockGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, test } from 'vitest';
+import { useState } from 'react';
+import { describe, expect, test, vi } from 'vitest';
 
 import GitHubProjectTemplatesTable, {
   type GitHubProjectTemplatesTableProps,
@@ -90,6 +91,14 @@ describe('GitHubProjectTemplatesTable', () => {
     renderTable({ templates: [...mockGitHubProjectTemplates].reverse() });
 
     expect(listedNames()).toEqual(['legacy-docs', 'technote', 'times-square']);
+  });
+
+  test('links each name to its template page', () => {
+    renderTable();
+
+    expect(
+      within(rowOf('technote')).getByRole('link', { name: 'technote' })
+    ).toHaveAttribute('href', '/admin/github-projects/templates/technote');
   });
 
   test('badges a disabled template', () => {
@@ -206,5 +215,258 @@ describe('GitHubProjectTemplatesTable', () => {
     expect(
       screen.getByText(/no github project templates are defined/i)
     ).toBeInTheDocument();
+  });
+
+  test('offers no row actions without action handlers', () => {
+    renderTable();
+
+    expect(
+      screen.queryByRole('button', { name: /^actions for/i })
+    ).not.toBeInTheDocument();
+  });
+});
+
+/** Handlers for every row action, each resolving at once. */
+function actionHandlers() {
+  return {
+    onDisableTemplate: vi.fn(async (_template: GitHubProjectTemplate) => {}),
+    onEnableTemplate: vi.fn(async (_template: GitHubProjectTemplate) => {}),
+    onDeleteTemplate: vi.fn(async (_template: GitHubProjectTemplate) => {}),
+  };
+}
+
+/** The table with every row action. */
+function renderWithActions(
+  handlers: Partial<ReturnType<typeof actionHandlers>> = {}
+) {
+  const all = { ...actionHandlers(), ...handlers };
+  render(
+    <GitHubProjectTemplatesTable
+      templates={mockGitHubProjectTemplates}
+      {...all}
+    />
+  );
+  return all;
+}
+
+/** The row actions menu trigger of the template named `name`. */
+function menuTriggerOf(name: string): HTMLElement {
+  return screen.getByRole('button', { name: `Actions for ${name}` });
+}
+
+/** Open the row actions menu of the template named `name` and choose `item`. */
+async function chooseAction(name: string, item: string) {
+  await userEvent.click(menuTriggerOf(name));
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+describe('GitHubProjectTemplatesTable row actions', () => {
+  test('adds an actions menu to every row', () => {
+    renderWithActions();
+
+    for (const name of listedNames()) {
+      expect(menuTriggerOf(name)).toBeInTheDocument();
+    }
+    expect(
+      within(screen.getByRole('table'))
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Name', 'Owners', 'Workflow', 'Projects', 'Created', 'Actions']);
+  });
+
+  test('offers Edit, Disable and Delete for an enabled template', async () => {
+    renderWithActions();
+
+    await userEvent.click(menuTriggerOf('technote'));
+
+    expect(
+      (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    ).toEqual(['Edit', 'Disable', 'Delete']);
+  });
+
+  test('offers Edit, Enable and Delete for a disabled template', async () => {
+    renderWithActions();
+
+    await userEvent.click(menuTriggerOf('legacy-docs'));
+
+    expect(
+      (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    ).toEqual(['Edit', 'Enable', 'Delete']);
+  });
+
+  test('links Edit to the template page', async () => {
+    renderWithActions();
+
+    await userEvent.click(menuTriggerOf('times-square'));
+
+    expect(
+      await screen.findByRole('menuitem', { name: 'Edit' })
+    ).toHaveAttribute('href', '/admin/github-projects/templates/times-square');
+  });
+
+  test('disables a template at once, without asking', async () => {
+    const { onDisableTemplate } = renderWithActions();
+
+    await chooseAction('technote', 'Disable');
+
+    expect(onDisableTemplate).toHaveBeenCalledWith(template('technote'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('enables a disabled template at once', async () => {
+    const { onEnableTemplate } = renderWithActions();
+
+    await chooseAction('legacy-docs', 'Enable');
+
+    expect(onEnableTemplate).toHaveBeenCalledWith(template('legacy-docs'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('works from the keyboard', async () => {
+    const { onDisableTemplate } = renderWithActions();
+
+    menuTriggerOf('technote').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Disable' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+
+    expect(onDisableTemplate).toHaveBeenCalledWith(template('technote'));
+  });
+
+  test('shows a failed disable in its row', async () => {
+    renderWithActions({
+      onDisableTemplate: vi.fn(async () => {
+        throw new Error('Gafaelfawr is unavailable');
+      }),
+    });
+
+    await chooseAction('technote', 'Disable');
+
+    expect(
+      await within(detailRowOf('technote')).findByRole('alert')
+    ).toHaveTextContent(
+      'Could not disable technote: Gafaelfawr is unavailable'
+    );
+    // Still enabled: the row is as it was.
+    expect(
+      within(rowOf('technote')).queryByText('Disabled')
+    ).not.toBeInTheDocument();
+  });
+
+  test('dismisses a failed enable, returning focus to its menu', async () => {
+    renderWithActions({
+      onEnableTemplate: vi.fn(async () => {
+        throw new Error('Gafaelfawr is unavailable');
+      }),
+    });
+
+    await chooseAction('legacy-docs', 'Enable');
+    expect(
+      await within(detailRowOf('legacy-docs')).findByRole('alert')
+    ).toHaveTextContent('Could not enable legacy-docs');
+    await userEvent.click(
+      within(detailRowOf('legacy-docs')).getByRole('button', {
+        name: /dismiss/i,
+      })
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(menuTriggerOf('legacy-docs')).toHaveFocus();
+  });
+
+  test('asks for confirmation, naming the template, before deleting', async () => {
+    const { onDeleteTemplate } = renderWithActions();
+
+    await chooseAction('legacy-docs', 'Delete');
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /delete this template/i,
+    });
+    expect(dialog).toHaveAccessibleDescription(/legacy-docs/);
+    expect(onDeleteTemplate).not.toHaveBeenCalled();
+  });
+
+  test('deletes the template once confirmed and closes the confirmation', async () => {
+    const { onDeleteTemplate } = renderWithActions();
+
+    await chooseAction('legacy-docs', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete template' })
+    );
+
+    expect(onDeleteTemplate).toHaveBeenCalledWith(template('legacy-docs'));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  test('cancelling the delete confirmation changes nothing and returns focus to the menu', async () => {
+    const { onDeleteTemplate } = renderWithActions();
+
+    await chooseAction('technote', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(onDeleteTemplate).not.toHaveBeenCalled();
+    await waitFor(() => expect(menuTriggerOf('technote')).toHaveFocus());
+  });
+
+  test('shows a refused delete inside the confirmation and leaves it open', async () => {
+    renderWithActions({
+      onDeleteTemplate: vi.fn(async () => {
+        throw new Error(
+          'GitHub project template technote is used by 2 projects and cannot be deleted, disable it instead.'
+        );
+      }),
+    });
+
+    await chooseAction('technote', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete template' })
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Failed to delete the template. GitHub project template technote is used by 2 projects'
+    );
+    // Still open, so the admin can cancel or try again.
+    expect(
+      within(dialog).getByRole('button', { name: 'Delete template' })
+    ).toBeEnabled();
+  });
+
+  test('moves focus to the row that takes a deleted template’s place', async () => {
+    function Stateful() {
+      const [templates, setTemplates] = useState(mockGitHubProjectTemplates);
+      return (
+        <GitHubProjectTemplatesTable
+          templates={templates}
+          onDeleteTemplate={async (deleted) => {
+            setTemplates((current) =>
+              current.filter((candidate) => candidate.name !== deleted.name)
+            );
+          }}
+        />
+      );
+    }
+    render(<Stateful />);
+
+    await chooseAction('legacy-docs', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete template' })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(listedNames()).not.toContain('legacy-docs');
+    // technote sorted just after legacy-docs.
+    await waitFor(() => expect(menuTriggerOf('technote')).toHaveFocus());
   });
 });

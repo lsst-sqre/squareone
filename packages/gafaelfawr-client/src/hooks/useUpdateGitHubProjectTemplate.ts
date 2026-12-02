@@ -12,7 +12,11 @@ import {
   type GitHubProjectTemplateMutationError,
   toGafaelfawrErrorInfo,
 } from '../errors';
-import { updateGitHubProjectTemplateMutationConfig } from '../mutation-options';
+import {
+  replaceGitHubProjectTemplateInList,
+  updateGitHubProjectTemplateMutationConfig,
+} from '../mutation-options';
+import { gafaelfawrKeys } from '../query-keys';
 import type {
   GitHubProjectTemplate,
   GitHubProjectTemplateUpdate,
@@ -45,9 +49,10 @@ export type UseUpdateGitHubProjectTemplateReturn = {
  * Change a GitHub project template, including disabling
  * (`{ enabled: false }`, which only blocks new provisioning) and enabling it.
  *
- * Requires the `admin:token` scope. Invalidates the template listing and the
- * template's detail entry on success. Projects already provisioned from the
- * template are not changed, so their queries are left alone.
+ * Requires the `admin:token` scope. On success the updated template replaces
+ * its entry in the cached listing and its own detail entry at once, and both
+ * are then invalidated, so they refetch. Projects already provisioned from
+ * the template are not changed, so their queries are left alone.
  *
  * @endpoint PATCH /auth/api/v1/github/project-templates/{name}
  *
@@ -84,7 +89,20 @@ export function useUpdateGitHubProjectTemplate(
 
   const mutation = useMutation({
     mutationFn: updateGitHubProjectTemplateMutationConfig.mutationFn,
-    onSuccess: (_template, variables) => {
+    onSuccess: (template, variables) => {
+      // Show Gafaelfawr's answer at once, so a listing's badge and a detail
+      // page follow a disable, enable or edit as the request settles rather
+      // than when the refetch lands. This comes before the invalidations
+      // because writing a query's data clears its invalidation.
+      queryClient.setQueriesData(
+        { queryKey: gafaelfawrKeys.githubProjectTemplates(variables.baseUrl) },
+        (data: unknown) => replaceGitHubProjectTemplateInList(data, template)
+      );
+      queryClient.setQueryData(
+        gafaelfawrKeys.githubProjectTemplate(variables.baseUrl, variables.name),
+        template
+      );
+
       for (const key of updateGitHubProjectTemplateMutationConfig.getInvalidateKeys(
         variables.baseUrl,
         variables.name

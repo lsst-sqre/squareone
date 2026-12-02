@@ -1,12 +1,64 @@
 import {
+  type GitHubProjectTemplate,
   mockGitHubProjects,
   mockGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { countProjectsByTemplate } from '../../lib/githubProjects/projectCounts';
-import GitHubProjectTemplatesTable from './GitHubProjectTemplatesTable';
+import GitHubProjectTemplatesTable, {
+  type GitHubProjectTemplatesTableProps,
+} from './GitHubProjectTemplatesTable';
+
+/**
+ * The table with its templates held in local state, standing in for the
+ * container that keeps them in the query cache, so a row action that succeeds
+ * changes them. The action handlers are still called, so a play function can
+ * watch them, and a handler that rejects leaves the templates as they were.
+ */
+function StatefulTable(args: GitHubProjectTemplatesTableProps) {
+  const { onDisableTemplate, onEnableTemplate, onDeleteTemplate } = args;
+  const [templates, setTemplates] = useState(args.templates);
+
+  const setEnabled = (name: string, enabled: boolean) =>
+    setTemplates((current) =>
+      current.map((template) =>
+        template.name === name ? { ...template, enabled } : template
+      )
+    );
+
+  return (
+    <GitHubProjectTemplatesTable
+      {...args}
+      templates={templates}
+      onDisableTemplate={
+        onDisableTemplate &&
+        (async (template) => {
+          await onDisableTemplate(template);
+          setEnabled(template.name, false);
+        })
+      }
+      onEnableTemplate={
+        onEnableTemplate &&
+        (async (template) => {
+          await onEnableTemplate(template);
+          setEnabled(template.name, true);
+        })
+      }
+      onDeleteTemplate={
+        onDeleteTemplate &&
+        (async (template) => {
+          await onDeleteTemplate(template);
+          setTemplates((current) =>
+            current.filter((candidate) => candidate.name !== template.name)
+          );
+        })
+      }
+    />
+  );
+}
 
 const meta: Meta<typeof GitHubProjectTemplatesTable> = {
   title: 'Components/GitHubProjectTemplatesTable',
@@ -18,6 +70,7 @@ const meta: Meta<typeof GitHubProjectTemplatesTable> = {
     templates: mockGitHubProjectTemplates,
     projectCounts: countProjectsByTemplate(mockGitHubProjects),
   },
+  render: (args) => <StatefulTable {...args} />,
   // Run these stories as interaction tests in the `storybook` vitest project.
   tags: ['test'],
 };
@@ -91,6 +144,11 @@ export const Loaded: Story = {
     // A template with no projects counts zero.
     await expect(cellsOf(canvasElement, 'times-square')[3]).toBe('0');
 
+    // Each name links to the template's page.
+    await expect(
+      canvas.getByRole('link', { name: 'technote' })
+    ).toHaveAttribute('href', '/admin/github-projects/templates/technote');
+
     // The detail rows: description, repository pattern and scopes.
     await expect(
       canvas.getByText('Notebook deployments to Times Square')
@@ -161,5 +219,183 @@ export const Empty: Story = {
         /no github project templates are defined/i
       )
     ).toBeInTheDocument();
+  },
+};
+
+/** Every row action, each succeeding, with fresh spies for each story. */
+function rowActionArgs() {
+  return {
+    onDisableTemplate: fn(async (_template: GitHubProjectTemplate) => {}),
+    onEnableTemplate: fn(async (_template: GitHubProjectTemplate) => {}),
+    onDeleteTemplate: fn(async (_template: GitHubProjectTemplate) => {}),
+  };
+}
+
+/** The primary row of the template named `name`. */
+function rowOf(canvasElement: HTMLElement, name: string): HTMLElement {
+  const group = templateGroups(canvasElement).find(
+    (candidate) => nameOf(candidate) === name
+  );
+  if (!group) throw new Error(`No row for ${name}`);
+  return within(group).getAllByRole('row')[0];
+}
+
+/**
+ * Each row ends in an actions menu, reachable from the keyboard: Edit, which
+ * opens the template's page, then Disable, which acts at once, since
+ * disabling a template only stops new provisioning. The row then shows the
+ * template disabled, and the menu offers Enable instead.
+ */
+export const DisableTemplate: Story = {
+  name: 'Disable a template',
+  args: rowActionArgs(),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Menus and dialogs are portaled out of the story's canvas.
+    const body = within(document.body);
+
+    const trigger = canvas.getByRole('button', {
+      name: 'Actions for technote',
+    });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await body.findByRole('menuitem', { name: 'Edit' })
+    ).toHaveAttribute('href', '/admin/github-projects/templates/technote');
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(body.getByRole('menuitem', { name: 'Disable' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+
+    await expect(body.queryByRole('dialog')).toBeNull();
+    await expect(args.onDisableTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'technote' })
+    );
+    await waitFor(() =>
+      expect(
+        within(rowOf(canvasElement, 'technote')).getByText('Disabled')
+      ).toBeInTheDocument()
+    );
+    await userEvent.click(trigger);
+    await expect(
+      await body.findByRole('menuitem', { name: 'Enable' })
+    ).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+  },
+};
+
+/**
+ * A disable or enable that Gafaelfawr refuses is shown in the template's
+ * row, which stays as it was, until dismissed.
+ */
+export const EnableFailure: Story = {
+  name: 'Enable failure',
+  args: {
+    ...rowActionArgs(),
+    onEnableTemplate: fn(async (_template: GitHubProjectTemplate) => {
+      throw new Error('Gafaelfawr is unavailable');
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Actions for legacy-docs' })
+    );
+    await userEvent.click(
+      await body.findByRole('menuitem', { name: 'Enable' })
+    );
+
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not enable legacy-docs: Gafaelfawr is unavailable'
+    );
+    await expect(
+      within(rowOf(canvasElement, 'legacy-docs')).getByText('Disabled')
+    ).toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole('button', { name: /dismiss/i }));
+    await expect(canvas.queryByRole('alert')).toBeNull();
+  },
+};
+
+/**
+ * Delete asks for confirmation, naming the template; once confirmed the row
+ * is gone and focus moves to the menu of the row now in its place.
+ */
+export const DeleteTemplate: Story = {
+  name: 'Delete a template',
+  args: rowActionArgs(),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Actions for legacy-docs' })
+    );
+    await userEvent.click(
+      await body.findByRole('menuitem', { name: 'Delete' })
+    );
+    const dialog = await body.findByRole('dialog', {
+      name: /delete this template/i,
+    });
+    await expect(dialog).toHaveAccessibleDescription(/legacy-docs/);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete template' })
+    );
+
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await expect(args.onDeleteTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'legacy-docs' })
+    );
+    await expect(listedNames(canvasElement)).toEqual([
+      'technote',
+      'times-square',
+    ]);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole('button', { name: 'Actions for technote' })
+      ).toHaveFocus()
+    );
+  },
+};
+
+/**
+ * Gafaelfawr refuses to delete a template that projects were provisioned
+ * from; the refusal, with the advice to disable the template instead, stays
+ * in the confirmation, and the row stays.
+ */
+export const DeleteConflict: Story = {
+  name: 'Delete conflict',
+  args: {
+    ...rowActionArgs(),
+    onDeleteTemplate: fn(async (_template: GitHubProjectTemplate) => {
+      throw new Error(
+        'GitHub project template technote is used by 2 projects and cannot be deleted, disable it instead. To retire the template, disable it: no new projects can then be provisioned from it, and the projects already provisioned from it keep working.'
+      );
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Actions for technote' })
+    );
+    await userEvent.click(
+      await body.findByRole('menuitem', { name: 'Delete' })
+    );
+    const dialog = await body.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete template' })
+    );
+
+    await expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /failed to delete the template\. .*used by 2 projects.*to retire the template, disable it/i
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await expect(listedNames(canvasElement)).toContain('technote');
   },
 };

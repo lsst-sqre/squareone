@@ -1,6 +1,7 @@
 /**
  * The URLs of the GitHub projects admin pages.
  */
+import { GITHUB_PROJECT_TEMPLATE_NAME_PATTERN } from '@lsst-sqre/gafaelfawr-client';
 
 /** The listing of every GitHub project. */
 export const GITHUB_PROJECTS_PATH = '/admin/github-projects';
@@ -35,4 +36,16 @@ export function parseGitHubProjectId(segment: string): number | null {
   }
   const projectId = Number(segment);
   return Number.isSafeInteger(projectId) && projectId >= 1 ? projectId : null;
+}
+
+/**
+ * Whether a template detail page's `[name]` route segment can name a
+ * template: a lowercase slug of at most 64 characters, as Gafaelfawr requires
+ * of every template name. Any other segment names none, so the page shows it
+ * as not found without asking Gafaelfawr.
+ */
+export function isGitHubProjectTemplateName(segment: string): boolean {
+  return (
+    segment.length <= 64 && GITHUB_PROJECT_TEMPLATE_NAME_PATTERN.test(segment)
+  );
 }

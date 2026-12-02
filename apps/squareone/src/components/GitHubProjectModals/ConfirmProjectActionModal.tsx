@@ -28,9 +28,11 @@ export type ConfirmProjectActionModalProps = {
 };
 
 /**
- * The confirmation dialog shared by the GitHub project actions that revoke
- * the project's tokens: a question, what confirming does, a failure from the
- * last attempt, and Cancel beside a `danger` confirm button.
+ * The confirmation dialog shared by the GitHub project and template actions
+ * that cannot be taken back lightly (disabling or deleting a project, which
+ * revokes its tokens, and deleting a template): a question, what confirming
+ * does, a failure from the last attempt, and Cancel beside a `danger` confirm
+ * button.
  *
  * As in `DeleteOIDCClientModal`, the dialog cannot be dismissed (by Escape, a
  * click outside or its close button) while the request is in flight, and a
