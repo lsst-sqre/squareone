@@ -2,7 +2,7 @@
 
 import { useCreateGitHubProject } from '@lsst-sqre/gafaelfawr-client';
 import { Note } from '@lsst-sqre/squared';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type React from 'react';
 import { useState } from 'react';
 
@@ -20,6 +20,10 @@ import {
   describeGitHubProjectFailure,
   GitHubProjectFailureError,
 } from '../../../../lib/githubProjects/errors';
+import {
+  parseGitHubProjectFormParams,
+  restrictToOfferedScopes,
+} from '../../../../lib/githubProjects/formParams';
 import {
   type GitHubProjectFormValues,
   githubProjectScopeOptions,
@@ -47,6 +51,11 @@ const NOT_CONFIGURED_MESSAGE =
  * Gafaelfawr refuses for a project, and starts requested-by as
  * `gafaelfawr:<signed-in username>`.
  *
+ * A link can seed the form with query parameters named after the API's fields
+ * ({@link parseGitHubProjectFormParams}); a `requested_by` parameter replaces
+ * the prefill. A seeded scope the form does not offer is left out and named
+ * above the form, since it would otherwise be sent unseen.
+ *
  * On success the page goes to the new project's detail page. A failure is
  * described by {@link describeGitHubProjectFailure} and handed back to the
  * form, which shows it with the admin's input intact: on the field
@@ -60,6 +69,7 @@ const NOT_CONFIGURED_MESSAGE =
  */
 export default function NewGitHubProjectPageClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const repertoireUrl = useRepertoireUrl();
   const config = useStaticConfig();
 
@@ -118,8 +128,24 @@ export default function NewGitHubProjectPageClient() {
     );
     const requiredScopes = getRequiredAdminScopes(config, 'githubProjects');
 
+    const scopeOptions = githubProjectScopeOptions(loginInfo.config.scopes);
+    const { seed, droppedScopes } = restrictToOfferedScopes(
+      parseGitHubProjectFormParams(searchParams),
+      scopeOptions
+    );
+
     content = (
       <>
+        {droppedScopes.length > 0 && (
+          <Note type="warning">
+            <p>
+              This link asked for{' '}
+              <ScopeList scopes={droppedScopes} conjunction="and" />, which a
+              GitHub project cannot be given here, so{' '}
+              {droppedScopes.length > 1 ? 'they were' : 'it was'} left out.
+            </p>
+          </Note>
+        )}
         {!hasAccess && (
           <Note type="warning">
             <p>
@@ -132,8 +158,14 @@ export default function NewGitHubProjectPageClient() {
           </Note>
         )}
         <GitHubProjectForm
-          availableScopes={githubProjectScopeOptions(loginInfo.config.scopes)}
-          defaultValues={{ requested_by: `gafaelfawr:${loginInfo.username}` }}
+          // The form reads its default values once, so a link to this page
+          // with other parameters starts a fresh form.
+          key={searchParams.toString()}
+          availableScopes={scopeOptions}
+          defaultValues={{
+            requested_by: `gafaelfawr:${loginInfo.username}`,
+            ...seed,
+          }}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
           isSubmitting={isCreating || isLeaving}

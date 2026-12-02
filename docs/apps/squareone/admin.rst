@@ -129,6 +129,12 @@ The workflow, environment and Git ref constraints match any value when left blan
 "Requested by" starts as ``gafaelfawr:`` followed by your username and can be changed or cleared.
 The maximum token lifetime is one of 15 minutes, 30 minutes, 1 hour (the default), 2 hours and 6 hours, or a custom number of minutes or hours; Gafaelfawr refuses a lifetime above the limit set by ``config.githubTokenExchange.maxLifetime`` in its Helm values (six hours by default), and the form shows that refusal on the lifetime field.
 
+A link can open the form with values filled in, through query parameters named after the fields of Gafaelfawr's API: ``repository``, ``description``, ``requested_by``, ``username``, ``workflow``, ``environment``, ``ref``, ``scopes`` (comma-separated), ``max_lifetime`` (a number of seconds or an ISO 8601 duration such as ``PT30M``), ``uid``, ``gid`` and ``groups`` (comma-separated ``name:id`` entries).
+For example, ``/admin/github-projects/new?repository=lsst-sqre/sqr-120&scopes=exec:linkcheck&workflow=.github/workflows/ci.yaml`` opens the form with that repository, scope and workflow.
+``requested_by`` replaces the ``gafaelfawr:`` prefill, and an empty ``requested_by=`` clears it.
+A ``max_lifetime`` that is not one of the presets opens as Custom.
+A value that can't be parsed, such as a UID that isn't a number, is ignored and leaves its field at the default, and a scope the form doesn't offer is left out, with a note naming it.
+
 Each project's actions menu disables or enables it and deletes it.
 Disabling and deleting both revoke the tokens Gafaelfawr has already issued for the project, so each asks for confirmation first; a disabled project can be enabled again, a deleted one cannot.
 Enabling takes effect at once, without a confirmation, unless the project's constraints now overlap those of another enabled project for the same repository: Gafaelfawr then refuses, and its message is shown in the project's row.
