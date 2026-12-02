@@ -1,5 +1,38 @@
 # @lsst-sqre/repertoire-client
 
+## 0.6.0
+
+### Minor Changes
+
+- [#808](https://github.com/lsst-sqre/squareone/pull/808) [`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd) Thanks [@jonathansick](https://github.com/jonathansick)! - Cancel timed-out server-side requests for discovery, broadcasts and the ambient auth queries
+
+  The fetch functions behind the queries that the Squareone layout prefetches accept an optional `AbortSignal` and pass it to `fetch`: the new `signal` option of `fetchServiceDiscovery` and `fetchBroadcasts`, and `signal` in the `AuthRequestInit` that `fetchUserInfo`, `fetchLoginInfo` and `fetchTokenInfo` take. `discoveryQueryOptions`, `broadcastsQueryOptions`, `userInfoQueryOptions`, `loginInfoQueryOptions` and `userScopesQueryOptions` (both sources) forward the signal from `reportingQueryFn`, so when a server-side query times out its request is aborted rather than left running. Browser requests are unchanged.
+
+  An aborted discovery or broadcasts request never writes the in-process cache, even if its response arrives after the abort, so a timed-out request can't fill the cache for later requests.
+
+- [#808](https://github.com/lsst-sqre/squareone/pull/808) [`b949c7b`](https://github.com/lsst-sqre/squareone/commit/b949c7be89943ce185ee5cfa4f420b76bb9a18e6) Thanks [@jonathansick](https://github.com/jonathansick)! - Bound and degrade server-side requests in `fetchServiceDiscovery`
+
+  Server-side, `fetchServiceDiscovery` now protects its callers from a hung or failing Repertoire on its own, including the callers that don't go through `reportingQueryFn`. In the browser it behaves as before.
+
+  - **Timeout.** A request is aborted after 5 seconds (`DEFAULT_DISCOVERY_TIMEOUT_MS`), or after the new `timeoutMs` option, and rejects with a `QueryTimeoutError` from `@lsst-sqre/api-client-core`. A `timeoutMs` that is not a positive, finite number disables the timeout (and so never opens the fail-fast window below). A `signal` passed by the caller still aborts the request as well, and an aborted request never writes the cache.
+  - **Last good document.** The last successfully fetched document is kept past the 5-minute cache lifetime. When an expired document's refresh fails for any reason (a timeout, a network error, an HTTP error or an invalid document), `fetchServiceDiscovery` logs a warning and returns that document instead of rejecting, however old it is. `forceRefresh` requests, aborted requests and the new `staleFallback: false` option still reject.
+  - **Fail fast after a timeout.** For 5 seconds after a request times out (`DISCOVERY_FAIL_FAST_WINDOW_MS`), further requests for the same URL make no request: they return the last good document, or else reject at once with that timeout error, so the lookups of one server render wait out one timeout between them rather than one each. A timeout that a caller's signal reports with a `QueryTimeoutError`, as `reportingQueryFn` does, counts too. A fast failure such as a connection reset opens no window, so `reportingQueryFn`'s retry still makes a real second request. A successful request closes the window, and `forceRefresh` ignores it.
+
+  `discoveryQueryOptions` passes `staleFallback: false`, so every failure still reaches its `reportingQueryFn` to be retried, logged and reported through `reportError`, and then falls back server-side to the last good document (or else to the empty discovery, as before, unless `rethrowReportWorthy` is set). `clearDiscoveryCache()` also resets the last good document and the fail-fast window.
+
+- [#808](https://github.com/lsst-sqre/squareone/pull/808) [`9eccffa`](https://github.com/lsst-sqre/squareone/commit/9eccffaead551c3fc26abe06fa2211df734ad4db) Thanks [@jonathansick](https://github.com/jonathansick)! - Add a `rethrowReportWorthy` option so a server-side prefetch never hydrates an outage
+
+  `reportingQueryFn` has a new `rethrowReportWorthy` option. With it, a report-worthy failure (contract drift, a 5xx, or server-side a network error or timeout) is still logged and reported, and is then rethrown instead of resolving to the fallback. An expected failure, such as the 401 or 403 of a visitor who is not signed in, still resolves to the fallback. The option defaults to false, so existing callers are unchanged.
+
+  It is meant for server-side prefetches that are dehydrated into the page. A rejected query ends in TanStack Query's `error` state, which `dehydrate` leaves out by default, so the browser fetches the query itself instead of hydrating a fallback that stands in for an outage as fresh data.
+
+  The query options that a server layout prefetches forward the option: `userInfoQueryOptions`, `loginInfoQueryOptions` and `userScopesQueryOptions` (both sources) through `AuthQueryConfig`, `broadcastsQueryOptions` through `BroadcastsQueryConfig`, and `discoveryQueryOptions` through `DiscoveryQueryConfig`. For discovery, the last good discovery document is still served server-side when there is one; only without one does a report-worthy failure reject rather than resolve to the empty discovery. In the browser, none of these options change.
+
+### Patch Changes
+
+- Updated dependencies [[`0bd39d8`](https://github.com/lsst-sqre/squareone/commit/0bd39d88a77ed0b9a65c59a274f217ad431d40cd), [`bb9e6b1`](https://github.com/lsst-sqre/squareone/commit/bb9e6b13ff45fa6691548a522e4b2aa490b948a2), [`9eccffa`](https://github.com/lsst-sqre/squareone/commit/9eccffaead551c3fc26abe06fa2211df734ad4db)]:
+  - @lsst-sqre/api-client-core@0.4.0
+
 ## 0.5.2
 
 ### Patch Changes
