@@ -25,3 +25,16 @@ export function shortenWorkflow(
   if (!workflow) return null;
   return workflow.replace(WORKFLOWS_DIRECTORY, '');
 }
+
+/**
+ * Whether a workflow constraint names a reusable workflow in another
+ * repository (`<owner>/<repo>/.github/workflows/<file>`) rather than a
+ * workflow file of the project repository (`.github/workflows/<file>`).
+ *
+ * A job that calls a reusable workflow presents that workflow's path in its
+ * ID token, so a project pinning one issues tokens to jobs of the reusable
+ * workflow, not of the calling repository's own workflow files.
+ */
+export function isReusableWorkflow(workflow: string): boolean {
+  return !workflow.startsWith(WORKFLOWS_DIRECTORY);
+}

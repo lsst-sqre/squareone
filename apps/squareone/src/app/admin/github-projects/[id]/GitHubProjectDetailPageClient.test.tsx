@@ -28,6 +28,11 @@ vi.mock('../../../../hooks/useRepertoireUrl', () => ({
   useRepertoireUrl: (): string | undefined => 'https://example.org/repertoire',
 }));
 
+// The page reads only the site's base URL, for the workflow snippet.
+vi.mock('../../../../hooks/useStaticConfig', () => ({
+  useStaticConfig: () => ({ baseUrl: 'https://data-dev.lsst.cloud' }),
+}));
+
 const mockPush = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
@@ -238,6 +243,36 @@ describe('GitHubProjectDetailPageClient', () => {
       expect(
         screen.getByRole('link', { name: /back to github projects/i })
       ).toHaveAttribute('href', '/admin/github-projects');
+    });
+  });
+
+  describe('workflow snippet', () => {
+    test("shows the project's token step for this site's base URL", () => {
+      renderPage();
+
+      const snippet = screen.getByRole('region', { name: 'Workflow snippet' });
+      const code = within(snippet)
+        .getByRole('group', {
+          name: 'Workflow snippet for lsst-sqre/phalanx',
+        })
+        .querySelector('code');
+      expect(code).toHaveTextContent('base-url: https://data-dev.lsst.cloud');
+      expect(code).toHaveTextContent('scopes: exec:linkcheck');
+    });
+
+    test('sits between the metadata and the edit form', () => {
+      renderPage();
+
+      const snippet = screen.getByRole('region', { name: 'Workflow snippet' });
+      const editSection = screen.getByRole('region', { name: 'Edit project' });
+      expect(
+        metadataValue('Project ID').compareDocumentPosition(snippet) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        snippet.compareDocumentPosition(editSection) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
     });
   });
 

@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'vitest';
 
-import { shortenWorkflow } from './workflow';
+import { isReusableWorkflow, shortenWorkflow } from './workflow';
+
+describe('isReusableWorkflow', () => {
+  test('is false for a workflow in the project repository', () => {
+    expect(isReusableWorkflow('.github/workflows/ci.yaml')).toBe(false);
+  });
+
+  test('is true for a workflow named with its owner and repository', () => {
+    expect(
+      isReusableWorkflow(
+        'lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml'
+      )
+    ).toBe(true);
+  });
+});
 
 describe('shortenWorkflow', () => {
   test('drops the .github/workflows/ directory of a workflow in the repository', () => {
