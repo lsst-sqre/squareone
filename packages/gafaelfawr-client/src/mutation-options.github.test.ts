@@ -1,5 +1,6 @@
 /**
- * Tests for the GitHub project mutation configurations.
+ * Tests for the GitHub project, project template and provisioning mutation
+ * configurations.
  *
  * Kept apart from `mutation-options.test.ts` because msw and a global `fetch`
  * stub cannot share a file.
@@ -8,12 +9,17 @@ import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { mockGitHubProjects } from './mock-data';
+import { mockGitHubProjects, mockGitHubProjectTemplates } from './mock-data';
 import {
   createGitHubProjectMutationConfig,
+  createGitHubProjectTemplateMutationConfig,
   deleteGitHubProjectMutationConfig,
+  deleteGitHubProjectTemplateMutationConfig,
+  provisionGitHubProjectMutationConfig,
   pruneGitHubProjectList,
+  pruneGitHubProjectTemplateList,
   updateGitHubProjectMutationConfig,
+  updateGitHubProjectTemplateMutationConfig,
 } from './mutation-options';
 import { gafaelfawrKeys } from './query-keys';
 
@@ -137,5 +143,193 @@ describe('pruneGitHubProjectList', () => {
   it('leaves data that is not a listing alone', () => {
     expect(pruneGitHubProjectList(undefined, 4)).toBeUndefined();
     expect(pruneGitHubProjectList({ pages: [] }, 4)).toBeUndefined();
+  });
+});
+
+describe('createGitHubProjectTemplateMutationConfig', () => {
+  it('creates the template from the request', async () => {
+    let sent: unknown;
+    server.use(
+      http.post(`${BASE}/github/project-templates`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(mockGitHubProjectTemplates[1], {
+          status: 201,
+        });
+      })
+    );
+
+    const request = {
+      name: 'times-square',
+      owners: ['lsst'],
+      scopes: ['exec:notebook'],
+    };
+    const created = await createGitHubProjectTemplateMutationConfig.mutationFn({
+      request,
+      csrfToken: CSRF,
+      baseUrl: BASE,
+    });
+
+    expect(sent).toEqual(request);
+    expect(created).toEqual(mockGitHubProjectTemplates[1]);
+  });
+
+  it('invalidates the template listing and the new template detail', () => {
+    expect(
+      createGitHubProjectTemplateMutationConfig.getInvalidateKeys(
+        BASE,
+        'times-square'
+      )
+    ).toEqual([
+      gafaelfawrKeys.githubProjectTemplates(BASE),
+      gafaelfawrKeys.githubProjectTemplate(BASE, 'times-square'),
+    ]);
+  });
+});
+
+describe('updateGitHubProjectTemplateMutationConfig', () => {
+  it('sends the sparse patch for the template', async () => {
+    let path: string | undefined;
+    let sent: unknown;
+    server.use(
+      http.patch(
+        `${BASE}/github/project-templates/:name`,
+        async ({ request }) => {
+          path = new URL(request.url).pathname;
+          sent = await request.json();
+          return HttpResponse.json({
+            ...mockGitHubProjectTemplates[0],
+            enabled: false,
+          });
+        }
+      )
+    );
+
+    const updated = await updateGitHubProjectTemplateMutationConfig.mutationFn({
+      name: 'technote',
+      patch: { enabled: false },
+      csrfToken: CSRF,
+      baseUrl: BASE,
+    });
+
+    expect(path).toBe('/auth/api/v1/github/project-templates/technote');
+    expect(sent).toEqual({ enabled: false });
+    expect(updated.enabled).toBe(false);
+  });
+
+  it('invalidates the template listing and the edited template detail', () => {
+    expect(
+      updateGitHubProjectTemplateMutationConfig.getInvalidateKeys(
+        BASE,
+        'technote'
+      )
+    ).toEqual([
+      gafaelfawrKeys.githubProjectTemplates(BASE),
+      gafaelfawrKeys.githubProjectTemplate(BASE, 'technote'),
+    ]);
+  });
+});
+
+describe('deleteGitHubProjectTemplateMutationConfig', () => {
+  it('deletes the template', async () => {
+    let path: string | undefined;
+    server.use(
+      http.delete(`${BASE}/github/project-templates/:name`, ({ request }) => {
+        path = new URL(request.url).pathname;
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    await expect(
+      deleteGitHubProjectTemplateMutationConfig.mutationFn({
+        name: 'legacy-docs',
+        csrfToken: CSRF,
+        baseUrl: BASE,
+      })
+    ).resolves.toBeUndefined();
+    expect(path).toBe('/auth/api/v1/github/project-templates/legacy-docs');
+  });
+
+  it('invalidates the listing and removes the deleted template detail', () => {
+    expect(
+      deleteGitHubProjectTemplateMutationConfig.getInvalidateKeys(BASE)
+    ).toEqual([gafaelfawrKeys.githubProjectTemplates(BASE)]);
+    expect(
+      deleteGitHubProjectTemplateMutationConfig.getRemoveKeys(
+        BASE,
+        'legacy-docs'
+      )
+    ).toEqual([gafaelfawrKeys.githubProjectTemplate(BASE, 'legacy-docs')]);
+  });
+});
+
+describe('pruneGitHubProjectTemplateList', () => {
+  it('drops the deleted template from a cached listing', () => {
+    const pruned = pruneGitHubProjectTemplateList(
+      mockGitHubProjectTemplates,
+      'legacy-docs'
+    );
+
+    expect(pruned?.map((template) => template.name)).toEqual([
+      'technote',
+      'times-square',
+    ]);
+  });
+
+  it('leaves a listing without the template alone', () => {
+    expect(
+      pruneGitHubProjectTemplateList(
+        mockGitHubProjectTemplates.slice(0, 2),
+        'legacy-docs'
+      )
+    ).toBeUndefined();
+  });
+
+  it('leaves data that is not a listing alone', () => {
+    expect(
+      pruneGitHubProjectTemplateList(undefined, 'legacy-docs')
+    ).toBeUndefined();
+    expect(
+      pruneGitHubProjectTemplateList({ pages: [] }, 'legacy-docs')
+    ).toBeUndefined();
+  });
+});
+
+describe('provisionGitHubProjectMutationConfig', () => {
+  it('provisions from the template and reports whether it created the project', async () => {
+    let path: string | undefined;
+    let sent: unknown;
+    server.use(
+      http.post(
+        `${BASE}/github/project-templates/:name/projects`,
+        async ({ request }) => {
+          path = new URL(request.url).pathname;
+          sent = await request.json();
+          return HttpResponse.json(mockGitHubProjects[1], { status: 201 });
+        }
+      )
+    );
+
+    const request = { repository: 'lsst-sqre/sqr-120' };
+    const result = await provisionGitHubProjectMutationConfig.mutationFn({
+      templateName: 'technote',
+      request,
+      csrfToken: CSRF,
+      baseUrl: BASE,
+    });
+
+    expect(path).toBe(
+      '/auth/api/v1/github/project-templates/technote/projects'
+    );
+    expect(sent).toEqual(request);
+    expect(result).toEqual({ project: mockGitHubProjects[1], created: true });
+  });
+
+  it('invalidates the project listings and the provisioned project detail', () => {
+    expect(
+      provisionGitHubProjectMutationConfig.getInvalidateKeys(BASE, 2)
+    ).toEqual([
+      gafaelfawrKeys.githubProjects(BASE),
+      gafaelfawrKeys.githubProject(BASE, 2),
+    ]);
   });
 });

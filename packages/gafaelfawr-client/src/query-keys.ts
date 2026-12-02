@@ -139,6 +139,24 @@ export const gafaelfawrKeys = {
    */
   githubProject: (baseUrl: string, projectId: number) =>
     [...gafaelfawrKeys.github(), 'project', baseUrl, projectId] as const,
+
+  /**
+   * The GitHub project template listing of one Gafaelfawr deployment.
+   *
+   * The API takes no filters, so this is the listing's own key. Invalidate it
+   * after a template is created, changed or deleted.
+   */
+  githubProjectTemplates: (baseUrl: string) =>
+    [...gafaelfawrKeys.github(), 'project-templates', baseUrl] as const,
+
+  /**
+   * A single GitHub project template, keyed by its name.
+   *
+   * A sibling of {@link gafaelfawrKeys.githubProjectTemplates}, not a child,
+   * as with the project keys: the mutations name the detail key explicitly.
+   */
+  githubProjectTemplate: (baseUrl: string, name: string) =>
+    [...gafaelfawrKeys.github(), 'project-template', baseUrl, name] as const,
 };
 
 /** `filters` without the unset or empty-string entries. */

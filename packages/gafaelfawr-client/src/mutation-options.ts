@@ -7,13 +7,17 @@ import type { InfiniteData } from '@tanstack/react-query';
 
 import {
   createGitHubProject,
+  createGitHubProjectTemplate,
   createOidcClient,
   createServiceToken,
   createToken,
   deleteGitHubProject,
+  deleteGitHubProjectTemplate,
   deleteOidcClient,
   deleteToken,
+  provisionGitHubProject,
   updateGitHubProject,
+  updateGitHubProjectTemplate,
   updateOidcClient,
 } from './client';
 import { gafaelfawrKeys } from './query-keys';
@@ -21,19 +25,25 @@ import type {
   AdminTokenRequest,
   CreateTokenResponse,
   GitHubProject,
+  GitHubProjectTemplate,
   OIDCClient,
   OIDCClientWithSecret,
   TokenInfo,
 } from './schemas';
 import type {
   AdminTokenListPage,
+  CreateGitHubProjectTemplateVariables,
   CreateGitHubProjectVariables,
   CreateOidcClientVariables,
   CreateServiceTokenVariables,
   CreateTokenVariables,
+  DeleteGitHubProjectTemplateVariables,
   DeleteGitHubProjectVariables,
   DeleteOidcClientVariables,
   DeleteTokenVariables,
+  GitHubProjectProvisionResult,
+  ProvisionGitHubProjectVariables,
+  UpdateGitHubProjectTemplateVariables,
   UpdateGitHubProjectVariables,
   UpdateOidcClientVariables,
 } from './types';
@@ -443,4 +453,123 @@ export function pruneGitHubProjectList(
     return undefined;
   }
   return data.filter((project: GitHubProject) => project.id !== projectId);
+}
+
+/**
+ * Mutation options for provisioning a GitHub project from a template.
+ *
+ * Resolves with the project and whether Gafaelfawr created it (201) or
+ * returned the one already provisioned for the repository (200). Either way
+ * the project listings and the project's detail entry are invalidated, as for
+ * any project mutation; templates are unchanged by provisioning.
+ */
+export const provisionGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: ProvisionGitHubProjectVariables
+  ): Promise<GitHubProjectProvisionResult> => {
+    const { templateName, request, csrfToken, baseUrl } = variables;
+    return provisionGitHubProject(templateName, request, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success, given the project's id. */
+  getInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * Mutation options for creating a GitHub project template.
+ *
+ * On success the deployment's template listing and the new template's detail
+ * entry are invalidated.
+ */
+export const createGitHubProjectTemplateMutationConfig = {
+  mutationFn: async (
+    variables: CreateGitHubProjectTemplateVariables
+  ): Promise<GitHubProjectTemplate> => {
+    const { request, csrfToken, baseUrl } = variables;
+    return createGitHubProjectTemplate(request, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success, given the template's name. */
+  getInvalidateKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+};
+
+/**
+ * Mutation options for changing a GitHub project template (including
+ * disabling and enabling it).
+ *
+ * Invalidates the template listing and the template's detail entry. Projects
+ * already provisioned from the template are unaffected by the change, so the
+ * project queries are left alone.
+ */
+export const updateGitHubProjectTemplateMutationConfig = {
+  mutationFn: async (
+    variables: UpdateGitHubProjectTemplateVariables
+  ): Promise<GitHubProjectTemplate> => {
+    const { name, patch, csrfToken, baseUrl } = variables;
+    return updateGitHubProjectTemplate(name, patch, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+};
+
+/**
+ * Mutation options for deleting a GitHub project template.
+ *
+ * The deleted template's detail entry is removed rather than invalidated (a
+ * refetch would only 404), and the listing is invalidated so it refetches.
+ * Pair it with {@link pruneGitHubProjectTemplateList} so the listing drops
+ * the template as soon as the delete succeeds.
+ */
+export const deleteGitHubProjectTemplateMutationConfig = {
+  mutationFn: async (
+    variables: DeleteGitHubProjectTemplateVariables
+  ): Promise<void> => {
+    const { name, csrfToken, baseUrl } = variables;
+    return deleteGitHubProjectTemplate(name, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+  ],
+
+  /** Query keys to drop from the cache on success. */
+  getRemoveKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+};
+
+/**
+ * A cached GitHub project template listing
+ * (`gafaelfawrKeys.githubProjectTemplates`) without the template a successful
+ * delete removed, for `queryClient.setQueriesData`.
+ *
+ * Returns `undefined` ("leave the query alone") when the data is not a
+ * listing or does not hold the template. As with
+ * {@link pruneGitHubProjectList}, apply it only once Gafaelfawr has confirmed
+ * the delete, and before invalidating.
+ */
+export function pruneGitHubProjectTemplateList(
+  data: unknown,
+  name: string
+): GitHubProjectTemplate[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((template: GitHubProjectTemplate) => template.name === name)
+  ) {
+    return undefined;
+  }
+  return data.filter(
+    (template: GitHubProjectTemplate) => template.name !== name
+  );
 }

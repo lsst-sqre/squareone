@@ -131,6 +131,58 @@ describe('GitHub project exports', () => {
   });
 });
 
+describe('GitHub project template and provisioning exports', () => {
+  it('exports the schemas and patterns', () => {
+    expect(packageIndex.GitHubOwnerSchema).toBeDefined();
+    expect(packageIndex.GitHubProjectTemplateSchema).toBeDefined();
+    expect(packageIndex.GitHubProjectTemplateCreateSchema).toBeDefined();
+    expect(packageIndex.GitHubProjectTemplateUpdateSchema).toBeDefined();
+    expect(packageIndex.GitHubProjectProvisionSchema).toBeDefined();
+    expect(packageIndex.GITHUB_PROJECT_TEMPLATE_NAME_PATTERN).toBeDefined();
+    expect(packageIndex.GITHUB_OWNER_PATTERN).toBeDefined();
+  });
+
+  it('exports the client functions', () => {
+    expect(packageIndex.fetchGitHubProjectTemplates).toBeDefined();
+    expect(packageIndex.fetchGitHubProjectTemplate).toBeDefined();
+    expect(packageIndex.createGitHubProjectTemplate).toBeDefined();
+    expect(packageIndex.updateGitHubProjectTemplate).toBeDefined();
+    expect(packageIndex.deleteGitHubProjectTemplate).toBeDefined();
+    expect(packageIndex.provisionGitHubProject).toBeDefined();
+  });
+
+  it('exports the query and mutation options and the list pruner', () => {
+    expect(packageIndex.githubProjectTemplatesQueryOptions).toBeDefined();
+    expect(packageIndex.githubProjectTemplateQueryOptions).toBeDefined();
+    expect(
+      packageIndex.createGitHubProjectTemplateMutationConfig
+    ).toBeDefined();
+    expect(
+      packageIndex.updateGitHubProjectTemplateMutationConfig
+    ).toBeDefined();
+    expect(
+      packageIndex.deleteGitHubProjectTemplateMutationConfig
+    ).toBeDefined();
+    expect(packageIndex.provisionGitHubProjectMutationConfig).toBeDefined();
+    expect(packageIndex.pruneGitHubProjectTemplateList).toBeDefined();
+  });
+
+  it('exports the mock templates used to seed dev and story fixtures', () => {
+    expect(packageIndex.mockGitHubProjectTemplates).toBeDefined();
+  });
+
+  it('exports the hooks from both the package and hooks indexes', () => {
+    for (const index of [packageIndex, hooksIndex]) {
+      expect(index.useGitHubProjectTemplates).toBeDefined();
+      expect(index.useGitHubProjectTemplate).toBeDefined();
+      expect(index.useCreateGitHubProjectTemplate).toBeDefined();
+      expect(index.useUpdateGitHubProjectTemplate).toBeDefined();
+      expect(index.useDeleteGitHubProjectTemplate).toBeDefined();
+      expect(index.useProvisionGitHubProject).toBeDefined();
+    }
+  });
+});
+
 describe('user scopes exports', () => {
   it('exports the token-info client fn and the user-scopes query options', () => {
     expect(packageIndex.fetchTokenInfo).toBeDefined();

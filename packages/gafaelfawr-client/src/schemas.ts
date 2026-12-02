@@ -319,6 +319,143 @@ export const GitHubProjectUpdateSchema = GitHubProjectCreateSchema.extend({
 });
 
 // =============================================================================
+// GitHub Actions token exchange project templates
+// =============================================================================
+
+/**
+ * A project template name: a lowercase slug of at most 64 characters, used in
+ * URLs and by provisioners, and immutable once the template exists.
+ */
+export const GITHUB_PROJECT_TEMPLATE_NAME_PATTERN =
+  /^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$/;
+
+/**
+ * A GitHub owner (organization or user) name, as Gafaelfawr validates it in a
+ * template's owner list: alphanumerics and single interior hyphens, at most
+ * 39 characters.
+ */
+export const GITHUB_OWNER_PATTERN =
+  /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*$/;
+
+/**
+ * A GitHub owner with its pinned numeric id, as a template reports it.
+ *
+ * Gafaelfawr pins the id when the owner is added so the template keeps
+ * trusting the original account if the name is later reused.
+ */
+export const GitHubOwnerSchema = z.object({
+  /** Login of the owner, as GitHub reports it */
+  name: z.string(),
+  /** GitHub's numeric id of the owner */
+  id: z.number().int(),
+});
+
+/**
+ * A GitHub project template: the pre-approved shape a lower-privilege
+ * provisioner (such as Templatebot) creates projects from.
+ *
+ * From `GET /auth/api/v1/github/project-templates` (list),
+ * `GET .../project-templates/{name}` (detail), and the create and update
+ * responses. Templates are keyed by their immutable `name`.
+ *
+ * A template fixes every field of a project except the repository, its
+ * description and its requester, so it shares the project's constraint,
+ * scope, lifetime, identity and audit fields (with the same response rules:
+ * `max_lifetime` an ISO 8601 duration, timestamps ISO 8601 date-times). It
+ * adds the owners whose repositories may be provisioned from it, each with
+ * its pinned id, and an optional pattern on the repository name. Shape is
+ * checked, not the input patterns Gafaelfawr already enforced.
+ */
+export const GitHubProjectTemplateSchema = GitHubProjectSchema.pick({
+  description: true,
+  workflow: true,
+  environment: true,
+  ref: true,
+  scopes: true,
+  max_lifetime: true,
+  uid: true,
+  gid: true,
+  groups: true,
+  enabled: true,
+  created: true,
+  created_by: true,
+  modified: true,
+  modified_by: true,
+}).extend({
+  /** Identifier of the template, used in URLs; immutable */
+  name: z.string().min(1).max(64),
+  /** GitHub owners whose repositories may be provisioned, with pinned ids */
+  owners: z.array(GitHubOwnerSchema).min(1),
+  /**
+   * Regular expression the repository name (without its owner) must match in
+   * full, case-insensitively; any name is allowed when unset
+   */
+  repository_pattern: z.string().min(1).nullable().optional(),
+});
+
+/**
+ * Fields for creating a GitHub project template.
+ *
+ * Body of `POST /auth/api/v1/github/project-templates`. Only `name`, `owners`
+ * and `scopes` are required. Owners are sent as bare names (Gafaelfawr looks
+ * each up on GitHub and pins its id), unlike the `{ name, id }` objects a
+ * template reports. The constraint, scope, lifetime and identity fields
+ * follow the same rules as {@link GitHubProjectCreateSchema}, including
+ * `max_lifetime` as a number of seconds.
+ */
+export const GitHubProjectTemplateCreateSchema = GitHubProjectCreateSchema.pick(
+  {
+    description: true,
+    workflow: true,
+    environment: true,
+    ref: true,
+    scopes: true,
+    max_lifetime: true,
+    uid: true,
+    gid: true,
+    groups: true,
+    enabled: true,
+  }
+).extend({
+  name: z.string().min(1).max(64).regex(GITHUB_PROJECT_TEMPLATE_NAME_PATTERN),
+  owners: z.array(z.string().min(1).max(39).regex(GITHUB_OWNER_PATTERN)).min(1),
+  repository_pattern: z.string().min(1).nullable().optional(),
+});
+
+/**
+ * Changes to a GitHub project template.
+ *
+ * Body of `PATCH /auth/api/v1/github/project-templates/{name}`. A sparse
+ * PATCH like {@link GitHubProjectUpdateSchema}: fields left out are
+ * unchanged, and an optional field set to `null` is cleared. The name cannot
+ * be changed, so it is not a field. A new owner list must still name at least
+ * one owner. Changes apply only to projects provisioned afterwards.
+ */
+export const GitHubProjectTemplateUpdateSchema =
+  GitHubProjectTemplateCreateSchema.omit({ name: true }).extend({
+    owners: GitHubProjectTemplateCreateSchema.shape.owners
+      .nullable()
+      .optional(),
+    scopes: z.array(z.string()).nullable().optional(),
+    enabled: z.boolean().nullable().optional(),
+  });
+
+/**
+ * Request to provision a GitHub project from a template.
+ *
+ * Body of `POST /auth/api/v1/github/project-templates/{name}/projects`. Only
+ * the repository and the descriptive fields can be chosen: every other field
+ * comes from the template, and the bot username is always derived from the
+ * repository. The template's owner and repository-pattern rules are enforced
+ * by Gafaelfawr.
+ */
+export const GitHubProjectProvisionSchema = GitHubProjectCreateSchema.pick({
+  repository: true,
+  description: true,
+  requested_by: true,
+});
+
+// =============================================================================
 // Request Schemas
 // =============================================================================
 
@@ -416,6 +553,17 @@ export type OIDCClientUpdate = z.infer<typeof OIDCClientUpdateSchema>;
 export type GitHubProject = z.infer<typeof GitHubProjectSchema>;
 export type GitHubProjectCreate = z.infer<typeof GitHubProjectCreateSchema>;
 export type GitHubProjectUpdate = z.infer<typeof GitHubProjectUpdateSchema>;
+export type GitHubOwner = z.infer<typeof GitHubOwnerSchema>;
+export type GitHubProjectTemplate = z.infer<typeof GitHubProjectTemplateSchema>;
+export type GitHubProjectTemplateCreate = z.infer<
+  typeof GitHubProjectTemplateCreateSchema
+>;
+export type GitHubProjectTemplateUpdate = z.infer<
+  typeof GitHubProjectTemplateUpdateSchema
+>;
+export type GitHubProjectProvision = z.infer<
+  typeof GitHubProjectProvisionSchema
+>;
 export type CreateTokenRequest = z.infer<typeof CreateTokenRequestSchema>;
 export type AdminTokenRequest = z.infer<typeof AdminTokenRequestSchema>;
 export type CreateTokenResponse = z.infer<typeof CreateTokenResponseSchema>;
