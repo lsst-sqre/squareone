@@ -8,6 +8,9 @@ export type {
   CreateTokenRequest,
   CreateTokenResponse,
   ErrorResponse,
+  GitHubProject,
+  GitHubProjectCreate,
+  GitHubProjectUpdate,
   Group,
   LoginInfo,
   NotebookQuota,
@@ -52,6 +55,28 @@ export type TokenHistoryPage = {
   entries: import('./schemas').TokenChangeHistoryEntry[];
   nextCursor: string | null;
   totalCount: number | null;
+};
+
+/**
+ * Filters for the GitHub project listing, `GET /auth/api/v1/github/projects`.
+ *
+ * Every filter is an optional exact match (`repository` is compared
+ * case-insensitively by Gafaelfawr) and they combine with AND. Empty strings
+ * are treated as unset. The API has no pagination, sorting or substring
+ * search: the response is the whole matching list.
+ */
+export type GitHubProjectFilters = {
+  /** Only list projects for this repository, as `owner/name` */
+  repository?: string;
+  /** Only list projects minting tokens for this bot username */
+  username?: string;
+  /** Only list projects provisioned from this template */
+  template?: string;
+  /**
+   * Only list projects created on behalf of this `<source>:<identifier>`
+   * (sent as `requested_by`)
+   */
+  requestedBy?: string;
 };
 
 /**
@@ -125,6 +150,33 @@ export type UpdateOidcClientVariables = {
 /** Variables for the delete-OIDC-client mutation. */
 export type DeleteOidcClientVariables = {
   clientId: string;
+  csrfToken: string;
+  baseUrl: string;
+};
+
+/** Variables for the create-GitHub-project mutation. */
+export type CreateGitHubProjectVariables = {
+  request: import('./schemas').GitHubProjectCreate;
+  csrfToken: string;
+  baseUrl: string;
+};
+
+/**
+ * Variables for the update-GitHub-project mutation.
+ *
+ * `patch` is sparse: only the fields to change, with `null` clearing an
+ * optional field.
+ */
+export type UpdateGitHubProjectVariables = {
+  projectId: number;
+  patch: import('./schemas').GitHubProjectUpdate;
+  csrfToken: string;
+  baseUrl: string;
+};
+
+/** Variables for the delete-GitHub-project mutation. */
+export type DeleteGitHubProjectVariables = {
+  projectId: number;
   csrfToken: string;
   baseUrl: string;
 };

@@ -42,6 +42,14 @@ export {
   CreateTokenResponseSchema,
   type ErrorResponse,
   ErrorResponseSchema,
+  GITHUB_BOT_USERNAME_PATTERN,
+  GITHUB_REPOSITORY_PATTERN,
+  type GitHubProject,
+  type GitHubProjectCreate,
+  GitHubProjectCreateSchema,
+  GitHubProjectSchema,
+  type GitHubProjectUpdate,
+  GitHubProjectUpdateSchema,
   type Group,
   GroupSchema,
   type LoginInfo,
@@ -75,13 +83,17 @@ export {
 } from './schemas';
 
 export type {
+  CreateGitHubProjectVariables,
   CreateOidcClientVariables,
   CreateServiceTokenVariables,
   CreateTokenVariables,
+  DeleteGitHubProjectVariables,
   DeleteOidcClientVariables,
   DeleteTokenVariables,
+  GitHubProjectFilters,
   TokenHistoryFilters,
   TokenHistoryPage,
+  UpdateGitHubProjectVariables,
   UpdateOidcClientVariables,
 } from './types';
 
@@ -91,12 +103,16 @@ export type {
 
 export type { AuthRequestInit } from './client';
 export {
+  createGitHubProject,
   createOidcClient,
   createServiceToken,
   createToken,
   DEFAULT_GAFAELFAWR_URL,
+  deleteGitHubProject,
   deleteOidcClient,
   deleteToken,
+  fetchGitHubProject,
+  fetchGitHubProjects,
   fetchLoginInfo,
   fetchOidcClient,
   fetchOidcClients,
@@ -106,6 +122,7 @@ export {
   fetchUserInfo,
   fetchUserTokens,
   getEmptyUserInfo,
+  updateGitHubProject,
   updateOidcClient,
 } from './client';
 
@@ -116,6 +133,10 @@ export {
 export {
   formatValidationError,
   GafaelfawrError,
+  type GafaelfawrErrorInfo,
+  type GafaelfawrErrorLocation,
+  type GafaelfawrErrorModelInfo,
+  type GitHubProjectMutationError,
   getErrorMessageForStatus,
   isOidcNotConfiguredError,
   type OidcClientMutationError,
@@ -137,12 +158,15 @@ export { type GafaelfawrQueryKeys, gafaelfawrKeys } from './query-keys';
 
 export type {
   AuthQueryConfig,
+  GitHubProjectQueryConfig,
   Logger,
   OidcClientQueryConfig,
   UserScopesQueryConfig,
   UserScopesSource,
 } from './query-options';
 export {
+  githubProjectQueryOptions,
+  githubProjectsQueryOptions,
   loginInfoQueryOptions,
   oidcClientQueryOptions,
   oidcClientsQueryOptions,
@@ -158,11 +182,15 @@ export {
 // =============================================================================
 
 export {
+  createGitHubProjectMutationConfig,
   createOidcClientMutationConfig,
   createServiceTokenMutationConfig,
   createTokenMutationConfig,
+  deleteGitHubProjectMutationConfig,
   deleteOidcClientMutationConfig,
   deleteTokenMutationConfig,
+  pruneGitHubProjectList,
+  updateGitHubProjectMutationConfig,
   updateOidcClientMutationConfig,
 } from './mutation-options';
 
@@ -186,6 +214,7 @@ export {
 export {
   generateMockToken,
   generateMockTokenKey,
+  mockGitHubProjects,
   mockLoginInfo,
   mockOidcClients,
   mockTokenDetail,
@@ -203,31 +232,41 @@ export {
   type CreateServiceTokenParams,
   type CreateTokenParams,
   extractTokenNames,
+  type UseCreateGitHubProjectReturn,
   type UseCreateOidcClientReturn,
   type UseCreateServiceTokenReturn,
   type UseCreateTokenReturn,
+  type UseDeleteGitHubProjectReturn,
   type UseDeleteOidcClientReturn,
   type UseDeleteTokenReturn,
+  type UseGitHubProjectReturn,
+  type UseGitHubProjectsReturn,
   type UseLoginInfoReturn,
   type UseOidcClientReturn,
   type UseOidcClientsReturn,
   type UseTokenChangeHistoryReturn,
   type UseTokenDetailsReturn,
+  type UseUpdateGitHubProjectReturn,
   type UseUpdateOidcClientReturn,
   type UseUserInfoReturn,
   type UseUserScopesReturn,
   type UseUserTokensReturn,
+  useCreateGitHubProject,
   useCreateOidcClient,
   useCreateServiceToken,
   useCreateToken,
+  useDeleteGitHubProject,
   useDeleteOidcClient,
   useDeleteToken,
   useGafaelfawrUrl,
+  useGitHubProject,
+  useGitHubProjects,
   useLoginInfo,
   useOidcClient,
   useOidcClients,
   useTokenChangeHistory,
   useTokenDetails,
+  useUpdateGitHubProject,
   useUpdateOidcClient,
   useUserInfo,
   useUserScopes,

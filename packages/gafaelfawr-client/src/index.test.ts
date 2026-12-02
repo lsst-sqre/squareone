@@ -70,6 +70,48 @@ describe('OpenID Connect client exports', () => {
   });
 });
 
+describe('GitHub project exports', () => {
+  it('exports the schemas and their client functions', () => {
+    expect(packageIndex.GitHubProjectSchema).toBeDefined();
+    expect(packageIndex.GitHubProjectCreateSchema).toBeDefined();
+    expect(packageIndex.GitHubProjectUpdateSchema).toBeDefined();
+    expect(packageIndex.GITHUB_REPOSITORY_PATTERN).toBeDefined();
+    expect(packageIndex.GITHUB_BOT_USERNAME_PATTERN).toBeDefined();
+    expect(packageIndex.fetchGitHubProjects).toBeDefined();
+    expect(packageIndex.fetchGitHubProject).toBeDefined();
+    expect(packageIndex.createGitHubProject).toBeDefined();
+    expect(packageIndex.updateGitHubProject).toBeDefined();
+    expect(packageIndex.deleteGitHubProject).toBeDefined();
+  });
+
+  it('exports the query and mutation options and the list pruner', () => {
+    expect(packageIndex.githubProjectsQueryOptions).toBeDefined();
+    expect(packageIndex.githubProjectQueryOptions).toBeDefined();
+    expect(packageIndex.createGitHubProjectMutationConfig).toBeDefined();
+    expect(packageIndex.updateGitHubProjectMutationConfig).toBeDefined();
+    expect(packageIndex.deleteGitHubProjectMutationConfig).toBeDefined();
+    expect(packageIndex.pruneGitHubProjectList).toBeDefined();
+    expect(packageIndex.gafaelfawrKeys.github()).toEqual([
+      'gafaelfawr',
+      'github',
+    ]);
+  });
+
+  it('exports the mock projects used to seed dev and story fixtures', () => {
+    expect(packageIndex.mockGitHubProjects).toBeDefined();
+  });
+
+  it('exports the hooks from both the package and hooks indexes', () => {
+    for (const index of [packageIndex, hooksIndex]) {
+      expect(index.useGitHubProjects).toBeDefined();
+      expect(index.useGitHubProject).toBeDefined();
+      expect(index.useCreateGitHubProject).toBeDefined();
+      expect(index.useUpdateGitHubProject).toBeDefined();
+      expect(index.useDeleteGitHubProject).toBeDefined();
+    }
+  });
+});
+
 describe('user scopes exports', () => {
   it('exports the token-info client fn and the user-scopes query options', () => {
     expect(packageIndex.fetchTokenInfo).toBeDefined();

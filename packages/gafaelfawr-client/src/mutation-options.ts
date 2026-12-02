@@ -4,26 +4,33 @@
  * These are used with useMutation to handle token creation and deletion.
  */
 import {
+  createGitHubProject,
   createOidcClient,
   createServiceToken,
   createToken,
+  deleteGitHubProject,
   deleteOidcClient,
   deleteToken,
+  updateGitHubProject,
   updateOidcClient,
 } from './client';
 import { gafaelfawrKeys } from './query-keys';
 import type {
   AdminTokenRequest,
   CreateTokenResponse,
+  GitHubProject,
   OIDCClient,
   OIDCClientWithSecret,
 } from './schemas';
 import type {
+  CreateGitHubProjectVariables,
   CreateOidcClientVariables,
   CreateServiceTokenVariables,
   CreateTokenVariables,
+  DeleteGitHubProjectVariables,
   DeleteOidcClientVariables,
   DeleteTokenVariables,
+  UpdateGitHubProjectVariables,
   UpdateOidcClientVariables,
 } from './types';
 
@@ -223,3 +230,99 @@ export const deleteOidcClientMutationConfig = {
     gafaelfawrKeys.oidcClient(baseUrl, clientId),
   ],
 };
+
+/**
+ * Mutation options for registering a GitHub project directly.
+ *
+ * On success the deployment's project listings (every filter combination) are
+ * invalidated, since the new project may belong in any of them, along with
+ * the new project's detail entry.
+ */
+export const createGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: CreateGitHubProjectVariables
+  ): Promise<GitHubProject> => {
+    const { request, csrfToken, baseUrl } = variables;
+    return createGitHubProject(request, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success, given the created project's id. */
+  getInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * Mutation options for changing a GitHub project (including disabling and
+ * enabling it).
+ *
+ * Invalidates every project listing and the project's detail entry, which is
+ * a sibling of the listing keys rather than a child.
+ */
+export const updateGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: UpdateGitHubProjectVariables
+  ): Promise<GitHubProject> => {
+    const { projectId, patch, csrfToken, baseUrl } = variables;
+    return updateGitHubProject(projectId, patch, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * Mutation options for deleting a GitHub project.
+ *
+ * The deleted project's detail entry is removed rather than invalidated (a
+ * refetch would only 404), and the listings are invalidated so they refetch.
+ * Pair it with {@link pruneGitHubProjectList} so the listings drop the
+ * project as soon as the delete succeeds.
+ */
+export const deleteGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: DeleteGitHubProjectVariables
+  ): Promise<void> => {
+    const { projectId, csrfToken, baseUrl } = variables;
+    return deleteGitHubProject(projectId, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+  ],
+
+  /** Query keys to drop from the cache on success. */
+  getRemoveKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * A cached GitHub project listing (`gafaelfawrKeys.githubProjectsList`)
+ * without the project a successful delete removed, for
+ * `queryClient.setQueriesData` on {@link gafaelfawrKeys.githubProjects}.
+ *
+ * Returns `undefined`, which TanStack Query takes as "leave the query alone",
+ * when the data is not a listing or does not hold the project, so an
+ * untouched listing keeps its data and error. Like
+ * {@link pruneAdminTokenListing}, apply it only once Gafaelfawr has confirmed
+ * the delete, and before invalidating: writing a query's data clears its
+ * invalidation.
+ */
+export function pruneGitHubProjectList(
+  data: unknown,
+  projectId: number
+): GitHubProject[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((project: GitHubProject) => project.id === projectId)
+  ) {
+    return undefined;
+  }
+  return data.filter((project: GitHubProject) => project.id !== projectId);
+}

@@ -7,6 +7,7 @@
  * - ['gafaelfawr', 'tokens', 'list', username] - Token list for user
  * - etc.
  */
+import type { GitHubProjectFilters } from './types';
 
 /**
  * Query key factory for Gafaelfawr queries.
@@ -85,7 +86,50 @@ export const gafaelfawrKeys = {
    */
   oidcClient: (baseUrl: string, clientId: string) =>
     [...gafaelfawrKeys.all, 'oidc-client', baseUrl, clientId] as const,
+
+  /** Root key for all GitHub Actions token exchange data */
+  github: () => [...gafaelfawrKeys.all, 'github'] as const,
+
+  /**
+   * Every GitHub project listing of one Gafaelfawr deployment, whatever its
+   * filters.
+   *
+   * Invalidate this key after a project is created, changed or deleted: the
+   * project may belong in any filtered listing.
+   */
+  githubProjects: (baseUrl: string) =>
+    [...gafaelfawrKeys.github(), 'projects', baseUrl] as const,
+
+  /**
+   * One GitHub project listing.
+   *
+   * Empty filters are dropped, so `{}` and `{ repository: '' }` share an
+   * entry, as they make the same request.
+   */
+  githubProjectsList: (baseUrl: string, filters: GitHubProjectFilters) =>
+    [
+      ...gafaelfawrKeys.githubProjects(baseUrl),
+      nonEmptyFilters(filters),
+    ] as const,
+
+  /**
+   * A single GitHub project.
+   *
+   * A sibling of {@link gafaelfawrKeys.githubProjects}, not a child, as with
+   * the OIDC client keys: the mutations name the detail key explicitly.
+   */
+  githubProject: (baseUrl: string, projectId: number) =>
+    [...gafaelfawrKeys.github(), 'project', baseUrl, projectId] as const,
 };
+
+/** `filters` without the unset or empty-string entries. */
+function nonEmptyFilters(filters: GitHubProjectFilters): GitHubProjectFilters {
+  return Object.fromEntries(
+    Object.entries(filters).filter(
+      ([, value]) => value !== undefined && value !== ''
+    )
+  );
+}
 
 /**
  * Type helper for query key types.
