@@ -22,6 +22,8 @@ import {
   type AuthRequestInit,
   DEFAULT_GAFAELFAWR_URL,
   fetchAdminTokens,
+  fetchGitHubProject,
+  fetchGitHubProjects,
   fetchLoginInfo,
   fetchOidcClient,
   fetchOidcClients,
@@ -34,10 +36,17 @@ import {
 } from './client';
 import { GafaelfawrError } from './errors';
 import { gafaelfawrKeys } from './query-keys';
-import type { LoginInfo, OIDCClient, TokenInfo, UserInfo } from './schemas';
+import type {
+  GitHubProject,
+  LoginInfo,
+  OIDCClient,
+  TokenInfo,
+  UserInfo,
+} from './schemas';
 import type {
   AdminTokenFilters,
   AdminTokenListPage,
+  GitHubProjectFilters,
   TokenHistoryFilters,
   TokenHistoryPage,
 } from './types';
@@ -556,6 +565,118 @@ export const oidcClientQueryOptions = (
       isServer,
     }),
     enabled: !!clientId && enabled,
+    retry: retryUnlessClientError,
+    staleTime: 10_000, // 10 seconds
+    gcTime: 5 * 60_000, // 5 minutes
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+};
+
+// =============================================================================
+// GitHub Project Queries
+// =============================================================================
+
+/**
+ * Query options for listing GitHub projects.
+ *
+ * The response is the whole matching list (the API has no pagination), so
+ * this is a plain query, not an infinite one. Like the OIDC client list,
+ * failures are logged, reported when report-worthy, and rethrown rather than
+ * degrading to an empty list: the caller tells a 404 (GitHub Actions token
+ * exchange not configured here) from a 403 (no `admin:token`) from a
+ * transient failure. Client errors are not retried.
+ *
+ * @param filters - Optional exact-match filters, part of the query key
+ * @param baseUrl - Gafaelfawr API base URL
+ * @param options - Logging / error-reporting configuration
+ */
+export const githubProjectsQueryOptions = (
+  filters: GitHubProjectFilters = {},
+  baseUrl: string = DEFAULT_GAFAELFAWR_URL,
+  options?: AuthQueryConfig
+) => {
+  const { logger, reportError, context, isServer } = options ?? {};
+
+  return queryOptions<GitHubProject[]>({
+    queryKey: gafaelfawrKeys.githubProjectsList(baseUrl, filters),
+    queryFn: reportingThrowingQueryFn<GitHubProject[]>({
+      fetchFn: () => fetchGitHubProjects(filters, baseUrl),
+      logger,
+      reportError,
+      context,
+      isServer,
+    }),
+    retry: retryUnlessClientError,
+    staleTime: 10_000, // 10 seconds
+    gcTime: 5 * 60_000, // 5 minutes
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+};
+
+/**
+ * Configuration for the single-project query: the shared logging /
+ * error-reporting options plus a caller-controlled pause, as for
+ * {@link OidcClientQueryConfig}.
+ */
+export type GitHubProjectQueryConfig = AuthQueryConfig & {
+  /**
+   * Extra gate on fetching, ANDed with the built-in "a valid project id is
+   * known" check. Pausing this way (while a delete of the project is in
+   * flight, say) keeps the query key, and so the cached project, intact.
+   * Defaults to enabled.
+   */
+  enabled?: boolean;
+};
+
+/**
+ * Whether `projectId` can name a project: Gafaelfawr's ids are positive
+ * integers, so an id parsed from a malformed route parameter (`NaN`, `0`,
+ * `1.5`) never triggers a request.
+ */
+function isProjectId(projectId: number | undefined): projectId is number {
+  return Number.isSafeInteger(projectId) && (projectId as number) > 0;
+}
+
+/**
+ * Query options for one GitHub project.
+ *
+ * Disabled until a valid project id is known, so a detail page can call it
+ * before its route params resolve (it should present an id that is not a
+ * positive integer as not found itself), and pausable through
+ * `options.enabled` without disturbing the cache entry.
+ *
+ * @param projectId - Gafaelfawr's numeric project id
+ * @param baseUrl - Gafaelfawr API base URL
+ * @param options - Logging / error-reporting configuration, plus an optional
+ *   `enabled` gate
+ */
+export const githubProjectQueryOptions = (
+  projectId: number | undefined,
+  baseUrl: string = DEFAULT_GAFAELFAWR_URL,
+  options?: GitHubProjectQueryConfig
+) => {
+  const {
+    logger,
+    reportError,
+    context,
+    isServer,
+    enabled = true,
+  } = options ?? {};
+  // A disabled query still needs a key; 0 is never a real project id.
+  const id = projectId ?? 0;
+
+  return queryOptions<GitHubProject>({
+    queryKey: gafaelfawrKeys.githubProject(baseUrl, id),
+    queryFn: reportingThrowingQueryFn<GitHubProject>({
+      fetchFn: () => fetchGitHubProject(id, baseUrl),
+      logger,
+      reportError,
+      context,
+      isServer,
+    }),
+    enabled: isProjectId(projectId) && enabled,
     retry: retryUnlessClientError,
     staleTime: 10_000, // 10 seconds
     gcTime: 5 * 60_000, // 5 minutes

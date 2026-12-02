@@ -161,6 +161,75 @@ describe('gafaelfawrKeys', () => {
     });
   });
 
+  describe('github', () => {
+    it('roots all GitHub token exchange data under one key', () => {
+      expect(gafaelfawrKeys.github()).toEqual(['gafaelfawr', 'github']);
+    });
+  });
+
+  describe('githubProjects', () => {
+    it('keys every project listing of one deployment', () => {
+      expect(gafaelfawrKeys.githubProjects('/auth/api/v1')).toEqual([
+        'gafaelfawr',
+        'github',
+        'projects',
+        '/auth/api/v1',
+      ]);
+    });
+  });
+
+  describe('githubProjectsList', () => {
+    it('keys one listing by base URL and filters', () => {
+      expect(
+        gafaelfawrKeys.githubProjectsList('/auth/api/v1', {
+          template: 'technote',
+        })
+      ).toEqual([
+        'gafaelfawr',
+        'github',
+        'projects',
+        '/auth/api/v1',
+        { template: 'technote' },
+      ]);
+    });
+
+    it('nests under the deployment listing root', () => {
+      const root = gafaelfawrKeys.githubProjects('/auth/api/v1');
+      const list = gafaelfawrKeys.githubProjectsList('/auth/api/v1', {
+        repository: 'lsst-sqre/sqr-062',
+      });
+      expect(list.slice(0, root.length)).toEqual(root);
+    });
+
+    it('drops empty filters so an unfiltered listing has one key', () => {
+      expect(
+        gafaelfawrKeys.githubProjectsList('/auth/api/v1', {
+          repository: '',
+          template: undefined,
+        })
+      ).toEqual(gafaelfawrKeys.githubProjectsList('/auth/api/v1', {}));
+    });
+  });
+
+  describe('githubProject', () => {
+    it('keys a project by base URL and id', () => {
+      expect(gafaelfawrKeys.githubProject('/auth/api/v1', 42)).toEqual([
+        'gafaelfawr',
+        'github',
+        'project',
+        '/auth/api/v1',
+        42,
+      ]);
+    });
+
+    it('is not under the listing root, so list invalidation spares it', () => {
+      const root = gafaelfawrKeys.githubProjects('/auth/api/v1');
+      const detail = gafaelfawrKeys.githubProject('/auth/api/v1', 42);
+      expect(detail.slice(0, root.length)).not.toEqual(root);
+      expect(detail.slice(0, 2)).toEqual(gafaelfawrKeys.github());
+    });
+  });
+
   describe('oidcClients', () => {
     it('keys the list by the resolved Gafaelfawr base URL', () => {
       expect(gafaelfawrKeys.oidcClients('/auth/api/v1')).toEqual([

@@ -204,6 +204,121 @@ export const OIDCClientUpdateSchema = z.object({
 });
 
 // =============================================================================
+// GitHub Actions token exchange projects
+// =============================================================================
+
+/**
+ * A GitHub repository as `owner/name`, as Gafaelfawr validates it.
+ *
+ * The owner follows GitHub's account-name rules (alphanumerics and single
+ * interior hyphens); the name allows letters, digits, `.`, `_` and `-`.
+ */
+export const GITHUB_REPOSITORY_PATTERN =
+  /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*\/[a-zA-Z0-9._-]+$/;
+
+/** A bot username a GitHub project mints tokens for: `bot-gh-` plus a slug. */
+export const GITHUB_BOT_USERNAME_PATTERN =
+  /^bot-gh-[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$/;
+
+/**
+ * A registered GitHub project: a trust entry that lets a GitHub Actions
+ * workflow exchange its OIDC ID token for a short-lived Gafaelfawr token.
+ *
+ * From `GET /auth/api/v1/github/projects` (list), `GET .../projects/{id}`
+ * (detail), and the create and update responses.
+ *
+ * `max_lifetime` arrives as an ISO 8601 duration string (`PT1H`), while the
+ * create and update bodies send it as a number of seconds. `created` and
+ * `modified` are ISO 8601 date-time strings (Gafaelfawr's `UtcDatetime`),
+ * kept as strings like the OIDC client timestamps, unlike the epoch seconds
+ * on {@link TokenInfoSchema}.
+ *
+ * The response is validated for shape rather than re-checked against every
+ * pattern Gafaelfawr enforces on input: the server has already validated it.
+ */
+export const GitHubProjectSchema = z.object({
+  id: z.number().int(),
+  /** Template the project was provisioned from, or null if created directly */
+  template: z.string().min(1).max(64).nullable().optional(),
+  description: z.string().nullable().optional(),
+  /** Opaque `<source>:<identifier>` of whoever the project was created for */
+  requested_by: z.string().min(1).max(256).nullable().optional(),
+  /** Bot username minted tokens are issued to (`bot-gh-...`) */
+  username: z.string().min(1).max(64),
+  /** GitHub repository as `owner/name` */
+  repository: z.string().min(3).max(140),
+  /** GitHub's numeric repository id, pinned when the repository was set */
+  repository_id: z.number().int(),
+  /** GitHub's numeric id of the repository owner, pinned likewise */
+  repository_owner_id: z.number().int(),
+  /** Workflow file constraint; any workflow matches when unset */
+  workflow: z.string().min(1).nullable().optional(),
+  /** GitHub Actions environment constraint; any matches when unset */
+  environment: z.string().min(1).nullable().optional(),
+  /** Git ref constraint, exact or a prefix ending in `/`; any when unset */
+  ref: z.string().min(1).nullable().optional(),
+  /** Maximum scopes a minted token may carry (possibly none) */
+  scopes: z.array(z.string()),
+  /** Maximum lifetime of a minted token, as an ISO 8601 duration */
+  max_lifetime: z.iso.duration(),
+  uid: z.number().int().min(1).nullable().optional(),
+  gid: z.number().int().min(1).nullable().optional(),
+  groups: z.array(GroupSchema).nullable().optional(),
+  /** Disabled projects are kept but never match */
+  enabled: z.boolean(),
+  created: z.iso.datetime({ offset: true }),
+  created_by: z.string(),
+  modified: z.iso.datetime({ offset: true }),
+  modified_by: z.string(),
+});
+
+/**
+ * Fields for registering a GitHub project directly.
+ *
+ * Body of `POST /auth/api/v1/github/projects`. Only `repository` and `scopes`
+ * are required; an omitted `username` is derived as `bot-gh-<owner>-<repo>`,
+ * and an omitted `max_lifetime` defaults to one hour (or the configured cap,
+ * if shorter). `max_lifetime` is sent as a number of seconds.
+ */
+export const GitHubProjectCreateSchema = z.object({
+  repository: z.string().min(3).max(140).regex(GITHUB_REPOSITORY_PATTERN),
+  scopes: z.array(z.string()),
+  description: z.string().nullable().optional(),
+  requested_by: z.string().min(1).max(256).nullable().optional(),
+  username: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(GITHUB_BOT_USERNAME_PATTERN)
+    .nullable()
+    .optional(),
+  workflow: z.string().min(1).nullable().optional(),
+  environment: z.string().min(1).nullable().optional(),
+  ref: z.string().min(6).startsWith('refs/').nullable().optional(),
+  /** Maximum lifetime of a minted token, in seconds */
+  max_lifetime: z.number().int().min(1).nullable().optional(),
+  uid: z.number().int().min(1).nullable().optional(),
+  gid: z.number().int().min(1).nullable().optional(),
+  groups: z.array(GroupSchema).nullable().optional(),
+  enabled: z.boolean().optional(),
+});
+
+/**
+ * Changes to a GitHub project.
+ *
+ * Body of `PATCH /auth/api/v1/github/projects/{project_id}`. A real sparse
+ * PATCH, unlike the OIDC client update: fields left out are unchanged, and an
+ * optional field set to `null` is cleared. Setting `username` to `null` asks
+ * Gafaelfawr to derive it again from the (possibly new) repository.
+ * `max_lifetime` is sent as a number of seconds.
+ */
+export const GitHubProjectUpdateSchema = GitHubProjectCreateSchema.extend({
+  repository: GitHubProjectCreateSchema.shape.repository.nullable().optional(),
+  scopes: z.array(z.string()).nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+});
+
+// =============================================================================
 // Request Schemas
 // =============================================================================
 
@@ -298,6 +413,9 @@ export type TokenChangeHistoryEntry = z.infer<
 export type OIDCClient = z.infer<typeof OIDCClientSchema>;
 export type OIDCClientWithSecret = z.infer<typeof OIDCClientWithSecretSchema>;
 export type OIDCClientUpdate = z.infer<typeof OIDCClientUpdateSchema>;
+export type GitHubProject = z.infer<typeof GitHubProjectSchema>;
+export type GitHubProjectCreate = z.infer<typeof GitHubProjectCreateSchema>;
+export type GitHubProjectUpdate = z.infer<typeof GitHubProjectUpdateSchema>;
 export type CreateTokenRequest = z.infer<typeof CreateTokenRequestSchema>;
 export type AdminTokenRequest = z.infer<typeof AdminTokenRequestSchema>;
 export type CreateTokenResponse = z.infer<typeof CreateTokenResponseSchema>;

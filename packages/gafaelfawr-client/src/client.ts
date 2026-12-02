@@ -17,6 +17,10 @@ import {
   type CreateTokenResponse,
   CreateTokenResponseSchema,
   ErrorResponseSchema,
+  type GitHubProject,
+  type GitHubProjectCreate,
+  GitHubProjectSchema,
+  type GitHubProjectUpdate,
   type LoginInfo,
   LoginInfoSchema,
   type OIDCClient,
@@ -34,6 +38,7 @@ import {
 import type {
   AdminTokenFilters,
   AdminTokenListPage,
+  GitHubProjectFilters,
   TokenHistoryFilters,
   TokenHistoryPage,
 } from './types';
@@ -787,6 +792,243 @@ export async function deleteOidcClient(
     await throwOidcError(response, 'Failed to delete OIDC client', {
       notConfiguredOn404: false,
     });
+  }
+}
+
+// =============================================================================
+// GitHub Actions token exchange projects
+// =============================================================================
+
+/**
+ * Build the error for a failed GitHub project response from Gafaelfawr's
+ * `ErrorModel` body.
+ *
+ * Unlike {@link readErrorMessage}, this keeps the parts the admin UI branches
+ * on: the message is Gafaelfawr's own (each entry's `msg`, joined with `; `
+ * when a validation error has several), with no location prefix, and the
+ * first entry's `type` and `loc` travel beside it as `errorType` and `loc`, so
+ * a form can attach the message to the field `loc` names and tell apart the
+ * 409s and 422s that share a status. The parsed body is kept as `details`.
+ *
+ * A body that is missing, unparseable, or not an `ErrorModel` (an ingress
+ * error page, say) gives the `fallback` plus the status line, with no
+ * `errorType` or `loc`.
+ */
+async function readGitHubError(
+  response: Response,
+  fallback: string
+): Promise<GafaelfawrError> {
+  const fallbackMessage = `${fallback}: ${response.status} ${response.statusText}`;
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return new GafaelfawrError(fallbackMessage, response.status);
+  }
+
+  const parsed = ErrorResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    return new GafaelfawrError(fallbackMessage, response.status);
+  }
+
+  const { detail } = parsed.data;
+  if (typeof detail === 'string') {
+    return new GafaelfawrError(detail, response.status, parsed.data);
+  }
+
+  const entries = Array.isArray(detail) ? detail : [detail];
+  const [first] = entries;
+  if (first === undefined) {
+    return new GafaelfawrError(fallbackMessage, response.status, parsed.data);
+  }
+
+  return new GafaelfawrError(
+    entries.map((entry) => entry.msg).join('; '),
+    response.status,
+    parsed.data,
+    { errorType: first.type, loc: first.loc ?? null }
+  );
+}
+
+/** URL of one GitHub project. */
+function gitHubProjectUrl(baseUrl: string, projectId: number): string {
+  return `${normalizeUrl(baseUrl)}/github/projects/${encodeURIComponent(String(projectId))}`;
+}
+
+/**
+ * Fetch the registered GitHub projects.
+ *
+ * Calls `GET {base}/github/projects`, which requires `admin:token`. The
+ * response is the complete matching list: the API has no pagination.
+ *
+ * @param filters - Optional exact-match filters; empty ones are not sent
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns Every project matching the filters
+ * @throws GafaelfawrError carrying the status, Gafaelfawr's message, and its
+ *   `errorType` / `loc`. A 404 here means GitHub Actions token exchange is not
+ *   configured in this environment; a 403 means the caller lacks
+ *   `admin:token`.
+ */
+export async function fetchGitHubProjects(
+  filters: GitHubProjectFilters,
+  baseUrl: string
+): Promise<GitHubProject[]> {
+  const params = new URLSearchParams();
+  if (filters.repository) {
+    params.set('repository', filters.repository);
+  }
+  if (filters.username) {
+    params.set('username', filters.username);
+  }
+  if (filters.template) {
+    params.set('template', filters.template);
+  }
+  if (filters.requestedBy) {
+    params.set('requested_by', filters.requestedBy);
+  }
+
+  const queryString = params.toString();
+  const url = `${normalizeUrl(baseUrl)}/github/projects${queryString ? `?${queryString}` : ''}`;
+
+  const response = await fetch(url, {
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(response, 'Failed to fetch GitHub projects');
+  }
+
+  const data = await response.json();
+  return z.array(GitHubProjectSchema).parse(data);
+}
+
+/**
+ * Fetch one GitHub project.
+ *
+ * @param projectId - Gafaelfawr's numeric project id
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The project
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`; a 404 means there is no such project (or token exchange is not
+ *   configured at all)
+ */
+export async function fetchGitHubProject(
+  projectId: number,
+  baseUrl: string
+): Promise<GitHubProject> {
+  const response = await fetch(gitHubProjectUrl(baseUrl, projectId), {
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(response, 'Failed to fetch GitHub project');
+  }
+
+  const data = await response.json();
+  return GitHubProjectSchema.parse(data);
+}
+
+/**
+ * Register a GitHub project directly (not from a template).
+ *
+ * @param request - The project to create; `max_lifetime` in seconds
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The created project, with its derived username and pinned ids
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`: 409 for an overlap (`github_project_overlap`) or a username in use
+ *   (`duplicate_username`); 422 for `unknown_repository`, `invalid_username`,
+ *   `invalid_scopes` or `invalid_max_lifetime`; 502 `github_unavailable` when
+ *   GitHub could not be reached (nothing was changed).
+ */
+export async function createGitHubProject(
+  request: GitHubProjectCreate,
+  csrfToken: string,
+  baseUrl: string
+): Promise<GitHubProject> {
+  const response = await fetch(`${normalizeUrl(baseUrl)}/github/projects`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-csrf-token': csrfToken,
+    },
+    body: JSON.stringify(request),
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(response, 'Failed to create GitHub project');
+  }
+
+  const data = await response.json();
+  return GitHubProjectSchema.parse(data);
+}
+
+/**
+ * Change a GitHub project.
+ *
+ * A sparse PATCH: send only the fields to change. An optional field set to
+ * `null` is cleared, and `username: null` asks Gafaelfawr to derive the bot
+ * username again from the repository. Disabling a project
+ * (`enabled: false`) revokes its outstanding tokens.
+ *
+ * @param projectId - Gafaelfawr's numeric project id
+ * @param patch - The changed fields; `max_lifetime` in seconds
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The updated project
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`, with the same 409 / 422 / 502 cases as
+ *   {@link createGitHubProject}, plus 404 for an unknown project
+ */
+export async function updateGitHubProject(
+  projectId: number,
+  patch: GitHubProjectUpdate,
+  csrfToken: string,
+  baseUrl: string
+): Promise<GitHubProject> {
+  const response = await fetch(gitHubProjectUrl(baseUrl, projectId), {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-csrf-token': csrfToken,
+    },
+    body: JSON.stringify(patch),
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(response, 'Failed to update GitHub project');
+  }
+
+  const data = await response.json();
+  return GitHubProjectSchema.parse(data);
+}
+
+/**
+ * Delete a GitHub project, revoking its outstanding tokens.
+ *
+ * @param projectId - Gafaelfawr's numeric project id
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`; a 404 means there is no such project
+ */
+export async function deleteGitHubProject(
+  projectId: number,
+  csrfToken: string,
+  baseUrl: string
+): Promise<void> {
+  const response = await fetch(gitHubProjectUrl(baseUrl, projectId), {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: {
+      'x-csrf-token': csrfToken,
+    },
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(response, 'Failed to delete GitHub project');
   }
 }
 

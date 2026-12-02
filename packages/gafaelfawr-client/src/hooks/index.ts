@@ -6,6 +6,10 @@
 
 export { type UseAdminTokensReturn, useAdminTokens } from './useAdminTokens';
 export {
+  type UseCreateGitHubProjectReturn,
+  useCreateGitHubProject,
+} from './useCreateGitHubProject';
+export {
   type UseCreateOidcClientReturn,
   useCreateOidcClient,
 } from './useCreateOidcClient';
@@ -20,6 +24,10 @@ export {
   useCreateToken,
 } from './useCreateToken';
 export {
+  type UseDeleteGitHubProjectReturn,
+  useDeleteGitHubProject,
+} from './useDeleteGitHubProject';
+export {
   type UseDeleteOidcClientReturn,
   useDeleteOidcClient,
 } from './useDeleteOidcClient';
@@ -29,6 +37,14 @@ export {
   useDeleteToken,
 } from './useDeleteToken';
 export { useGafaelfawrUrl } from './useGafaelfawrUrl';
+export {
+  type UseGitHubProjectReturn,
+  useGitHubProject,
+} from './useGitHubProject';
+export {
+  type UseGitHubProjectsReturn,
+  useGitHubProjects,
+} from './useGitHubProjects';
 export { type UseLoginInfoReturn, useLoginInfo } from './useLoginInfo';
 export { type UseOidcClientReturn, useOidcClient } from './useOidcClient';
 export { type UseOidcClientsReturn, useOidcClients } from './useOidcClients';
@@ -37,6 +53,10 @@ export {
   useTokenChangeHistory,
 } from './useTokenChangeHistory';
 export { type UseTokenDetailsReturn, useTokenDetails } from './useTokenDetails';
+export {
+  type UseUpdateGitHubProjectReturn,
+  useUpdateGitHubProject,
+} from './useUpdateGitHubProject';
 export {
   type UseUpdateOidcClientReturn,
   useUpdateOidcClient,
