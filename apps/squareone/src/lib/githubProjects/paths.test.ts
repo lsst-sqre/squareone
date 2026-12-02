@@ -5,6 +5,7 @@ import {
   GITHUB_PROJECTS_PATH,
   githubProjectPath,
   githubProjectTemplatePath,
+  isGitHubProjectTemplateName,
   NEW_GITHUB_PROJECT_TEMPLATE_PATH,
   parseGitHubProjectId,
 } from './paths';
@@ -57,4 +58,26 @@ describe('parseGitHubProjectId', () => {
       expect(parseGitHubProjectId(segment)).toBeNull();
     }
   );
+});
+
+describe('isGitHubProjectTemplateName', () => {
+  test.each(['technote', 'times-square', 'a', 'sqr2', 'a'.repeat(64)])(
+    'accepts %j',
+    (segment) => {
+      expect(isGitHubProjectTemplateName(segment)).toBe(true);
+    }
+  );
+
+  test.each([
+    '',
+    'Technote',
+    'tech note',
+    '-technote',
+    'technote-',
+    'tech--note',
+    'a/b',
+    'a'.repeat(65),
+  ])('rejects %j', (segment) => {
+    expect(isGitHubProjectTemplateName(segment)).toBe(false);
+  });
 });

@@ -1,17 +1,22 @@
 import type {
+  UseDeleteGitHubProjectTemplateReturn,
   UseGitHubProjectsReturn,
   UseGitHubProjectTemplatesReturn,
+  UseUpdateGitHubProjectTemplateReturn,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-// Only the two listing queries are mocked; the error classes the page
-// branches on and the mock data stay real.
+// Only the two listing queries and the row actions' mutations are mocked; the
+// error classes the page branches on and the mock data stay real, and the row
+// actions go through the real `useGitHubProjectTemplateActions`.
 vi.mock('@lsst-sqre/gafaelfawr-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@lsst-sqre/gafaelfawr-client')>()),
   useGitHubProjectTemplates: vi.fn(),
   useGitHubProjects: vi.fn(),
+  useUpdateGitHubProjectTemplate: vi.fn(),
+  useDeleteGitHubProjectTemplate: vi.fn(),
 }));
 
 vi.mock('../../../../hooks/useRepertoireUrl', () => ({
@@ -23,8 +28,10 @@ import {
   GafaelfawrError,
   mockGitHubProjects,
   mockGitHubProjectTemplates,
+  useDeleteGitHubProjectTemplate,
   useGitHubProjects,
   useGitHubProjectTemplates,
+  useUpdateGitHubProjectTemplate,
 } from '@lsst-sqre/gafaelfawr-client';
 import GitHubProjectTemplatesPageClient from './GitHubProjectTemplatesPageClient';
 
@@ -82,10 +89,46 @@ function projectCountOf(name: string): string {
   return cellsOf(name)[3];
 }
 
+/** Mocked row-action mutations, each succeeding unless told otherwise. */
+function mockMutations() {
+  const updateGitHubProjectTemplate = vi.fn<
+    UseUpdateGitHubProjectTemplateReturn['updateGitHubProjectTemplate']
+  >(async (name, patch) => ({
+    ...(mockGitHubProjectTemplates.find((template) => template.name === name) ??
+      mockGitHubProjectTemplates[0]),
+    enabled: patch.enabled ?? true,
+  }));
+  const deleteGitHubProjectTemplate = vi.fn<
+    UseDeleteGitHubProjectTemplateReturn['deleteGitHubProjectTemplate']
+  >(async () => {});
+  vi.mocked(useUpdateGitHubProjectTemplate).mockReturnValue({
+    updateGitHubProjectTemplate,
+    isUpdating: false,
+    error: null,
+    reset: vi.fn(),
+  });
+  vi.mocked(useDeleteGitHubProjectTemplate).mockReturnValue({
+    deleteGitHubProjectTemplate,
+    isDeleting: false,
+    error: null,
+    reset: vi.fn(),
+  });
+  return { updateGitHubProjectTemplate, deleteGitHubProjectTemplate };
+}
+
+/** Open the row actions menu of the template `name` and choose `item`. */
+async function chooseAction(name: string, item: string) {
+  await userEvent.click(
+    screen.getByRole('button', { name: `Actions for ${name}` })
+  );
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
 describe('GitHubProjectTemplatesPageClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(useGitHubProjects).mockReturnValue(mockProjectsQuery());
+    mockMutations();
   });
 
   test('lists the templates under a page heading', () => {
@@ -353,5 +396,123 @@ describe('GitHubProjectTemplatesPageClient', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  test('links each template to its page', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(screen.getByRole('link', { name: 'technote' })).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates/technote'
+    );
+  });
+
+  test('makes its row changes through Repertoire discovery', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(useUpdateGitHubProjectTemplate).toHaveBeenCalledWith(
+      'https://example.org/.well-known/repertoire'
+    );
+    expect(useDeleteGitHubProjectTemplate).toHaveBeenCalledWith(
+      'https://example.org/.well-known/repertoire'
+    );
+  });
+
+  test('disables a template from its row without asking', async () => {
+    const { updateGitHubProjectTemplate } = mockMutations();
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+    await chooseAction('technote', 'Disable');
+
+    expect(updateGitHubProjectTemplate).toHaveBeenCalledWith('technote', {
+      enabled: false,
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('enables a disabled template from its row', async () => {
+    const { updateGitHubProjectTemplate } = mockMutations();
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+    await chooseAction('legacy-docs', 'Enable');
+
+    expect(updateGitHubProjectTemplate).toHaveBeenCalledWith('legacy-docs', {
+      enabled: true,
+    });
+  });
+
+  test('deletes a template once the admin confirms', async () => {
+    const { deleteGitHubProjectTemplate } = mockMutations();
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+    await chooseAction('legacy-docs', 'Delete');
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete template' })
+    );
+
+    await waitFor(() =>
+      expect(deleteGitHubProjectTemplate).toHaveBeenCalledWith('legacy-docs')
+    );
+  });
+
+  test('shows the conflict for a template with projects, advising to disable it', async () => {
+    const { deleteGitHubProjectTemplate } = mockMutations();
+    deleteGitHubProjectTemplate.mockRejectedValue(
+      new GafaelfawrError(
+        'GitHub project template technote is used by 2 projects and cannot be deleted, disable it instead',
+        409,
+        undefined,
+        { errorType: 'template_in_use', loc: ['path', 'name'] }
+      )
+    );
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+    await chooseAction('technote', 'Delete');
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete template' })
+    );
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(/used by 2 projects/);
+    expect(alert).toHaveTextContent(/to retire the template, disable it/i);
+  });
+
+  test('names the missing scope when Gafaelfawr refuses a disable', async () => {
+    const { updateGitHubProjectTemplate } = mockMutations();
+    updateGitHubProjectTemplate.mockRejectedValue(
+      new GafaelfawrError('Permission denied', 403)
+    );
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+    await chooseAction('technote', 'Disable');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /could not disable technote: .*admin:token/i
+    );
   });
 });

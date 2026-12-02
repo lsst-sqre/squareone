@@ -166,6 +166,7 @@ describe('GitHub project template and provisioning exports', () => {
     ).toBeDefined();
     expect(packageIndex.provisionGitHubProjectMutationConfig).toBeDefined();
     expect(packageIndex.pruneGitHubProjectTemplateList).toBeDefined();
+    expect(packageIndex.replaceGitHubProjectTemplateInList).toBeDefined();
   });
 
   it('exports the mock templates used to seed dev and story fixtures', () => {

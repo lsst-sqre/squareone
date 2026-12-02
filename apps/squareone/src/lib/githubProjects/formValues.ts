@@ -76,6 +76,37 @@ export type GitHubProjectSharedCreateFields = Pick<
   | 'groups'
 >;
 
+/** The request fields {@link toSharedUpdateFields} produces. */
+export type GitHubProjectSharedUpdateFields = Pick<
+  GitHubProjectUpdate,
+  | 'description'
+  | 'workflow'
+  | 'environment'
+  | 'ref'
+  | 'scopes'
+  | 'max_lifetime'
+  | 'uid'
+  | 'gid'
+  | 'groups'
+>;
+
+/**
+ * The stored fields a project and a template share, as Gafaelfawr reports
+ * them, which {@link toSharedFormValues} turns into form values.
+ */
+export type GitHubProjectSharedFields = Pick<
+  GitHubProject,
+  | 'description'
+  | 'workflow'
+  | 'environment'
+  | 'ref'
+  | 'scopes'
+  | 'max_lifetime'
+  | 'uid'
+  | 'gid'
+  | 'groups'
+>;
+
 /** A blank form: no scopes and the one-hour default lifetime. */
 export const EMPTY_GITHUB_PROJECT_FORM_VALUES: GitHubProjectFormValues = {
   repository: '',
@@ -91,16 +122,6 @@ export const EMPTY_GITHUB_PROJECT_FORM_VALUES: GitHubProjectFormValues = {
   gid: '',
   groups: '',
 };
-
-/** The optional text fields, sent when set and left out when blank. */
-const OPTIONAL_TEXT_FIELDS = [
-  'description',
-  'requested_by',
-  'username',
-  'workflow',
-  'environment',
-  'ref',
-] as const;
 
 /** The optional text fields both forms share. */
 const SHARED_OPTIONAL_TEXT_FIELDS = [
@@ -207,25 +228,43 @@ export function toGitHubProjectFormValues(
 ): GitHubProjectFormValues {
   return {
     repository: project.repository,
-    description: project.description ?? '',
     requested_by: project.requested_by ?? '',
     username: project.username,
-    workflow: project.workflow ?? '',
-    environment: project.environment ?? '',
-    ref: project.ref ?? '',
-    scopes: [...project.scopes],
+    ...toSharedFormValues(project),
+  };
+}
+
+/**
+ * The values of the fields both forms share
+ * ({@link GitHubProjectSharedFormValues}) for a stored project or template:
+ * unset optional fields as blank inputs, the identity fields as their input
+ * strings (`groups` one `name:id` per line), and the ISO 8601 lifetime as its
+ * preset or, when it is not one, a custom amount, so it saves back unchanged.
+ */
+export function toSharedFormValues(
+  stored: GitHubProjectSharedFields
+): GitHubProjectSharedFormValues {
+  return {
+    description: stored.description ?? '',
+    workflow: stored.workflow ?? '',
+    environment: stored.environment ?? '',
+    ref: stored.ref ?? '',
+    scopes: [...stored.scopes],
     max_lifetime:
-      lifetimeFromIsoDuration(project.max_lifetime) ?? DEFAULT_LIFETIME,
-    uid: project.uid ? String(project.uid) : '',
-    gid: project.gid ? String(project.gid) : '',
-    groups: (project.groups ?? [])
+      lifetimeFromIsoDuration(stored.max_lifetime) ?? DEFAULT_LIFETIME,
+    uid: stored.uid ? String(stored.uid) : '',
+    gid: stored.gid ? String(stored.gid) : '',
+    groups: (stored.groups ?? [])
       .map((group) => `${group.name}:${group.id}`)
       .join('\n'),
   };
 }
 
 /** Whether two lists hold the same entries, in any order. */
-function sameMembers(a: readonly string[], b: readonly string[]): boolean {
+export function sameMembers(
+  a: readonly string[],
+  b: readonly string[]
+): boolean {
   const sortedA = [...new Set(a)].sort();
   const sortedB = [...new Set(b)].sort();
   return (
@@ -261,7 +300,37 @@ export function toGitHubProjectUpdate(
     patch.repository = repository;
   }
 
-  for (const field of OPTIONAL_TEXT_FIELDS) {
+  for (const field of ['requested_by', 'username'] as const) {
+    const value = values[field].trim();
+    if (value !== initial[field].trim()) {
+      patch[field] = value === '' ? null : value;
+    }
+  }
+
+  return { ...patch, ...toSharedUpdateFields(initial, values) };
+}
+
+/**
+ * The changed fields, of those both forms share
+ * ({@link GitHubProjectSharedFormValues}), between what an edit form was
+ * seeded with (`initial`) and what it holds now (`values`), as the PATCH
+ * routes of projects and templates take them.
+ *
+ * Values are compared as they would be sent: text trimmed, scopes and groups
+ * in any order, the lifetime in seconds, the UID and GID as numbers. A
+ * cleared optional field is sent as `null`, which clears it. The scopes and
+ * lifetime cannot be cleared, only changed.
+ *
+ * Expects values the form has validated; a custom lifetime that is not a
+ * positive number is left out.
+ */
+export function toSharedUpdateFields(
+  initial: GitHubProjectSharedFormValues,
+  values: GitHubProjectSharedFormValues
+): GitHubProjectSharedUpdateFields {
+  const patch: GitHubProjectSharedUpdateFields = {};
+
+  for (const field of SHARED_OPTIONAL_TEXT_FIELDS) {
     const value = values[field].trim();
     if (value !== initial[field].trim()) {
       patch[field] = value === '' ? null : value;

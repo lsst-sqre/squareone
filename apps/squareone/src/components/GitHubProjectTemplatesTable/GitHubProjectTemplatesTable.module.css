@@ -80,3 +80,55 @@
   margin: 0;
   padding: 0;
 }
+
+.container {
+  width: 100%;
+  /* A flex item's default `min-width: auto` refuses to shrink below its
+   * content, which would let the table push the whole page wide instead of
+   * scrolling inside DataTable's own overflow container. */
+  min-width: 0;
+}
+
+/* A failed disable or enable, with its Dismiss button, at the top of the
+ * template's detail row. */
+.failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sqo-space-xs);
+}
+
+/* The row actions menu trigger: an icon button that stays quiet until
+ * hovered or focused. */
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sqo-space-xxs);
+  border: none;
+  border-radius: var(--sqo-border-radius-1);
+  background: none;
+  color: var(--rsd-component-text-secondary-color);
+  cursor: pointer;
+}
+
+.menuButton:hover,
+.menuButton[data-state="open"] {
+  background-color: var(--rsd-component-surface-secondary-background-color);
+  color: var(--rsd-component-text-color);
+}
+
+/* The actions column's header names the column for assistive technology
+ * only; the menus speak for themselves on screen. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

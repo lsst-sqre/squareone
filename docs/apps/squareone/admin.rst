@@ -170,6 +170,18 @@ A link can fill in the form with the same kind of query parameters as the projec
 For example, ``/admin/github-projects/templates/new?name=technote&owners=lsst-sqre,lsst-dm&scopes=write:docverse`` opens the form with that name, those two owners and that scope.
 A name already in use, an owner GitHub doesn't know, and a lifetime above the environment's limit are each shown on their field with the rest of the form kept; when Gafaelfawr can't reach GitHub, the form says that nothing was changed and offers to try again.
 
+Each template's name links to its page, ``/admin/github-projects/templates/<name>``, where a newly created template also lands.
+The page shows the template's name, whether it is enabled, its owners with the GitHub ids Gafaelfawr pinned when each was added (so a renamed or reused account is not trusted), how many projects were provisioned from it, and who created and last modified it, and when.
+Beneath is the same form as for creating, filled in with the template's values, with the name shown but not editable.
+Saving sends Gafaelfawr only the fields you changed, and a field you cleared is cleared; saving with nothing changed sends nothing.
+Edits apply only to projects provisioned from the template afterwards: the projects already provisioned from it keep the settings they were given.
+
+Each template's actions menu in the listing opens its page ("Edit"), disables or enables it, and deletes it, as do the buttons on the template's page.
+Disabling a template only stops new projects from being provisioned from it, and the projects already provisioned keep working, so disabling and enabling take effect at once, without a confirmation.
+Deleting a template asks for confirmation and can't be undone.
+Gafaelfawr refuses to delete a template while any project provisioned from it exists; its refusal is shown in the confirmation with the advice to disable the template instead.
+Deleting a template from its page returns to the listing.
+
 Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
 Where it is not, the pages say that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.
 Every one of Gafaelfawr's GitHub project and template routes requires the ``admin:token`` scope, which is why that is the pages' default scope.

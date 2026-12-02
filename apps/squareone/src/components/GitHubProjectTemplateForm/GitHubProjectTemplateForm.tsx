@@ -26,7 +26,36 @@ import styles from './GitHubProjectTemplateForm.module.css';
 /** Prefix of the form's input ids. */
 const ID_PREFIX = 'github-project-template';
 
+/**
+ * Whether {@link GitHubProjectTemplateForm} creates a template or edits one
+ * that exists. The fields and their rules are the same, except that an
+ * existing template's name cannot change; the mode also decides the wording
+ * of the submit button and of a failed submit.
+ */
+export type GitHubProjectTemplateFormMode = 'create' | 'edit';
+
+/** Wording that differs between creating and editing a template. */
+const MODE_COPY: Record<
+  GitHubProjectTemplateFormMode,
+  { submitLabel: string; failureLead: string; nameHelp: string }
+> = {
+  create: {
+    submitLabel: 'Create template',
+    failureLead: 'Failed to create the template.',
+    nameHelp:
+      'A lowercase identifier, such as technote, that provisioners use to name the template and that is part of its address here. It cannot be changed later.',
+  },
+  edit: {
+    submitLabel: 'Save changes',
+    failureLead: 'Failed to save the template.',
+    nameHelp:
+      'The identifier provisioners use to name the template, and part of its address here. It cannot be changed.',
+  },
+};
+
 export type GitHubProjectTemplateFormProps = {
+  /** Create a new template or edit an existing one. Defaults to `'create'`. */
+  mode?: GitHubProjectTemplateFormMode;
   /**
    * The scopes a template may give its projects, already narrowed to those
    * Gafaelfawr allows (`githubProjectScopeOptions`). May be empty.
@@ -34,8 +63,9 @@ export type GitHubProjectTemplateFormProps = {
   availableScopes: GitHubProjectScopeOption[];
   /**
    * Seed values for the fields; omitted fields start blank, with no scopes
-   * and a one-hour lifetime. The create page seeds them from the URL. The
-   * form reads them once, when it mounts.
+   * and a one-hour lifetime. The create page seeds them from the URL; the
+   * detail page seeds every field from the template. The form reads them
+   * once, when it mounts.
    */
   defaultValues?: Partial<GitHubProjectTemplateFormValues>;
   /**
@@ -74,8 +104,9 @@ function rule(validator: (value: string) => string | null) {
 }
 
 /**
- * Form for creating a GitHub project template: the pre-approved shape that a
- * provisioner such as Templatebot registers GitHub projects from.
+ * Form for creating a GitHub project template, the pre-approved shape that a
+ * provisioner such as Templatebot registers GitHub projects from, or editing
+ * one.
  *
  * Presentational: it holds the field state, checks the fields against
  * Gafaelfawr's input rules before anything is sent, and leaves the request to
@@ -87,12 +118,17 @@ function rule(validator: (value: string) => string | null) {
  * project form's, with the same rules ({@link ConstraintFields} and the rest),
  * since a template fixes them for every project provisioned from it.
  *
+ * In `edit` mode the name is shown read-only, since a template's name never
+ * changes; turning the values into a request (a create body, or a PATCH of
+ * the changed fields) is the container's job.
+ *
  * A failed submit keeps the admin's input. Gafaelfawr's message goes on the
  * field its error names (a name in use on the name, an owner GitHub does not
  * know on the owners, a lifetime over the cap on the lifetime), or above the
  * form, with a retry when one can help.
  */
 export default function GitHubProjectTemplateForm({
+  mode = 'create',
   availableScopes,
   defaultValues,
   onSubmit,
@@ -101,6 +137,7 @@ export default function GitHubProjectTemplateForm({
   disabled = false,
 }: GitHubProjectTemplateFormProps) {
   const isDisabled = isSubmitting || disabled;
+  const copy = MODE_COPY[mode];
 
   const [failure, setFailure] = useState<FormFailure | null>(null);
   const [identityOpen, setIdentityOpen] = useState(() =>
@@ -166,7 +203,7 @@ export default function GitHubProjectTemplateForm({
         {failure && (
           <Note type="warning">
             <p>
-              <strong>Failed to create the template.</strong> {failure.message}
+              <strong>{copy.failureLead}</strong> {failure.message}
             </p>
             {failure.retryable && (
               <Button
@@ -186,8 +223,8 @@ export default function GitHubProjectTemplateForm({
         <div className={styles.formContent}>
           <FormField
             error={errors.name?.message}
-            description="A lowercase identifier, such as technote, that provisioners use to name the template and that is part of its address here. It cannot be changed later."
-            required
+            description={copy.nameHelp}
+            required={mode === 'create'}
           >
             <FormField.Label htmlFor={`${ID_PREFIX}-name`}>
               Name
@@ -195,11 +232,19 @@ export default function GitHubProjectTemplateForm({
             <FormField.TextInput
               id={`${ID_PREFIX}-name`}
               placeholder="technote"
+              // An existing template's name is its key, so it is shown but
+              // cannot be changed, and is not checked: it is as stored.
+              readOnly={mode === 'edit'}
               disabled={isDisabled}
               autoComplete="off"
               spellCheck={false}
               fullWidth
-              {...register('name', { validate: rule(validateTemplateName) })}
+              {...register(
+                'name',
+                mode === 'create'
+                  ? { validate: rule(validateTemplateName) }
+                  : undefined
+              )}
             />
           </FormField>
 
@@ -286,7 +331,7 @@ export default function GitHubProjectTemplateForm({
 
         <div className={styles.actions}>
           <Button type="submit" loading={isSubmitting} disabled={isDisabled}>
-            Create template
+            {copy.submitLabel}
           </Button>
           {onCancel && (
             <Button

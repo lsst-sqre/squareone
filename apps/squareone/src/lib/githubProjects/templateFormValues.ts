@@ -2,11 +2,18 @@
  * The values of the GitHub project template form, and their conversion to the
  * bodies Gafaelfawr's project template routes take.
  */
-import type { GitHubProjectTemplateCreate } from '@lsst-sqre/gafaelfawr-client';
+import type {
+  GitHubProjectTemplate,
+  GitHubProjectTemplateCreate,
+  GitHubProjectTemplateUpdate,
+} from '@lsst-sqre/gafaelfawr-client';
 
 import {
   type GitHubProjectSharedFormValues,
+  sameMembers,
   toSharedCreateFields,
+  toSharedFormValues,
+  toSharedUpdateFields,
 } from './formValues';
 import { DEFAULT_LIFETIME } from './lifetime';
 
@@ -86,4 +93,59 @@ export function toGitHubProjectTemplateCreate(
   }
 
   return body;
+}
+
+/**
+ * The form values for an existing template, to seed the edit form with.
+ *
+ * The owners become their names, one per line (their pinned ids are
+ * Gafaelfawr's to keep), an unset repository pattern a blank input, and the
+ * fields a project shares as for a project ({@link toSharedFormValues}), so
+ * the template saves back unchanged.
+ */
+export function toGitHubProjectTemplateFormValues(
+  template: GitHubProjectTemplate
+): GitHubProjectTemplateFormValues {
+  return {
+    name: template.name,
+    owners: template.owners.map((owner) => owner.name).join('\n'),
+    repository_pattern: template.repository_pattern ?? '',
+    ...toSharedFormValues(template),
+  };
+}
+
+/**
+ * The body of `PATCH /auth/api/v1/github/project-templates/{name}` that
+ * changes a template from what the edit form was seeded with (`initial`, from
+ * {@link toGitHubProjectTemplateFormValues}) to what it holds now (`values`).
+ *
+ * Only the fields the admin changed are sent, so a field someone else changed
+ * in the meantime is left alone. The name is never sent: it cannot change.
+ * The owners are compared as the names the field holds, in any order, and a
+ * changed list is sent whole, as names Gafaelfawr looks up (keeping the
+ * pinned ids of those that stay). A cleared repository pattern is sent as
+ * `null`, allowing any repository name, and the shared fields are diffed as
+ * for a project ({@link toSharedUpdateFields}).
+ *
+ * An empty body means there is nothing to save. Expects values the form has
+ * validated, so the owners name at least one owner.
+ */
+export function toGitHubProjectTemplateUpdate(
+  initial: GitHubProjectTemplateFormValues,
+  values: GitHubProjectTemplateFormValues
+): GitHubProjectTemplateUpdate {
+  const patch: GitHubProjectTemplateUpdate = {};
+
+  const owners = parseTemplateOwners(values.owners);
+  if (!sameMembers(owners, parseTemplateOwners(initial.owners))) {
+    patch.owners = owners;
+  }
+
+  const repositoryPattern = values.repository_pattern.trim();
+  if (repositoryPattern !== initial.repository_pattern.trim()) {
+    patch.repository_pattern =
+      repositoryPattern === '' ? null : repositoryPattern;
+  }
+
+  return { ...patch, ...toSharedUpdateFields(initial, values) };
 }

@@ -19,6 +19,7 @@ import {
   pruneGitHubProjectList,
   pruneGitHubProjectTemplateList,
   replaceGitHubProjectInList,
+  replaceGitHubProjectTemplateInList,
   updateGitHubProjectMutationConfig,
   updateGitHubProjectTemplateMutationConfig,
 } from './mutation-options';
@@ -290,6 +291,49 @@ describe('deleteGitHubProjectTemplateMutationConfig', () => {
         'legacy-docs'
       )
     ).toEqual([gafaelfawrKeys.githubProjectTemplate(BASE, 'legacy-docs')]);
+  });
+});
+
+describe('replaceGitHubProjectTemplateInList', () => {
+  it('puts the updated template in place of the cached one', () => {
+    const updated = { ...mockGitHubProjectTemplates[0], enabled: false };
+
+    const replaced = replaceGitHubProjectTemplateInList(
+      mockGitHubProjectTemplates,
+      updated
+    );
+
+    expect(replaced?.map((template) => template.name)).toEqual([
+      'technote',
+      'times-square',
+      'legacy-docs',
+    ]);
+    expect(replaced?.[0]).toEqual(updated);
+    expect(replaced?.[1]).toBe(mockGitHubProjectTemplates[1]);
+  });
+
+  it('leaves a listing without the template alone', () => {
+    expect(
+      replaceGitHubProjectTemplateInList(
+        mockGitHubProjectTemplates.slice(1),
+        mockGitHubProjectTemplates[0]
+      )
+    ).toBeUndefined();
+  });
+
+  it('leaves data that is not a listing alone', () => {
+    expect(
+      replaceGitHubProjectTemplateInList(
+        undefined,
+        mockGitHubProjectTemplates[0]
+      )
+    ).toBeUndefined();
+    expect(
+      replaceGitHubProjectTemplateInList(
+        { pages: [] },
+        mockGitHubProjectTemplates[0]
+      )
+    ).toBeUndefined();
   });
 });
 

@@ -351,3 +351,51 @@ describe('GitHubProjectTemplateForm', () => {
     expect(onCancel).toHaveBeenCalled();
   });
 });
+
+describe('GitHubProjectTemplateForm in edit mode', () => {
+  const template = {
+    name: 'technote',
+    owners: 'lsst-sqre\nlsst-dm',
+    repository_pattern: '^[a-z]+-[0-9]{3,}$',
+    scopes: ['write:docverse'],
+  };
+
+  test('saves the seeded values with a "Save changes" button', async () => {
+    const { onSubmit } = renderForm({ mode: 'edit', defaultValues: template });
+
+    expect(
+      screen.queryByRole('button', { name: /create template/i })
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject(template);
+  });
+
+  test('shows the name but does not let it be changed', async () => {
+    renderForm({ mode: 'edit', defaultValues: template });
+
+    const name = field(/^name/i);
+    expect(name).toHaveValue('technote');
+    expect(name).toHaveAttribute('readonly');
+    expect(name).toHaveAccessibleDescription(/cannot be changed/i);
+    await userEvent.type(name, 'x');
+    expect(name).toHaveValue('technote');
+  });
+
+  test('names a failed save as such', async () => {
+    renderForm({
+      mode: 'edit',
+      defaultValues: template,
+      onSubmit: async () => {
+        throw new Error('Something went wrong');
+      },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText('Failed to save the template.')
+    ).toBeInTheDocument();
+  });
+});

@@ -439,6 +439,44 @@ describe('useUpdateGitHubProjectTemplate', () => {
     });
   });
 
+  it('writes the updated template into the cached listing and its detail before invalidating them', async () => {
+    const disabled = { ...mockGitHubProjectTemplates[0], enabled: false };
+    server.use(
+      http.patch(`${TEMPLATES}/technote`, () => HttpResponse.json(disabled))
+    );
+    const { Wrapper, queryClient } = createWrapper();
+    const listKey = gafaelfawrKeys.githubProjectTemplates(KEY_BASE);
+    const detailKey = gafaelfawrKeys.githubProjectTemplate(
+      KEY_BASE,
+      'technote'
+    );
+    queryClient.setQueryData(listKey, mockGitHubProjectTemplates);
+    queryClient.setQueryData(detailKey, mockGitHubProjectTemplates[0]);
+
+    const { result } = renderHook(() => useUpdateGitHubProjectTemplate(), {
+      wrapper: Wrapper,
+    });
+    await waitForCsrf(queryClient);
+
+    await act(async () => {
+      await result.current.updateGitHubProjectTemplate('technote', {
+        enabled: false,
+      });
+    });
+
+    // The listing's badge and the detail page follow at once, without
+    // waiting for a refetch.
+    expect(queryClient.getQueryData(listKey)).toEqual([
+      disabled,
+      mockGitHubProjectTemplates[1],
+      mockGitHubProjectTemplates[2],
+    ]);
+    expect(queryClient.getQueryData(detailKey)).toEqual(disabled);
+    // Written before invalidating, so both still refetch when shown.
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+  });
+
   it('exposes a 422 with the field location it names', async () => {
     server.use(
       http.patch(`${TEMPLATES}/technote`, () =>
