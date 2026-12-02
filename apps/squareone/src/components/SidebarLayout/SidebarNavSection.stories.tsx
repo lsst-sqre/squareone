@@ -128,6 +128,102 @@ export const SingleItem: Story = {
   },
 };
 
+const mockNestedSection = {
+  items: [
+    { href: '/admin', label: 'Overview' },
+    { href: '/admin/oidc-clients', label: 'OIDC clients' },
+    {
+      href: '/admin/github-projects',
+      label: 'GitHub projects',
+      children: [
+        { href: '/admin/github-projects/templates', label: 'Templates' },
+      ],
+    },
+    { href: '/admin/discovery', label: 'Service discovery' },
+  ],
+};
+
+/**
+ * A parent item's children are listed indented beneath it while the current
+ * path is inside the parent's section. Here the current page lies beneath the
+ * "Templates" child, so the child is highlighted as an ancestor of the page
+ * (`aria-current="true"`) and its parent is not highlighted.
+ */
+export const NestedSection: Story = {
+  args: {
+    section: mockNestedSection,
+    sectionIndex: 0,
+    currentPath: '/admin/github-projects/templates/technote',
+    onNavigate: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const parentLink = canvas.getByRole('link', { name: 'GitHub projects' });
+    const childLink = canvas.getByRole('link', { name: 'Templates' });
+
+    // The child is listed in a nested list inside the parent's list item.
+    const parentItem = parentLink.closest('li');
+    await expect(parentItem).not.toBeNull();
+    await expect(
+      within(parentItem as HTMLElement).getByRole('list')
+    ).toContainElement(childLink);
+
+    // Only the child, the longest prefix match, is highlighted.
+    await expect(childLink).toHaveAttribute('aria-current', 'true');
+    await expect(parentLink).not.toHaveAttribute('aria-current');
+    await expect(
+      canvas.getByRole('link', { name: 'Overview' })
+    ).not.toHaveAttribute('aria-current');
+  },
+};
+
+/**
+ * On the parent's own page, its children are shown and the parent is the
+ * current page.
+ */
+export const NestedSectionParentPage: Story = {
+  args: {
+    section: mockNestedSection,
+    sectionIndex: 0,
+    currentPath: '/admin/github-projects',
+    onNavigate: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByRole('link', { name: 'GitHub projects' })
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(
+      canvas.getByRole('link', { name: 'Templates' })
+    ).not.toHaveAttribute('aria-current');
+  },
+};
+
+/**
+ * Outside the parent's section, its children are hidden. A page beneath
+ * another item ("OIDC clients" here) highlights that item as an ancestor.
+ */
+export const NestedSectionCollapsed: Story = {
+  args: {
+    section: mockNestedSection,
+    sectionIndex: 0,
+    currentPath: '/admin/oidc-clients/new',
+    onNavigate: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.queryByRole('link', { name: 'Templates' })
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('link', { name: 'OIDC clients' })
+    ).toHaveAttribute('aria-current', 'true');
+  },
+};
+
 export const InteractionTest: Story = {
   args: {
     section: mockSectionWithLabel,

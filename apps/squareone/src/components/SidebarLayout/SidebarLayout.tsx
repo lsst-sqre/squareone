@@ -8,6 +8,11 @@ import styles from './SidebarLayout.module.css';
 export type NavItem = {
   href: string;
   label: string;
+  /**
+   * Sub-pages of this item. They render indented beneath it only while the
+   * current path is the item's `href` or lies beneath it.
+   */
+  children?: NavItem[];
 };
 
 export type NavSection = {
