@@ -25,7 +25,7 @@
     "type-check": "tsc --noEmit",
     "lint": "eslint . --ext .ts,.tsx",
     "clean": "rm -rf node_modules",
-    "fetch-openapi": "curl -o openapi.json https://data-dev.lsst.cloud/auth/openapi.json"
+    "fetch-openapi": "curl -o openapi.json https://${GAFAELFAWR_HOST:-data-dev.lsst.cloud}/auth/openapi.json"
   },
   "dependencies": {
     "@lsst-sqre/api-client-core": "workspace:*",
