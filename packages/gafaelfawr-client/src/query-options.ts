@@ -23,6 +23,8 @@ import {
   DEFAULT_GAFAELFAWR_URL,
   fetchGitHubProject,
   fetchGitHubProjects,
+  fetchGitHubProjectTemplate,
+  fetchGitHubProjectTemplates,
   fetchLoginInfo,
   fetchOidcClient,
   fetchOidcClients,
@@ -37,6 +39,7 @@ import { GafaelfawrError } from './errors';
 import { gafaelfawrKeys } from './query-keys';
 import type {
   GitHubProject,
+  GitHubProjectTemplate,
   LoginInfo,
   OIDCClient,
   TokenInfo,
@@ -671,6 +674,104 @@ export const githubProjectQueryOptions = (
       isServer,
     }),
     enabled: isProjectId(projectId) && enabled,
+    retry: retryUnlessClientError,
+    staleTime: 10_000, // 10 seconds
+    gcTime: 5 * 60_000, // 5 minutes
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+};
+
+// =============================================================================
+// GitHub Project Template Queries
+// =============================================================================
+
+/**
+ * Query options for listing GitHub project templates.
+ *
+ * The whole list in one plain query (the API has no pagination or filters).
+ * As with {@link githubProjectsQueryOptions}, failures are logged, reported
+ * when report-worthy, and rethrown, so the caller can tell a 404 (token
+ * exchange not configured here) from a 403 from a transient failure, and
+ * client errors are not retried.
+ *
+ * @param baseUrl - Gafaelfawr API base URL
+ * @param options - Logging / error-reporting configuration
+ */
+export const githubProjectTemplatesQueryOptions = (
+  baseUrl: string = DEFAULT_GAFAELFAWR_URL,
+  options?: AuthQueryConfig
+) => {
+  const { logger, reportError, context, isServer } = options ?? {};
+
+  return queryOptions<GitHubProjectTemplate[]>({
+    queryKey: gafaelfawrKeys.githubProjectTemplates(baseUrl),
+    queryFn: reportingThrowingQueryFn<GitHubProjectTemplate[]>({
+      fetchFn: () => fetchGitHubProjectTemplates(baseUrl),
+      logger,
+      reportError,
+      context,
+      isServer,
+    }),
+    retry: retryUnlessClientError,
+    staleTime: 10_000, // 10 seconds
+    gcTime: 5 * 60_000, // 5 minutes
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+};
+
+/**
+ * Configuration for the single-template query: the shared logging /
+ * error-reporting options plus a caller-controlled pause, as for
+ * {@link GitHubProjectQueryConfig}.
+ */
+export type GitHubProjectTemplateQueryConfig = AuthQueryConfig & {
+  /**
+   * Extra gate on fetching, ANDed with the built-in "a template name is
+   * known" check. Pausing this way (while a delete of the template is in
+   * flight, say) keeps the query key, and so the cached template, intact.
+   * Defaults to enabled.
+   */
+  enabled?: boolean;
+};
+
+/**
+ * Query options for one GitHub project template.
+ *
+ * Disabled until a template name is known, so a detail page can call it
+ * before its route params resolve, and pausable through `options.enabled`
+ * without disturbing the cache entry.
+ *
+ * @param name - The template's name (its key)
+ * @param baseUrl - Gafaelfawr API base URL
+ * @param options - Logging / error-reporting configuration, plus an optional
+ *   `enabled` gate
+ */
+export const githubProjectTemplateQueryOptions = (
+  name: string | undefined,
+  baseUrl: string = DEFAULT_GAFAELFAWR_URL,
+  options?: GitHubProjectTemplateQueryConfig
+) => {
+  const {
+    logger,
+    reportError,
+    context,
+    isServer,
+    enabled = true,
+  } = options ?? {};
+  const templateName = name ?? '';
+
+  return queryOptions<GitHubProjectTemplate>({
+    queryKey: gafaelfawrKeys.githubProjectTemplate(baseUrl, templateName),
+    queryFn: reportingThrowingQueryFn<GitHubProjectTemplate>({
+      fetchFn: () => fetchGitHubProjectTemplate(templateName, baseUrl),
+      logger,
+      reportError,
+      context,
+      isServer,
+    }),
+    enabled: templateName !== '' && enabled,
     retry: retryUnlessClientError,
     staleTime: 10_000, // 10 seconds
     gcTime: 5 * 60_000, // 5 minutes

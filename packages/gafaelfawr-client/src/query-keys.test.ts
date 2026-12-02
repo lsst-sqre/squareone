@@ -177,6 +177,47 @@ describe('gafaelfawrKeys', () => {
     });
   });
 
+  describe('githubProjectTemplates', () => {
+    it('keys the template listing of one deployment', () => {
+      expect(gafaelfawrKeys.githubProjectTemplates('/auth/api/v1')).toEqual([
+        'gafaelfawr',
+        'github',
+        'project-templates',
+        '/auth/api/v1',
+      ]);
+    });
+
+    it('is not under the project listing root', () => {
+      const projects = gafaelfawrKeys.githubProjects('/auth/api/v1');
+      const templates = gafaelfawrKeys.githubProjectTemplates('/auth/api/v1');
+      expect(templates.slice(0, projects.length)).not.toEqual(projects);
+    });
+  });
+
+  describe('githubProjectTemplate', () => {
+    it('keys a template by base URL and name', () => {
+      expect(
+        gafaelfawrKeys.githubProjectTemplate('/auth/api/v1', 'technote')
+      ).toEqual([
+        'gafaelfawr',
+        'github',
+        'project-template',
+        '/auth/api/v1',
+        'technote',
+      ]);
+    });
+
+    it('is not under the template listing, so list invalidation spares it', () => {
+      const root = gafaelfawrKeys.githubProjectTemplates('/auth/api/v1');
+      const detail = gafaelfawrKeys.githubProjectTemplate(
+        '/auth/api/v1',
+        'technote'
+      );
+      expect(detail.slice(0, root.length)).not.toEqual(root);
+      expect(detail.slice(0, 2)).toEqual(gafaelfawrKeys.github());
+    });
+  });
+
   describe('oidcClients', () => {
     it('keys the list by the resolved Gafaelfawr base URL', () => {
       expect(gafaelfawrKeys.oidcClients('/auth/api/v1')).toEqual([

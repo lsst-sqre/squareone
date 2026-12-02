@@ -19,7 +19,12 @@ import {
   ErrorResponseSchema,
   type GitHubProject,
   type GitHubProjectCreate,
+  type GitHubProjectProvision,
   GitHubProjectSchema,
+  type GitHubProjectTemplate,
+  type GitHubProjectTemplateCreate,
+  GitHubProjectTemplateSchema,
+  type GitHubProjectTemplateUpdate,
   type GitHubProjectUpdate,
   type LoginInfo,
   LoginInfoSchema,
@@ -37,6 +42,7 @@ import {
 } from './schemas';
 import type {
   GitHubProjectFilters,
+  GitHubProjectProvisionResult,
   TokenHistoryFilters,
   TokenHistoryPage,
 } from './types';
@@ -962,6 +968,252 @@ export async function deleteGitHubProject(
   if (!response.ok) {
     throw await readGitHubError(response, 'Failed to delete GitHub project');
   }
+}
+
+// =============================================================================
+// GitHub Actions token exchange project templates
+// =============================================================================
+
+/** URL of the template collection. */
+function gitHubProjectTemplatesUrl(baseUrl: string): string {
+  return `${normalizeUrl(baseUrl)}/github/project-templates`;
+}
+
+/** URL of one template, with its name URL-encoded as a path segment. */
+function gitHubProjectTemplateUrl(baseUrl: string, name: string): string {
+  return `${gitHubProjectTemplatesUrl(baseUrl)}/${encodeURIComponent(name)}`;
+}
+
+/**
+ * Fetch the GitHub project templates.
+ *
+ * Calls `GET {base}/github/project-templates`, which requires `admin:token`.
+ * The response is the complete list: the API has no pagination or filters.
+ *
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns Every template
+ * @throws GafaelfawrError carrying the status, Gafaelfawr's message, and its
+ *   `errorType` / `loc`. A 404 here means GitHub Actions token exchange is not
+ *   configured in this environment; a 403 means the caller lacks
+ *   `admin:token`.
+ */
+export async function fetchGitHubProjectTemplates(
+  baseUrl: string
+): Promise<GitHubProjectTemplate[]> {
+  const response = await fetch(gitHubProjectTemplatesUrl(baseUrl), {
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(
+      response,
+      'Failed to fetch GitHub project templates'
+    );
+  }
+
+  const data = await response.json();
+  return z.array(GitHubProjectTemplateSchema).parse(data);
+}
+
+/**
+ * Fetch one GitHub project template.
+ *
+ * @param name - The template's name (its key)
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The template
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`; a 404 means there is no such template (or token exchange is not
+ *   configured at all)
+ */
+export async function fetchGitHubProjectTemplate(
+  name: string,
+  baseUrl: string
+): Promise<GitHubProjectTemplate> {
+  const response = await fetch(gitHubProjectTemplateUrl(baseUrl, name), {
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(
+      response,
+      'Failed to fetch GitHub project template'
+    );
+  }
+
+  const data = await response.json();
+  return GitHubProjectTemplateSchema.parse(data);
+}
+
+/**
+ * Create a GitHub project template.
+ *
+ * @param request - The template to create; owners as bare names,
+ *   `max_lifetime` in seconds
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The created template, with each owner's pinned id
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`: 409 when a template with that name exists; 422 for
+ *   `unknown_owner`, `invalid_scopes` or `invalid_max_lifetime`; 502
+ *   `github_unavailable` when an owner could not be looked up (nothing was
+ *   changed).
+ */
+export async function createGitHubProjectTemplate(
+  request: GitHubProjectTemplateCreate,
+  csrfToken: string,
+  baseUrl: string
+): Promise<GitHubProjectTemplate> {
+  const response = await fetch(gitHubProjectTemplatesUrl(baseUrl), {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-csrf-token': csrfToken,
+    },
+    body: JSON.stringify(request),
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(
+      response,
+      'Failed to create GitHub project template'
+    );
+  }
+
+  const data = await response.json();
+  return GitHubProjectTemplateSchema.parse(data);
+}
+
+/**
+ * Change a GitHub project template.
+ *
+ * A sparse PATCH: send only the fields to change, with `null` clearing an
+ * optional field. The name cannot be changed. Changes apply only to projects
+ * provisioned afterwards, and disabling a template (`enabled: false`) only
+ * blocks new provisioning.
+ *
+ * @param name - The template's name (its key)
+ * @param patch - The changed fields; owners as bare names, `max_lifetime` in
+ *   seconds
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The updated template
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`, with the same 422 / 502 cases as
+ *   {@link createGitHubProjectTemplate}, plus 404 for an unknown template
+ */
+export async function updateGitHubProjectTemplate(
+  name: string,
+  patch: GitHubProjectTemplateUpdate,
+  csrfToken: string,
+  baseUrl: string
+): Promise<GitHubProjectTemplate> {
+  const response = await fetch(gitHubProjectTemplateUrl(baseUrl, name), {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-csrf-token': csrfToken,
+    },
+    body: JSON.stringify(patch),
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(
+      response,
+      'Failed to update GitHub project template'
+    );
+  }
+
+  const data = await response.json();
+  return GitHubProjectTemplateSchema.parse(data);
+}
+
+/**
+ * Delete a GitHub project template.
+ *
+ * Gafaelfawr refuses (409) while any project provisioned from the template
+ * exists; disabling the template is the alternative.
+ *
+ * @param name - The template's name (its key)
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`: 404 for an unknown template, 409 when projects were provisioned
+ *   from it (the message gives their number)
+ */
+export async function deleteGitHubProjectTemplate(
+  name: string,
+  csrfToken: string,
+  baseUrl: string
+): Promise<void> {
+  const response = await fetch(gitHubProjectTemplateUrl(baseUrl, name), {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: {
+      'x-csrf-token': csrfToken,
+    },
+  });
+
+  if (!response.ok) {
+    throw await readGitHubError(
+      response,
+      'Failed to delete GitHub project template'
+    );
+  }
+}
+
+/**
+ * Provision a GitHub project from a template.
+ *
+ * Calls `POST {base}/github/project-templates/{name}/projects`. Every field
+ * other than the repository, description and requester comes from the
+ * template, and Gafaelfawr enforces the template's owner and
+ * repository-pattern rules. Provisioning is idempotent: a repository already
+ * provisioned from this template returns the existing project with HTTP 200
+ * rather than 201, which the result reports as `created: false`.
+ *
+ * @param templateName - Name of the template to provision from
+ * @param request - The repository, and optionally description and
+ *   requested-by
+ * @param csrfToken - CSRF token from login info
+ * @param baseUrl - Gafaelfawr API base URL
+ * @returns The project, and whether it was newly created
+ * @throws GafaelfawrError carrying the status, message, `errorType` and
+ *   `loc`: 404 for an unknown template; 409 for a disabled template
+ *   (`template_disabled`), an overlap (`github_project_overlap`) or a
+ *   username in use (`duplicate_username`); 422 for `unknown_repository`,
+ *   `repository_not_allowed` or `invalid_username`; 502
+ *   `github_unavailable` (nothing was changed).
+ */
+export async function provisionGitHubProject(
+  templateName: string,
+  request: GitHubProjectProvision,
+  csrfToken: string,
+  baseUrl: string
+): Promise<GitHubProjectProvisionResult> {
+  const response = await fetch(
+    `${gitHubProjectTemplateUrl(baseUrl, templateName)}/projects`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-csrf-token': csrfToken,
+      },
+      body: JSON.stringify(request),
+    }
+  );
+
+  if (!response.ok) {
+    throw await readGitHubError(response, 'Failed to provision GitHub project');
+  }
+
+  const data = await response.json();
+  return {
+    project: GitHubProjectSchema.parse(data),
+    created: response.status === 201,
+  };
 }
 
 // =============================================================================

@@ -5,6 +5,7 @@
  */
 import type {
   GitHubProject,
+  GitHubProjectTemplate,
   LoginInfo,
   OIDCClient,
   TokenChangeHistoryEntry,
@@ -406,5 +407,79 @@ export const mockGitHubProjects: GitHubProject[] = [
     created_by: 'vera',
     modified: '2026-11-20T13:30:00Z',
     modified_by: 'vera',
+  },
+];
+
+/**
+ * Mock GitHub project templates.
+ *
+ * `technote` is the template {@link mockGitHubProjects} 1 and 2 were
+ * provisioned from, with the same workflow, scopes and lifetime, two owners
+ * and a repository-name pattern. `times-square` has an environment and ref
+ * constraint and no projects yet, and `legacy-docs` is disabled, carries
+ * identity fields, and has no projects, so it can be deleted. Owner ids match
+ * the `repository_owner_id` of the mock projects for the same owners.
+ */
+export const mockGitHubProjectTemplates: GitHubProjectTemplate[] = [
+  {
+    name: 'technote',
+    description: 'Documentation builds for technotes created by Templatebot',
+    owners: [
+      { name: 'lsst-sqre', id: 21232254 },
+      { name: 'lsst-dm', id: 3029853 },
+    ],
+    repository_pattern: '^[a-z]+-[0-9]{3,}$',
+    workflow:
+      'lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml',
+    environment: null,
+    ref: null,
+    scopes: ['write:docverse', 'exec:linkcheck'],
+    max_lifetime: 'PT1H',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-09-01T15:00:00Z',
+    created_by: 'rubin',
+    modified: '2026-09-01T15:00:00Z',
+    modified_by: 'rubin',
+  },
+  {
+    name: 'times-square',
+    description: 'Notebook deployments to Times Square',
+    owners: [{ name: 'lsst', id: 22144421 }],
+    repository_pattern: null,
+    workflow: '.github/workflows/deploy.yaml',
+    environment: 'production',
+    ref: 'refs/heads/main',
+    scopes: ['exec:notebook'],
+    max_lifetime: 'PT30M',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-11-18T10:00:00Z',
+    created_by: 'vera',
+    modified: '2026-11-19T08:30:00Z',
+    modified_by: 'vera',
+  },
+  {
+    name: 'legacy-docs',
+    description: 'Replaced by the technote template',
+    owners: [{ name: 'lsst-sqre', id: 21232254 }],
+    repository_pattern: null,
+    workflow: null,
+    environment: null,
+    ref: 'refs/tags/',
+    scopes: ['write:docverse'],
+    max_lifetime: 'PT15M',
+    uid: 4200001,
+    gid: 4200001,
+    groups: [{ name: 'g_docs', id: 4200003 }],
+    enabled: false,
+    created: '2026-05-12T09:00:00Z',
+    created_by: 'rubin',
+    modified: '2026-09-01T15:05:00Z',
+    modified_by: 'rubin',
   },
 ];

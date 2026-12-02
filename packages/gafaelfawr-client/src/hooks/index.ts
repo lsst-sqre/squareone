@@ -9,6 +9,10 @@ export {
   useCreateGitHubProject,
 } from './useCreateGitHubProject';
 export {
+  type UseCreateGitHubProjectTemplateReturn,
+  useCreateGitHubProjectTemplate,
+} from './useCreateGitHubProjectTemplate';
+export {
   type UseCreateOidcClientReturn,
   useCreateOidcClient,
 } from './useCreateOidcClient';
@@ -27,6 +31,10 @@ export {
   useDeleteGitHubProject,
 } from './useDeleteGitHubProject';
 export {
+  type UseDeleteGitHubProjectTemplateReturn,
+  useDeleteGitHubProjectTemplate,
+} from './useDeleteGitHubProjectTemplate';
+export {
   type UseDeleteOidcClientReturn,
   useDeleteOidcClient,
 } from './useDeleteOidcClient';
@@ -40,9 +48,21 @@ export {
   type UseGitHubProjectsReturn,
   useGitHubProjects,
 } from './useGitHubProjects';
+export {
+  type UseGitHubProjectTemplateReturn,
+  useGitHubProjectTemplate,
+} from './useGitHubProjectTemplate';
+export {
+  type UseGitHubProjectTemplatesReturn,
+  useGitHubProjectTemplates,
+} from './useGitHubProjectTemplates';
 export { type UseLoginInfoReturn, useLoginInfo } from './useLoginInfo';
 export { type UseOidcClientReturn, useOidcClient } from './useOidcClient';
 export { type UseOidcClientsReturn, useOidcClients } from './useOidcClients';
+export {
+  type UseProvisionGitHubProjectReturn,
+  useProvisionGitHubProject,
+} from './useProvisionGitHubProject';
 export {
   type UseTokenChangeHistoryReturn,
   useTokenChangeHistory,
@@ -52,6 +72,10 @@ export {
   type UseUpdateGitHubProjectReturn,
   useUpdateGitHubProject,
 } from './useUpdateGitHubProject';
+export {
+  type UseUpdateGitHubProjectTemplateReturn,
+  useUpdateGitHubProjectTemplate,
+} from './useUpdateGitHubProjectTemplate';
 export {
   type UseUpdateOidcClientReturn,
   useUpdateOidcClient,

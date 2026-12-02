@@ -1,5 +1,5 @@
 /**
- * Tests for the GitHub project query options.
+ * Tests for the GitHub project and project template query options.
  *
  * Kept apart from `query-options.test.ts` for the same reason as
  * `client.github.test.ts`: msw and a global `fetch` stub cannot share a file.
@@ -17,11 +17,13 @@ import {
 } from 'vitest';
 
 import { GafaelfawrError } from './errors';
-import { mockGitHubProjects } from './mock-data';
+import { mockGitHubProjects, mockGitHubProjectTemplates } from './mock-data';
 import { gafaelfawrKeys } from './query-keys';
 import {
   githubProjectQueryOptions,
   githubProjectsQueryOptions,
+  githubProjectTemplateQueryOptions,
+  githubProjectTemplatesQueryOptions,
 } from './query-options';
 
 const BASE = 'https://gafaelfawr.example.org/auth/api/v1';
@@ -186,6 +188,145 @@ describe('githubProjectQueryOptions', () => {
     expect((error as GafaelfawrError).statusCode).toBe(404);
     expect((error as GafaelfawrError).message).toBe(
       'GitHub project 99 not found'
+    );
+  });
+});
+
+describe('githubProjectTemplatesQueryOptions', () => {
+  it('uses the template listing key', () => {
+    expect(githubProjectTemplatesQueryOptions(BASE).queryKey).toEqual(
+      gafaelfawrKeys.githubProjectTemplates(BASE)
+    );
+  });
+
+  it('resolves with the templates', async () => {
+    server.use(
+      http.get(`${BASE}/github/project-templates`, () =>
+        HttpResponse.json(mockGitHubProjectTemplates)
+      )
+    );
+
+    const opts = githubProjectTemplatesQueryOptions(BASE);
+    // biome-ignore lint/style/noNonNullAssertion: test assertion
+    const templates = await opts.queryFn!({} as never);
+
+    expect(templates).toEqual(mockGitHubProjectTemplates);
+  });
+
+  it('rejects with the 404 rather than degrading to an empty list', async () => {
+    server.use(
+      http.get(`${BASE}/github/project-templates`, () =>
+        HttpResponse.json(
+          { detail: [{ msg: 'not configured', type: 'not_supported' }] },
+          { status: 404 }
+        )
+      )
+    );
+
+    const opts = githubProjectTemplatesQueryOptions(BASE, { logger });
+    const error = await rejection(opts.queryFn);
+
+    expect(error).toBeInstanceOf(GafaelfawrError);
+    expect((error as GafaelfawrError).statusCode).toBe(404);
+  });
+
+  it('reports contract drift to the injected reporter and still rejects', async () => {
+    server.use(
+      http.get(`${BASE}/github/project-templates`, () =>
+        HttpResponse.json([{ name: 'technote' }])
+      )
+    );
+
+    const reportError = vi.fn();
+    const opts = githubProjectTemplatesQueryOptions(BASE, {
+      logger,
+      reportError,
+      context: { site: 'github-project-templates' },
+    });
+    // biome-ignore lint/style/noNonNullAssertion: test assertion
+    await expect(opts.queryFn!({} as never)).rejects.toThrow();
+
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0][1]).toEqual({
+      site: 'github-project-templates',
+    });
+  });
+
+  it('does not retry a client error but does retry a server error', () => {
+    const opts = githubProjectTemplatesQueryOptions(BASE);
+    const retry = opts.retry as (count: number, error: Error) => boolean;
+
+    expect(retry(0, new GafaelfawrError('denied', 403))).toBe(false);
+    expect(retry(0, new GafaelfawrError('not configured', 404))).toBe(false);
+    expect(retry(0, new GafaelfawrError('boom', 503))).toBe(true);
+  });
+});
+
+describe('githubProjectTemplateQueryOptions', () => {
+  it('uses the detail key', () => {
+    expect(
+      githubProjectTemplateQueryOptions('technote', BASE).queryKey
+    ).toEqual(gafaelfawrKeys.githubProjectTemplate(BASE, 'technote'));
+  });
+
+  it('is disabled until a template name is known', () => {
+    expect(githubProjectTemplateQueryOptions(undefined, BASE).enabled).toBe(
+      false
+    );
+    expect(githubProjectTemplateQueryOptions('', BASE).enabled).toBe(false);
+    expect(githubProjectTemplateQueryOptions('technote', BASE).enabled).toBe(
+      true
+    );
+  });
+
+  it('pauses on a false enabled override without moving the query key', () => {
+    const paused = githubProjectTemplateQueryOptions('technote', BASE, {
+      enabled: false,
+    });
+
+    expect(paused.enabled).toBe(false);
+    expect(paused.queryKey).toEqual(
+      gafaelfawrKeys.githubProjectTemplate(BASE, 'technote')
+    );
+  });
+
+  it('resolves with the template', async () => {
+    server.use(
+      http.get(`${BASE}/github/project-templates/technote`, () =>
+        HttpResponse.json(mockGitHubProjectTemplates[0])
+      )
+    );
+
+    const opts = githubProjectTemplateQueryOptions('technote', BASE);
+    // biome-ignore lint/style/noNonNullAssertion: test assertion
+    const template = await opts.queryFn!({} as never);
+
+    expect(template).toEqual(mockGitHubProjectTemplates[0]);
+  });
+
+  it('rejects with the 404 of an unknown template', async () => {
+    server.use(
+      http.get(`${BASE}/github/project-templates/nope`, () =>
+        HttpResponse.json(
+          {
+            detail: [
+              {
+                msg: 'GitHub project template nope not found',
+                type: 'not_found',
+              },
+            ],
+          },
+          { status: 404 }
+        )
+      )
+    );
+
+    const opts = githubProjectTemplateQueryOptions('nope', BASE, { logger });
+    const error = await rejection(opts.queryFn);
+
+    expect((error as GafaelfawrError).statusCode).toBe(404);
+    expect((error as GafaelfawrError).message).toBe(
+      'GitHub project template nope not found'
     );
   });
 });

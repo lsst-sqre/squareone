@@ -102,8 +102,14 @@ export type GafaelfawrErrorInfo = {
 /** Error structure for OpenID Connect client mutation failures. */
 export type OidcClientMutationError = GafaelfawrErrorInfo;
 
-/** Error structure for GitHub project mutation failures. */
+/**
+ * Error structure for GitHub project mutation failures, including
+ * provisioning a project from a template.
+ */
 export type GitHubProjectMutationError = GafaelfawrErrorInfo;
+
+/** Error structure for GitHub project template mutation failures. */
+export type GitHubProjectTemplateMutationError = GafaelfawrErrorInfo;
 
 /**
  * Normalize a caught error into the {@link GafaelfawrErrorInfo} shape the

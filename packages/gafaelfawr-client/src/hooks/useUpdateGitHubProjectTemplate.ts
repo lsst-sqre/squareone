@@ -1,0 +1,136 @@
+'use client';
+
+/**
+ * Hook for changing a GitHub Actions token exchange project template.
+ */
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
+
+import { DEFAULT_GAFAELFAWR_URL } from '../client';
+import {
+  GafaelfawrError,
+  type GitHubProjectTemplateMutationError,
+  toGafaelfawrErrorInfo,
+} from '../errors';
+import { updateGitHubProjectTemplateMutationConfig } from '../mutation-options';
+import type {
+  GitHubProjectTemplate,
+  GitHubProjectTemplateUpdate,
+} from '../schemas';
+
+import { useGafaelfawrUrl } from './useGafaelfawrUrl';
+import { useLoginInfo } from './useLoginInfo';
+
+/**
+ * Return type for useUpdateGitHubProjectTemplate hook.
+ */
+export type UseUpdateGitHubProjectTemplateReturn = {
+  /**
+   * Change a template. `patch` is sparse: only the fields to change, with
+   * `null` clearing an optional field. Resolves with the updated template.
+   */
+  updateGitHubProjectTemplate: (
+    name: string,
+    patch: GitHubProjectTemplateUpdate
+  ) => Promise<GitHubProjectTemplate>;
+  /** Whether an update is in progress */
+  isUpdating: boolean;
+  /** Error from the last attempt, with Gafaelfawr's `errorType` and `loc` */
+  error: GitHubProjectTemplateMutationError | null;
+  /** Reset the error state */
+  reset: () => void;
+};
+
+/**
+ * Change a GitHub project template, including disabling
+ * (`{ enabled: false }`, which only blocks new provisioning) and enabling it.
+ *
+ * Requires the `admin:token` scope. Invalidates the template listing and the
+ * template's detail entry on success. Projects already provisioned from the
+ * template are not changed, so their queries are left alone.
+ *
+ * @endpoint PATCH /auth/api/v1/github/project-templates/{name}
+ *
+ * @param repertoireUrl - Optional repertoire URL for service discovery
+ *
+ * @example
+ * ```tsx
+ * function DisableButton({ name }: { name: string }) {
+ *   const { updateGitHubProjectTemplate, isUpdating } =
+ *     useUpdateGitHubProjectTemplate();
+ *
+ *   return (
+ *     <button
+ *       onClick={() => updateGitHubProjectTemplate(name, { enabled: false })}
+ *       disabled={isUpdating}
+ *     >
+ *       Disable
+ *     </button>
+ *   );
+ * }
+ * ```
+ */
+export function useUpdateGitHubProjectTemplate(
+  repertoireUrl?: string
+): UseUpdateGitHubProjectTemplateReturn {
+  const gafaelfawrUrl = useGafaelfawrUrl(repertoireUrl);
+  const effectiveUrl = repertoireUrl ? gafaelfawrUrl : DEFAULT_GAFAELFAWR_URL;
+  const queryClient = useQueryClient();
+  const { csrfToken } = useLoginInfo(repertoireUrl);
+
+  const [error, setError] = useState<GitHubProjectTemplateMutationError | null>(
+    null
+  );
+
+  const mutation = useMutation({
+    mutationFn: updateGitHubProjectTemplateMutationConfig.mutationFn,
+    onSuccess: (_template, variables) => {
+      for (const key of updateGitHubProjectTemplateMutationConfig.getInvalidateKeys(
+        variables.baseUrl,
+        variables.name
+      )) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
+      setError(null);
+    },
+    onError: (err) => {
+      setError(toGafaelfawrErrorInfo(err));
+    },
+  });
+
+  const updateGitHubProjectTemplate = useCallback(
+    async (
+      name: string,
+      patch: GitHubProjectTemplateUpdate
+    ): Promise<GitHubProjectTemplate> => {
+      if (!csrfToken) {
+        const err: GitHubProjectTemplateMutationError = {
+          status: 401,
+          message: 'CSRF token not available. Please log in again.',
+        };
+        setError(err);
+        throw new GafaelfawrError(err.message, err.status);
+      }
+
+      return mutation.mutateAsync({
+        name,
+        patch,
+        csrfToken,
+        baseUrl: effectiveUrl,
+      });
+    },
+    [csrfToken, effectiveUrl, mutation]
+  );
+
+  const reset = useCallback(() => {
+    setError(null);
+    mutation.reset();
+  }, [mutation]);
+
+  return {
+    updateGitHubProjectTemplate,
+    isUpdating: mutation.isPending,
+    error,
+    reset,
+  };
+}
