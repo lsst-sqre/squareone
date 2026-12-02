@@ -320,6 +320,49 @@ export const WithFormFieldDescription: Story = {
   },
 };
 
+// A label pointing at the select's id, which the trigger carries
+export const WithLabel: Story = {
+  render: () => {
+    const [value, setValue] = useState('python');
+
+    return (
+      <FormField>
+        <FormField.Label htmlFor="labelled-language-select">
+          Programming Language
+        </FormField.Label>
+        <FormField.Select
+          id="labelled-language-select"
+          value={value}
+          onValueChange={setValue}
+          aria-label={`Programming Language: ${value}`}
+        >
+          <Select.Item value="javascript">JavaScript</Select.Item>
+          <Select.Item value="python">Python</Select.Item>
+          <Select.Item value="rust">Rust</Select.Item>
+        </FormField.Select>
+      </FormField>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole('combobox');
+    expect(trigger).toHaveAttribute('id', 'labelled-language-select');
+
+    // Clicking the label activates the select: Radix opens it on the chosen
+    // option, as it does for any click no mouse press on the trigger started.
+    await userEvent.click(canvas.getByText('Programming Language'));
+    await waitFor(() => {
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(
+        within(document.body).getByRole('option', { name: 'Python' })
+      ).toHaveFocus();
+    });
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+  },
+};
+
 // Controlled component example
 export const ControlledSelect: Story = {
   render: () => {

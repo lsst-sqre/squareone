@@ -3,7 +3,7 @@ import {
   mockGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -37,6 +37,19 @@ async function register() {
   await userEvent.click(
     screen.getByRole('button', { name: /register project/i })
   );
+}
+
+/**
+ * Press the mouse on an element and hold it there a moment, as a person
+ * clicking does; {@link release} completes the click.
+ */
+async function press(user: UserEvent, element: HTMLElement) {
+  await user.pointer({ keys: '[MouseLeft>]', target: element });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+async function release(user: UserEvent, element: HTMLElement) {
+  await user.pointer({ keys: '[/MouseLeft]', target: element });
 }
 
 describe('GitHubProjectForm', () => {
@@ -153,6 +166,50 @@ describe('GitHubProjectForm', () => {
       await screen.findByText(/repository is required/i)
     ).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('submits on one click while focus is in an invalid field', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({
+      defaultValues: { repository: 'lsst-sqre/sqr-120' },
+    });
+    const username = field(/^bot username/i);
+    await user.type(username, 'bot-gh-Docs');
+    const button = screen.getByRole('button', { name: /register project/i });
+
+    // The press takes focus from the field. Nothing may appear above the
+    // button while it is held, or the button moves out from under the
+    // pointer and the release, and so the click, misses it.
+    await press(user, button);
+    expect(username).not.toHaveFocus();
+    expect(screen.queryByText(/^Bot username must/)).not.toBeInTheDocument();
+    await release(user, button);
+
+    expect(await screen.findByText(/^Bot username must/)).toBeInTheDocument();
+    expect(username).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('clears an error as the field is corrected, so one click then sends', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({
+      defaultValues: { repository: 'lsst-sqre/sqr-120' },
+    });
+    const username = field(/^bot username/i);
+    await user.type(username, 'bot-gh-Docs');
+    await register();
+    expect(await screen.findByText(/^Bot username must/)).toBeInTheDocument();
+
+    await user.clear(username);
+    await user.type(username, 'bot-gh-docs');
+    expect(username).toHaveFocus();
+    expect(screen.queryByText(/^Bot username must/)).not.toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /register project/i });
+    await press(user, button);
+    await release(user, button);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].username).toBe('bot-gh-docs');
   });
 
   test('catches a blank custom lifetime before sending anything', async () => {

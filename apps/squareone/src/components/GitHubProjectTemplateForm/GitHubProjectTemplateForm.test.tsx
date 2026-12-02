@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -41,6 +41,19 @@ async function create() {
 async function fillRequired() {
   await userEvent.type(field(/^name/i), 'technote');
   await userEvent.type(field(/^owners/i), 'lsst-sqre');
+}
+
+/**
+ * Press the mouse on an element and hold it there a moment, as a person
+ * clicking does; {@link release} completes the click.
+ */
+async function press(user: UserEvent, element: HTMLElement) {
+  await user.pointer({ keys: '[MouseLeft>]', target: element });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+async function release(user: UserEvent, element: HTMLElement) {
+  await user.pointer({ keys: '[/MouseLeft]', target: element });
 }
 
 describe('GitHubProjectTemplateForm', () => {
@@ -123,6 +136,54 @@ describe('GitHubProjectTemplateForm', () => {
       screen.getByText(/enter at least one github organization or user/i)
     ).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('submits on one click while focus is in an invalid field', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({ defaultValues: { name: 'technote' } });
+    const owners = field(/^owners/i);
+    await user.type(owners, 'lsst_sqre');
+    const button = screen.getByRole('button', { name: /create template/i });
+
+    // The press takes focus from the field. Nothing may appear above the
+    // button while it is held, or the button moves out from under the
+    // pointer and the release, and so the click, misses it.
+    await press(user, button);
+    expect(owners).not.toHaveFocus();
+    expect(
+      screen.queryByText(/is not a GitHub organization or user name/)
+    ).not.toBeInTheDocument();
+    await release(user, button);
+
+    expect(
+      await screen.findByText(/is not a GitHub organization or user name/)
+    ).toBeInTheDocument();
+    expect(owners).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('clears an error as the field is corrected, so one click then sends', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({ defaultValues: { name: 'technote' } });
+    const owners = field(/^owners/i);
+    await user.type(owners, 'lsst_sqre');
+    await create();
+    expect(
+      await screen.findByText(/is not a GitHub organization or user name/)
+    ).toBeInTheDocument();
+
+    await user.clear(owners);
+    await user.type(owners, 'lsst-sqre');
+    expect(owners).toHaveFocus();
+    expect(
+      screen.queryByText(/is not a GitHub organization or user name/)
+    ).not.toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /create template/i });
+    await press(user, button);
+    await release(user, button);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].owners).toBe('lsst-sqre');
   });
 
   test.each([

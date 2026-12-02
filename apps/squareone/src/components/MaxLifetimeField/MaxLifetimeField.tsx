@@ -21,7 +21,10 @@ export type MaxLifetimeFieldProps = {
   id: string;
   value: LifetimeValue;
   onChange: (value: LifetimeValue) => void;
-  /** Called when the custom amount loses focus, for on-blur validation. */
+  /**
+   * Called when the custom amount loses focus, as a form library's field
+   * `onBlur` expects (react-hook-form marks the field touched).
+   */
   onBlur?: () => void;
   disabled?: boolean;
   /** Error to show on the field, from validation or from Gafaelfawr. */
