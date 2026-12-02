@@ -116,7 +116,7 @@ GitHub projects pages
 A project lets the GitHub Actions workflows of one repository exchange the ID token that GitHub issues them for a short-lived Gafaelfawr token, within the scopes and constraints the project sets.
 
 Each project is listed with its repository (marked "Disabled" when the project no longer matches any workflow run), the workflow it is constrained to (with the ``.github/workflows/`` directory left out, or "Any workflow"), and when it was registered.
-Beneath it are the scopes its tokens may carry, its GitHub environment and Git ref constraints when set, the template it was provisioned from, if any, and its description.
+Beneath it are the scopes its tokens may carry, its GitHub environment and Git ref constraints when set, the template it was provisioned from, if any (linked to the template's page), and its description.
 The list is sorted by repository and can be re-sorted by any column.
 
 The filter box narrows the list to the projects whose ``owner/name`` contains the typed text, ignoring case.
@@ -163,7 +163,7 @@ Deleting a project from its page returns to the listing.
 
 ``/admin/github-projects/templates`` lists the GitHub project templates: the pre-approved shapes that a provisioner such as Templatebot creates projects from, with only the ``admin:github-oidc-provision`` scope (see `provisioning projects from templates <https://gafaelfawr.lsst.io/user-guide/github-actions.html#github-actions-provisioning>`__).
 While you are on any ``/admin/github-projects`` page, the sidebar shows a "Templates" link indented beneath "GitHub projects".
-Each template is listed with its name (marked "Disabled" when no more projects may be provisioned from it), the GitHub owners whose repositories may use it, the workflow it constrains projects to, how many projects were provisioned from it, and when it was created.
+Each template is listed with its name (marked "Disabled" when no more projects may be provisioned from it), the GitHub owners whose repositories may use it, the workflow it constrains projects to, how many projects were provisioned from it (linked to the list of those projects), and when it was created.
 Beneath it are its description, the pattern a repository name must match (or "Any repository name"), and the scopes its projects get.
 The list is sorted by name and can be re-sorted by any column.
 The project counts come from the list of every project, grouped by the template each was provisioned from; if that list can't be loaded, the templates are still listed, with the counts left blank.
@@ -179,7 +179,7 @@ For example, ``/admin/github-projects/templates/new?name=technote&owners=lsst-sq
 A name already in use, an owner GitHub doesn't know, and a lifetime above the environment's limit are each shown on their field with the rest of the form kept; when Gafaelfawr can't reach GitHub, the form says that nothing was changed and offers to try again.
 
 Each template's name links to its page, ``/admin/github-projects/templates/<name>``, where a newly created template also lands.
-The page shows the template's name, whether it is enabled, its owners with the GitHub ids Gafaelfawr pinned when each was added (so a renamed or reused account is not trusted), how many projects were provisioned from it, and who created and last modified it, and when.
+The page shows the template's name, whether it is enabled, its owners with the GitHub ids Gafaelfawr pinned when each was added (so a renamed or reused account is not trusted), how many projects were provisioned from it (linked to the list of those projects), and who created and last modified it, and when.
 Its "Provision a project" button opens ``/admin/github-projects/new?template=<name>``, the registration form with the template chosen; while the template is disabled, the button is unavailable.
 Beneath is the same form as for creating, filled in with the template's values, with the name shown but not editable.
 Saving sends Gafaelfawr only the fields you changed, and a field you cleared is cleared; saving with nothing changed sends nothing.
@@ -190,6 +190,12 @@ Disabling a template only stops new projects from being provisioned from it, and
 Deleting a template asks for confirmation and can't be undone.
 Gafaelfawr refuses to delete a template while any project provisioned from it exists; its refusal is shown in the confirmation with the advice to disable the template instead.
 Deleting a template from its page returns to the listing.
+
+``/admin/github-projects/templates/<name>/projects`` lists the projects provisioned from one template, asking Gafaelfawr for only those projects.
+It is the projects listing narrowed to the template, with the same columns, filter box (kept in the ``q`` query parameter) and actions menus.
+Its heading names the template and links to the template's page, and its "Provision a project" button opens ``/admin/github-projects/new?template=<name>``; while the template is disabled, the button is unavailable.
+A template without projects shows an empty list with the button, and a template that doesn't exist shows a "Template not found" note with a link back to the templates.
+The sidebar keeps "Templates" highlighted on this page.
 
 Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
 Where it is not, the pages say that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.

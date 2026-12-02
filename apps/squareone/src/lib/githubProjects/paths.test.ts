@@ -7,6 +7,7 @@ import {
   GITHUB_PROJECTS_PATH,
   githubProjectPath,
   githubProjectTemplatePath,
+  githubProjectTemplateProjectsPath,
   isAlreadyProvisionedParam,
   isGitHubProjectTemplateName,
   NEW_GITHUB_PROJECT_PATH,
@@ -97,6 +98,20 @@ describe('githubProjectTemplatePath', () => {
   test('encodes the name as one path segment', () => {
     expect(githubProjectTemplatePath('a/b c')).toBe(
       '/admin/github-projects/templates/a%2Fb%20c'
+    );
+  });
+});
+
+describe('githubProjectTemplateProjectsPath', () => {
+  test('is the projects listing under the template detail page', () => {
+    expect(githubProjectTemplateProjectsPath('technote')).toBe(
+      '/admin/github-projects/templates/technote/projects'
+    );
+  });
+
+  test('encodes the name as one path segment', () => {
+    expect(githubProjectTemplateProjectsPath('a/b c')).toBe(
+      '/admin/github-projects/templates/a%2Fb%20c/projects'
     );
   });
 });

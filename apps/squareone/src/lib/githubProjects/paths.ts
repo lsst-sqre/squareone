@@ -35,6 +35,14 @@ export function githubProjectTemplatePath(name: string): string {
   return `${GITHUB_PROJECT_TEMPLATES_PATH}/${encodeURIComponent(name)}`;
 }
 
+/**
+ * The listing of the projects provisioned from the template with this name,
+ * beneath the template's detail page.
+ */
+export function githubProjectTemplateProjectsPath(name: string): string {
+  return `${githubProjectTemplatePath(name)}/projects`;
+}
+
 /** The detail page of the project with this id. */
 export function githubProjectPath(projectId: number): string {
   return `${GITHUB_PROJECTS_PATH}/${projectId}`;

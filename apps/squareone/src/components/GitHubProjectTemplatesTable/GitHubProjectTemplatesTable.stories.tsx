@@ -144,6 +144,14 @@ export const Loaded: Story = {
     // A template with no projects counts zero.
     await expect(cellsOf(canvasElement, 'times-square')[3]).toBe('0');
 
+    // Each count opens the listing of the template's projects.
+    await expect(
+      canvas.getByRole('link', { name: '2 projects provisioned from technote' })
+    ).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates/technote/projects'
+    );
+
     // Each name links to the template's page.
     await expect(
       canvas.getByRole('link', { name: 'technote' })

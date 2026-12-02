@@ -20,7 +20,10 @@ import {
   useState,
 } from 'react';
 
-import { githubProjectTemplatePath } from '../../lib/githubProjects/paths';
+import {
+  githubProjectTemplatePath,
+  githubProjectTemplateProjectsPath,
+} from '../../lib/githubProjects/paths';
 import { shortenWorkflow } from '../../lib/githubProjects/workflow';
 import { formatUtcTimestamp } from '../../lib/utils/dateFormatters';
 import { DeleteGitHubProjectTemplateModal } from '../GitHubProjectModals';
@@ -216,7 +219,21 @@ const columns: DataTableColumnDef<TemplateRow>[] = [
     accessorFn: (row) => row.projectCount,
     header: 'Projects',
     sortFn: 'basic',
-    cell: (info) => info.getValue<number | undefined>() ?? null,
+    cell: (info) => {
+      const count = info.getValue<number | undefined>();
+      if (count === undefined) return null;
+      const { name } = info.row.original.template;
+      // The cell shows the bare count, so the link's name says what it
+      // counts; it starts with the count, so it still contains what is shown.
+      return (
+        <Link
+          href={githubProjectTemplateProjectsPath(name)}
+          aria-label={`${count} ${count === 1 ? 'project' : 'projects'} provisioned from ${name}`}
+        >
+          {count}
+        </Link>
+      );
+    },
     meta: { align: 'right' },
   },
   {
@@ -335,7 +352,8 @@ function TemplateDetail({
  * template's page, with a "Disabled" badge when it may no longer be
  * provisioned from), the owners whose repositories it may be used for, the
  * workflow it constrains projects to, how many projects were provisioned from
- * it, and when it was created, over a full-width detail row with its
+ * it (a link to the listing of those projects), and when it was created, over
+ * a full-width detail row with its
  * description, repository pattern and scopes.
  *
  * Gafaelfawr returns every template in one response, so the sort (by name,

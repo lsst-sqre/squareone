@@ -114,6 +114,15 @@ describe('resolveActiveNavItem', () => {
     ).toEqual({ href: '/admin/github-projects/templates', exact: false });
   });
 
+  test('keeps a child highlighted on pages nested deeper beneath it', () => {
+    expect(
+      resolveActiveNavItem(
+        adminSections,
+        '/admin/github-projects/templates/technote/projects'
+      )
+    ).toEqual({ href: '/admin/github-projects/templates', exact: false });
+  });
+
   test('resolves the parent for a page beneath it but outside its children', () => {
     expect(
       resolveActiveNavItem(adminSections, '/admin/github-projects/42')

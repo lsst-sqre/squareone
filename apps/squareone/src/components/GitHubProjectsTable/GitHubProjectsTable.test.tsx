@@ -171,6 +171,16 @@ describe('GitHubProjectsTable', () => {
     expect(technote.getByText('technote')).toBeInTheDocument();
   });
 
+  test('links the template a project was provisioned from to its page', () => {
+    renderTable();
+
+    expect(
+      within(detailRowOf('lsst-sqre/sqr-120')).getByRole('link', {
+        name: 'technote',
+      })
+    ).toHaveAttribute('href', '/admin/github-projects/templates/technote');
+  });
+
   test('leaves out the constraints a project does not set', () => {
     renderTable();
 
@@ -240,6 +250,20 @@ describe('GitHubProjectsTable', () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('searchbox', { name: /filter by repository/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('says what the container gives as the empty state with no projects', () => {
+    renderTable({
+      projects: [],
+      emptyMessage: 'No projects have been provisioned from technote yet.',
+    });
+
+    expect(
+      screen.getByText('No projects have been provisioned from technote yet.')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/no github projects are registered/i)
     ).not.toBeInTheDocument();
   });
 

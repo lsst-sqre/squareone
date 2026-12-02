@@ -137,7 +137,13 @@ export const Loaded: Story = {
     await expect(canvas.getByText('No scopes')).toBeInTheDocument();
     await expect(canvas.getByText('production')).toBeInTheDocument();
     await expect(canvas.getByText('refs/heads/main')).toBeInTheDocument();
-    await expect(canvas.getAllByText('technote')).toHaveLength(2);
+    // The template a project was provisioned from opens the template's page.
+    const templateLinks = canvas.getAllByRole('link', { name: 'technote' });
+    await expect(templateLinks).toHaveLength(2);
+    await expect(templateLinks[0]).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates/technote'
+    );
 
     await expect(canvas.getByText('2026-09-18 16:45 UTC')).toBeInTheDocument();
   },
@@ -228,6 +234,28 @@ export const Empty: Story = {
     ).toBeInTheDocument();
     await expect(
       canvas.queryByRole('searchbox', { name: /filter by repository/i })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * One template's listing before any project was provisioned from it: the
+ * container's own empty message in place of the environment-wide one.
+ */
+export const EmptyTemplate: Story = {
+  name: 'Empty template',
+  args: {
+    projects: [],
+    emptyMessage: 'No projects have been provisioned from technote yet.',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByText('No projects have been provisioned from technote yet.')
+    ).toBeInTheDocument();
+    await expect(
+      canvas.queryByText(/no github projects are registered/i)
     ).not.toBeInTheDocument();
   },
 };
