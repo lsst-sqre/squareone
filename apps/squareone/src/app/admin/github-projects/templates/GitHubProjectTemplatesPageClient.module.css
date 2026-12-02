@@ -1,6 +1,10 @@
 /* GitHubProjectTemplatesPageClient: listing states around the templates
  * table */
 
+.toolbar {
+  margin-bottom: var(--sqo-space-lg);
+}
+
 .state {
   display: flex;
   flex-direction: column;

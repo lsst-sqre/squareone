@@ -21,12 +21,18 @@ export const GITHUB_PROJECT_GONE_MESSAGE =
   'This GitHub project no longer exists. It may have been deleted by another administrator.';
 
 /**
- * What a 502 `github_unavailable` means: Gafaelfawr's lookup of the
- * repository (or a template's owner) on GitHub failed before anything was
- * written.
+ * What a 502 `github_unavailable` means on the project routes: Gafaelfawr's
+ * lookup of the repository on GitHub failed before anything was written.
  */
 export const GITHUB_UNAVAILABLE_MESSAGE =
   'Gafaelfawr could not reach GitHub to look up the repository, so nothing was changed. Try again in a few minutes.';
+
+/**
+ * What a 502 `github_unavailable` means on the template routes: Gafaelfawr's
+ * lookup of a template's owners on GitHub failed before anything was written.
+ */
+export const GITHUB_OWNERS_UNAVAILABLE_MESSAGE =
+  "Gafaelfawr could not reach GitHub to look up the template's owners, so nothing was changed. Try again in a few minutes.";
 
 /** What the GitHub projects API's 403 means, naming the scope it requires. */
 const FORBIDDEN_MESSAGE = `Gafaelfawr refused this request: your account does not hold the ${GITHUB_PROJECTS_API_SCOPE} scope that the GitHub projects API requires. Contact your administrator to request it.`;
@@ -56,6 +62,13 @@ export type DescribeGitHubProjectFailureOptions = {
    * it means the project is gone. Neither is derivable from the response.
    */
   notFound: string;
+  /**
+   * What a 502 `github_unavailable` says. Defaults to
+   * {@link GITHUB_UNAVAILABLE_MESSAGE}, the repository lookup of the project
+   * routes; the template routes look up owners instead
+   * ({@link GITHUB_OWNERS_UNAVAILABLE_MESSAGE}).
+   */
+  githubUnavailable?: string;
 };
 
 /** The request field a Gafaelfawr `loc` names, if it names one. */
@@ -79,11 +92,15 @@ function bodyField(loc: (string | number)[] | null | undefined): string | null {
  * 502 `github_unavailable` needs to say that nothing was changed.
  *
  * @param error - Anything thrown by a client function or mutation hook
- * @param options - Call-site copy, currently just the 404 sentence
+ * @param options - Call-site copy: the 404 sentence, and optionally the 502
+ *   `github_unavailable` one
  */
 export function describeGitHubProjectFailure(
   error: unknown,
-  { notFound }: DescribeGitHubProjectFailureOptions
+  {
+    notFound,
+    githubUnavailable = GITHUB_UNAVAILABLE_MESSAGE,
+  }: DescribeGitHubProjectFailureOptions
 ): GitHubProjectFailure {
   const { status, message, errorType, loc } = toGafaelfawrErrorInfo(error);
 
@@ -94,11 +111,7 @@ export function describeGitHubProjectFailure(
     return { message: notFound, field: null, retryable: false };
   }
   if (status === 502 && errorType === 'github_unavailable') {
-    return {
-      message: GITHUB_UNAVAILABLE_MESSAGE,
-      field: null,
-      retryable: true,
-    };
+    return { message: githubUnavailable, field: null, retryable: true };
   }
   return {
     message,

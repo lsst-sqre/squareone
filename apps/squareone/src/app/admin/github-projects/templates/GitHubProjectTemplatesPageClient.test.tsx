@@ -140,6 +140,61 @@ describe('GitHubProjectTemplatesPageClient', () => {
     );
   });
 
+  test('links to the page that creates a template', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(screen.getByRole('link', { name: 'New template' })).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates/new'
+    );
+  });
+
+  test('offers to create the first template when none are defined', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: [] })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByRole('link', { name: 'New template' })
+    ).toBeInTheDocument();
+  });
+
+  test('offers no new template where creating one could not succeed', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        error: new GafaelfawrError('Not Found', 404),
+        isNotConfigured: true,
+      })
+    );
+
+    const { unmount } = render(<GitHubProjectTemplatesPageClient />);
+    expect(
+      screen.queryByRole('link', { name: 'New template' })
+    ).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        error: new GafaelfawrError(
+          'Token does not have required scope admin:token',
+          403
+        ),
+      })
+    );
+    render(<GitHubProjectTemplatesPageClient />);
+    expect(
+      screen.queryByRole('link', { name: 'New template' })
+    ).not.toBeInTheDocument();
+  });
+
   test('counts the projects provisioned from each template', () => {
     vi.mocked(useGitHubProjectTemplates).mockReturnValue(
       mockTemplatesQuery({ templates: mockGitHubProjectTemplates })

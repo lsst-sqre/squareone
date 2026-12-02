@@ -7,12 +7,14 @@ import {
   useGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
 import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
+import Link from 'next/link';
 import { useMemo } from 'react';
 
 import GitHubProjectTemplatesTable from '../../../../components/GitHubProjectTemplatesTable';
 import { Lede } from '../../../../components/Typography';
 import { useRepertoireUrl } from '../../../../hooks/useRepertoireUrl';
 import { GITHUB_PROJECTS_API_SCOPE } from '../../../../lib/githubProjects/errors';
+import { NEW_GITHUB_PROJECT_TEMPLATE_PATH } from '../../../../lib/githubProjects/paths';
 import { countProjectsByTemplate } from '../../../../lib/githubProjects/projectCounts';
 import styles from './GitHubProjectTemplatesPageClient.module.css';
 
@@ -33,7 +35,9 @@ const ALL_PROJECTS: GitHubProjectFilters = {};
  * Resolves Gafaelfawr through Repertoire service discovery (falling back to
  * `/auth/api/v1`) and lists every GitHub project template, the pre-approved
  * shapes provisioners such as Templatebot register projects from. The table
- * is presentational ({@link GitHubProjectTemplatesTable}).
+ * is presentational ({@link GitHubProjectTemplatesTable}). A "New template"
+ * button opens the create page, except where Gafaelfawr answered that it has
+ * no token exchange or refuses the admin.
  *
  * Gafaelfawr reports no project count on a template, so the page also loads
  * every project, in one unfiltered request, and counts them by the template
@@ -139,6 +143,16 @@ export default function GitHubProjectTemplatesPageClient() {
         </a>
         .
       </p>
+
+      {/* Creating cannot succeed where Gafaelfawr has no token exchange or
+          refuses the admin, so the button is offered only elsewhere. */}
+      {!isNotConfigured && !isForbidden && (
+        <div className={styles.toolbar}>
+          <Button as={Link} href={NEW_GITHUB_PROJECT_TEMPLATE_PATH}>
+            New template
+          </Button>
+        </div>
+      )}
 
       {body}
     </div>

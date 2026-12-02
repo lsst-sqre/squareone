@@ -8,6 +8,17 @@ export const GITHUB_PROJECTS_PATH = '/admin/github-projects';
 /** The listing of every GitHub project template. */
 export const GITHUB_PROJECT_TEMPLATES_PATH = `${GITHUB_PROJECTS_PATH}/templates`;
 
+/** The page that creates a GitHub project template. */
+export const NEW_GITHUB_PROJECT_TEMPLATE_PATH = `${GITHUB_PROJECT_TEMPLATES_PATH}/new`;
+
+/**
+ * The detail page of the template with this name, encoded as one path
+ * segment as the client encodes it for Gafaelfawr's routes.
+ */
+export function githubProjectTemplatePath(name: string): string {
+  return `${GITHUB_PROJECT_TEMPLATES_PATH}/${encodeURIComponent(name)}`;
+}
+
 /** The detail page of the project with this id. */
 export function githubProjectPath(projectId: number): string {
   return `${GITHUB_PROJECTS_PATH}/${projectId}`;

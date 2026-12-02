@@ -9,8 +9,12 @@
  */
 import {
   GITHUB_BOT_USERNAME_PATTERN,
+  GITHUB_OWNER_PATTERN,
+  GITHUB_PROJECT_TEMPLATE_NAME_PATTERN,
   GITHUB_REPOSITORY_PATTERN,
 } from '@lsst-sqre/gafaelfawr-client';
+
+import { parseTemplateOwners } from './templateFormValues';
 
 /** The prefix every GitHub project's bot username starts with. */
 export const GITHUB_BOT_USERNAME_PREFIX = 'bot-gh-';
@@ -22,6 +26,15 @@ const WORKFLOWS_DIRECTORY = '.github/workflows/';
 const MAX_REPOSITORY_LENGTH = 140;
 const MAX_USERNAME_LENGTH = 64;
 const MAX_REQUESTED_BY_LENGTH = 256;
+const MAX_TEMPLATE_NAME_LENGTH = 64;
+const MAX_OWNER_LENGTH = 39;
+
+/**
+ * The template name the create page's own URL ends in. A template of that
+ * name would be created, but its page, `/admin/github-projects/templates/new`,
+ * would open the create form instead.
+ */
+const RESERVED_TEMPLATE_NAME = 'new';
 
 /**
  * Check the required repository is `owner/name`, as GitHub spells them: an
@@ -114,6 +127,61 @@ export function validateGitRef(value: string): string | null {
 export function validateRequestedBy(value: string): string | null {
   if (value.trim().length > MAX_REQUESTED_BY_LENGTH) {
     return `Requested by must be at most ${MAX_REQUESTED_BY_LENGTH} characters.`;
+  }
+  return null;
+}
+
+/**
+ * Check the required template name is a lowercase slug Gafaelfawr accepts:
+ * lowercase letters, digits and single interior hyphens, at most 64
+ * characters. The name is part of the template's URL and cannot be changed
+ * once the template exists.
+ *
+ * `new` is refused although Gafaelfawr allows it, since its page would be the
+ * address of this site's create form.
+ */
+export function validateTemplateName(value: string): string | null {
+  const name = value.trim();
+  if (name === '') {
+    return 'Name is required.';
+  }
+  if (name.length > MAX_TEMPLATE_NAME_LENGTH) {
+    return `Name must be at most ${MAX_TEMPLATE_NAME_LENGTH} characters.`;
+  }
+  if (!GITHUB_PROJECT_TEMPLATE_NAME_PATTERN.test(name)) {
+    return 'Name must be lowercase letters, digits and single hyphens, starting and ending with a letter or digit, such as technote.';
+  }
+  if (name === RESERVED_TEMPLATE_NAME) {
+    return `The name "${RESERVED_TEMPLATE_NAME}" is reserved for this site's page that creates templates.`;
+  }
+  return null;
+}
+
+/**
+ * Check the required owners of a template, entered one per line
+ * ({@link parseTemplateOwners}): at least one, each a GitHub organization or
+ * user name as Gafaelfawr validates it (letters, digits and single interior
+ * hyphens, at most 39 characters), and none listed twice, ignoring case, as
+ * GitHub logins do. Whether each exists is Gafaelfawr's check, on GitHub.
+ */
+export function validateTemplateOwners(value: string): string | null {
+  const owners = parseTemplateOwners(value);
+  if (owners.length === 0) {
+    return 'Enter at least one GitHub organization or user.';
+  }
+  const seen = new Set<string>();
+  for (const owner of owners) {
+    if (owner.length > MAX_OWNER_LENGTH) {
+      return `"${owner}" is longer than the ${MAX_OWNER_LENGTH} characters of a GitHub organization or user name.`;
+    }
+    if (!GITHUB_OWNER_PATTERN.test(owner)) {
+      return `"${owner}" is not a GitHub organization or user name: use letters, digits and single hyphens, one owner per line.`;
+    }
+    const key = owner.toLowerCase();
+    if (seen.has(key)) {
+      return `"${owner}" is listed more than once.`;
+    }
+    seen.add(key);
   }
   return null;
 }
