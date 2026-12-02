@@ -1,16 +1,25 @@
-import { mockGitHubProjects } from '@lsst-sqre/gafaelfawr-client';
+import {
+  mockGitHubProjects,
+  mockGitHubProjectTemplates,
+} from '@lsst-sqre/gafaelfawr-client';
 import { describe, expect, it } from 'vitest';
 
 import {
+  checkRepositoryAllowedByTemplate,
+  DEV_UNKNOWN_GITHUB_OWNER,
   DEV_UNKNOWN_GITHUB_REPOSITORY,
   DevGitHubApiError,
   deriveGitHubBotUsername,
   formatIsoDuration,
   type GitHubProjectConstraints,
   githubProjectsOverlap,
+  lookupDevGitHubOwner,
   lookupDevGitHubRepository,
   normalizeScopes,
   parseDevGitHubProjectCreate,
+  parseDevGitHubProjectProvision,
+  parseDevGitHubProjectTemplateCreate,
+  parseDevGitHubProjectTemplateUpdate,
   parseDevGitHubProjectUpdate,
   resolveMaxLifetime,
   validateGitHubProjectScopes,
@@ -174,6 +183,115 @@ describe('lookupDevGitHubRepository', () => {
 
     expect(error.status).toBe(422);
     expect(error.type).toBe('unknown_repository');
+    expect(error.loc).toEqual(['body', 'repository']);
+  });
+});
+
+describe('lookupDevGitHubOwner', () => {
+  it('returns a seeded owner under its own spelling with its pinned id', () => {
+    const technote = mockGitHubProjectTemplates[0];
+    const [owner] = technote.owners;
+
+    expect(lookupDevGitHubOwner(owner.name.toUpperCase())).toEqual(owner);
+  });
+
+  it('pins an unseen owner the id its repositories report as owner_id', () => {
+    const owner = lookupDevGitHubOwner('example-org');
+
+    expect(lookupDevGitHubOwner('Example-Org').id).toBe(owner.id);
+    expect(owner).toEqual({
+      name: 'example-org',
+      id: lookupDevGitHubRepository('example-org/widgets').owner_id,
+    });
+  });
+
+  it('answers 422 unknown_owner for the sentinel owner', () => {
+    const error = caught(() =>
+      lookupDevGitHubOwner(DEV_UNKNOWN_GITHUB_OWNER.toUpperCase())
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.type).toBe('unknown_owner');
+    expect(error.message).toBe(
+      `GitHub owner ${DEV_UNKNOWN_GITHUB_OWNER.toUpperCase()} not found`
+    );
+    expect(error.loc).toEqual(['body', 'owners']);
+  });
+});
+
+describe('checkRepositoryAllowedByTemplate', () => {
+  /** technote: owners lsst-sqre and lsst-dm, pattern ^[a-z]+-[0-9]{3,}$ */
+  const technote = mockGitHubProjectTemplates[0];
+  /** times-square: owner lsst, no pattern */
+  const timesSquare = mockGitHubProjectTemplates[1];
+
+  it('allows a listed owner’s repository whose name matches the pattern', () => {
+    expect(() =>
+      checkRepositoryAllowedByTemplate(
+        technote,
+        lookupDevGitHubRepository('lsst-dm/dmtn-999')
+      )
+    ).not.toThrow();
+  });
+
+  it('compares the owner and the pattern case-insensitively', () => {
+    expect(() =>
+      checkRepositoryAllowedByTemplate(
+        technote,
+        lookupDevGitHubRepository('LSST-SQRE/SQR-200')
+      )
+    ).not.toThrow();
+  });
+
+  it('allows any name when the template has no pattern', () => {
+    expect(() =>
+      checkRepositoryAllowedByTemplate(
+        timesSquare,
+        lookupDevGitHubRepository('lsst/Anything_Goes.here')
+      )
+    ).not.toThrow();
+  });
+
+  it('answers 422 repository_not_allowed for an owner the template does not list', () => {
+    const error = caught(() =>
+      checkRepositoryAllowedByTemplate(
+        technote,
+        lookupDevGitHubRepository('lsst/sqr-200')
+      )
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.type).toBe('repository_not_allowed');
+    expect(error.message).toBe(
+      'Owner lsst of repository lsst/sqr-200 is not allowed by GitHub project template technote'
+    );
+    expect(error.loc).toEqual(['body', 'repository']);
+  });
+
+  it('answers 422 repository_not_allowed for an owner whose pinned id differs', () => {
+    const error = caught(() =>
+      checkRepositoryAllowedByTemplate(
+        { ...technote, owners: [{ name: 'lsst-sqre', id: 1 }] },
+        lookupDevGitHubRepository('lsst-sqre/sqr-200')
+      )
+    );
+
+    expect(error.type).toBe('repository_not_allowed');
+  });
+
+  it('answers 422 repository_not_allowed for a name that only partly matches the pattern', () => {
+    const error = caught(() =>
+      checkRepositoryAllowedByTemplate(
+        technote,
+        lookupDevGitHubRepository('lsst-sqre/sqr-200-extra')
+      )
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.type).toBe('repository_not_allowed');
+    expect(error.message).toBe(
+      'Name sqr-200-extra of repository lsst-sqre/sqr-200-extra does not match the repository pattern of GitHub project template technote'
+    );
     expect(error.loc).toEqual(['body', 'repository']);
   });
 });
@@ -390,4 +508,182 @@ describe('parseDevGitHubProjectUpdate', () => {
       expect(error.message).toBe(`Value error, ${field} may not be null`);
     }
   );
+});
+
+describe('parseDevGitHubProjectTemplateCreate', () => {
+  const minimal = {
+    name: 'docs',
+    owners: ['lsst-sqre'],
+    scopes: ['write:docverse'],
+  };
+
+  it('takes max_lifetime as seconds or as an ISO 8601 duration', () => {
+    expect(
+      parseDevGitHubProjectTemplateCreate({ ...minimal, max_lifetime: 1800 })
+        .max_lifetime
+    ).toBe(1800);
+    expect(
+      parseDevGitHubProjectTemplateCreate({ ...minimal, max_lifetime: 'PT2H' })
+        .max_lifetime
+    ).toBe(7200);
+  });
+
+  it('answers 422 at the offending field for a schema-invalid body', () => {
+    const { owners: _owners, ...withoutOwners } = minimal;
+
+    const error = caught(() =>
+      parseDevGitHubProjectTemplateCreate(withoutOwners)
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.loc).toEqual(['body', 'owners']);
+  });
+
+  it('answers 422 at name for a name that is not a lowercase slug', () => {
+    const error = caught(() =>
+      parseDevGitHubProjectTemplateCreate({ ...minimal, name: 'Docs' })
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.loc).toEqual(['body', 'name']);
+  });
+
+  it('answers 422 value_error for owners repeated in another case', () => {
+    const error = caught(() =>
+      parseDevGitHubProjectTemplateCreate({
+        ...minimal,
+        owners: ['lsst-sqre', 'LSST-SQRE'],
+      })
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.type).toBe('value_error');
+    expect(error.message).toBe('Value error, Duplicate owner LSST-SQRE');
+    expect(error.loc).toEqual(['body', 'owners']);
+  });
+
+  it('answers 422 value_error for a repository pattern that does not compile', () => {
+    const error = caught(() =>
+      parseDevGitHubProjectTemplateCreate({
+        ...minimal,
+        repository_pattern: '^sqr-(',
+      })
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.type).toBe('value_error');
+    expect(error.message).toMatch(
+      /^Value error, repository_pattern is not a valid regular expression: /
+    );
+    expect(error.loc).toEqual(['body', 'repository_pattern']);
+  });
+
+  it('applies the project workflow rule', () => {
+    const error = caught(() =>
+      parseDevGitHubProjectTemplateCreate({ ...minimal, workflow: 'ci.yaml' })
+    );
+
+    expect(error.type).toBe('value_error');
+    expect(error.loc).toEqual(['body', 'workflow']);
+  });
+});
+
+describe('parseDevGitHubProjectTemplateUpdate', () => {
+  it('keeps only the fields present, with null for cleared ones', () => {
+    expect(
+      parseDevGitHubProjectTemplateUpdate({
+        description: null,
+        repository_pattern: null,
+        owners: ['lsst'],
+      })
+    ).toEqual({
+      description: null,
+      repository_pattern: null,
+      owners: ['lsst'],
+    });
+  });
+
+  it('ignores a name, which cannot be changed', () => {
+    expect(parseDevGitHubProjectTemplateUpdate({ name: 'renamed' })).toEqual(
+      {}
+    );
+  });
+
+  it('converts an ISO 8601 max_lifetime to seconds', () => {
+    expect(
+      parseDevGitHubProjectTemplateUpdate({ max_lifetime: 'PT30M' })
+    ).toEqual({ max_lifetime: 1800 });
+  });
+
+  it.each(['owners', 'scopes', 'max_lifetime', 'enabled'])(
+    'answers 422 for null %s, which may only be changed',
+    (field) => {
+      const error = caught(() =>
+        parseDevGitHubProjectTemplateUpdate({ [field]: null })
+      );
+
+      expect(error.status).toBe(422);
+      expect(error.type).toBe('value_error');
+      expect(error.message).toBe(`Value error, ${field} may not be null`);
+    }
+  );
+
+  it('answers 422 for an empty owner list', () => {
+    const error = caught(() =>
+      parseDevGitHubProjectTemplateUpdate({ owners: [] })
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.loc).toEqual(['body', 'owners']);
+  });
+
+  it('applies the owner and pattern rules of a create', () => {
+    expect(
+      caught(() =>
+        parseDevGitHubProjectTemplateUpdate({ owners: ['lsst', 'Lsst'] })
+      ).loc
+    ).toEqual(['body', 'owners']);
+    expect(
+      caught(() =>
+        parseDevGitHubProjectTemplateUpdate({ repository_pattern: '[' })
+      ).loc
+    ).toEqual(['body', 'repository_pattern']);
+  });
+});
+
+describe('parseDevGitHubProjectProvision', () => {
+  it('keeps the repository and descriptive fields', () => {
+    expect(
+      parseDevGitHubProjectProvision({
+        repository: 'lsst-sqre/sqr-200',
+        description: 'A technote',
+        requested_by: 'slack:U012345',
+      })
+    ).toEqual({
+      repository: 'lsst-sqre/sqr-200',
+      description: 'A technote',
+      requested_by: 'slack:U012345',
+    });
+  });
+
+  it('drops fields the template fixes', () => {
+    expect(
+      parseDevGitHubProjectProvision({
+        repository: 'lsst-sqre/sqr-200',
+        scopes: ['admin:token'],
+        username: 'bot-gh-chosen',
+      })
+    ).toEqual({ repository: 'lsst-sqre/sqr-200' });
+  });
+
+  it('answers 422 at repository when it is missing or malformed', () => {
+    expect(caught(() => parseDevGitHubProjectProvision({})).loc).toEqual([
+      'body',
+      'repository',
+    ]);
+    expect(
+      caught(() => parseDevGitHubProjectProvision({ repository: 'sqr-200' }))
+        .loc
+    ).toEqual(['body', 'repository']);
+  });
 });

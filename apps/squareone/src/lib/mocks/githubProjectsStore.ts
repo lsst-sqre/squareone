@@ -25,6 +25,7 @@ import {
   type DevGitHubProjectCreate,
   type DevGitHubProjectUpdate,
   deriveGitHubBotUsername,
+  devGitHubTimestamp,
   type GitHubProjectConstraints,
   githubProjectsOverlap,
   lookupDevGitHubRepository,
@@ -110,11 +111,6 @@ function initialNextId(): number {
 }
 
 let nextId = initialNextId();
-
-/** The current time as Gafaelfawr stores it: UTC, whole seconds. */
-function now(): string {
-  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 /** Return the projects matching every given filter, ordered by id. */
 export function getDevGitHubProjects(
@@ -232,7 +228,7 @@ export function addDevGitHubProject(
   const repository = lookupDevGitHubRepository(create.repository);
   const username = resolveUsername(create.username, repository.full_name);
 
-  const timestamp = now();
+  const timestamp = devGitHubTimestamp();
   const project: GitHubProject = {
     id: nextId,
     template: options.template ?? null,
@@ -335,7 +331,7 @@ export function updateDevGitHubProject(
 
   const updated: GitHubProject = {
     ...candidate,
-    modified: now(),
+    modified: devGitHubTimestamp(),
     modified_by: actor,
   };
   projects[index] = updated;

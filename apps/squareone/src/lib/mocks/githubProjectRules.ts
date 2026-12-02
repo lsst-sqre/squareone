@@ -1,13 +1,14 @@
-// Gafaelfawr's rules for GitHub Actions token exchange projects, for the dev
-// mocks.
+// Gafaelfawr's rules for GitHub Actions token exchange projects and project
+// templates, for the dev mocks.
 //
-// The dev store (`githubProjectsStore.ts`) and the mock routes under
-// `app/api/dev/gafaelfawr/v1/github/` reproduce what Gafaelfawr's
-// `GitHubProjectService` and its Pydantic models do: body validation, bot
-// username derivation, lifetime defaults and limits, reserved scopes, the
-// repository lookup that pins GitHub ids, and the constraint-overlap check.
-// They live here, apart from the store's state, so the project-template mocks
-// can apply the same rules when they provision a project.
+// The dev stores (`githubProjectsStore.ts`, `githubProjectTemplatesStore.ts`)
+// and the mock routes under `app/api/dev/gafaelfawr/v1/github/` reproduce what
+// Gafaelfawr's `GitHubProjectService` and its Pydantic models do: body
+// validation, bot username derivation, lifetime defaults and limits, reserved
+// scopes, the repository and owner lookups that pin GitHub ids, the
+// constraint-overlap check, and a template's owner and repository-pattern
+// rules. They live here, apart from the stores' state, so both stores apply
+// the same rules.
 //
 // Rule violations are thrown as `DevGitHubApiError`, which the routes turn
 // into Gafaelfawr's `ErrorModel` body with the same status, error type and
@@ -17,9 +18,17 @@
 import {
   GITHUB_BOT_USERNAME_PATTERN,
   GITHUB_REPOSITORY_PATTERN,
+  type GitHubOwner,
   type GitHubProject,
   type GitHubProjectCreate,
   GitHubProjectCreateSchema,
+  type GitHubProjectProvision,
+  GitHubProjectProvisionSchema,
+  type GitHubProjectTemplate,
+  type GitHubProjectTemplateCreate,
+  GitHubProjectTemplateCreateSchema,
+  type GitHubProjectTemplateUpdate,
+  GitHubProjectTemplateUpdateSchema,
   type GitHubProjectUpdate,
   GitHubProjectUpdateSchema,
   mockGitHubProjects,
@@ -51,6 +60,14 @@ export class DevGitHubApiError extends Error {
   }
 }
 
+/**
+ * The current time as Gafaelfawr stores a project's or template's `created`
+ * and `modified`: UTC, whole seconds.
+ */
+export function devGitHubTimestamp(): string {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 // =============================================================================
 // Lifetimes
 // =============================================================================
@@ -76,7 +93,7 @@ const ISO_DURATION_PATTERN =
  * Accepts what Pydantic accepts for a `timedelta`, counting a year as 365 days
  * and a month as 30, as Pydantic does. A bare `P` or `PT` names no duration.
  */
-function parseIsoDuration(value: string): number | null {
+export function parseIsoDuration(value: string): number | null {
   const match = ISO_DURATION_PATTERN.exec(value);
   if (!match || value === 'P' || value.endsWith('T')) {
     return null;
@@ -260,16 +277,16 @@ const KNOWN_REPOSITORIES = new Map<string, DevGitHubRepository>(
   ])
 );
 
-/** The owner ids of the seeded projects and templates, by lowercased login. */
-const KNOWN_OWNERS = new Map<string, number>([
-  ...mockGitHubProjects.map((project): [string, number] => [
-    project.repository.split('/')[0].toLowerCase(),
-    project.repository_owner_id,
-  ]),
+/** The owners of the seeded projects and templates, by lowercased login. */
+const KNOWN_OWNERS = new Map<string, GitHubOwner>([
+  ...mockGitHubProjects.map((project): [string, GitHubOwner] => {
+    const name = project.repository.split('/')[0];
+    return [name.toLowerCase(), { name, id: project.repository_owner_id }];
+  }),
   ...mockGitHubProjectTemplates.flatMap((template) =>
-    template.owners.map((owner): [string, number] => [
+    template.owners.map((owner): [string, GitHubOwner] => [
       owner.name.toLowerCase(),
-      owner.id,
+      { ...owner },
     ])
   ),
 ]);
@@ -311,14 +328,58 @@ export function lookupDevGitHubRepository(
   if (known) {
     return { ...known };
   }
-  const owner = key.split('/')[0];
   return {
     full_name: repository,
     id: 600_000_000 + (stableHash(`repository:${key}`) % 100_000_000),
-    owner_id:
-      KNOWN_OWNERS.get(owner) ??
-      90_000_000 + (stableHash(`owner:${owner}`) % 10_000_000),
+    owner_id: devGitHubOwnerId(repository.split('/')[0]),
   };
+}
+
+/**
+ * The id the mock's stand-in for GitHub gives an owner: a seeded owner's own
+ * id, otherwise one derived from the lowercased login. Repository and owner
+ * lookups share it, so a repository's `owner_id` always equals the id a
+ * template pins for its owner, as on GitHub.
+ */
+function devGitHubOwnerId(owner: string): number {
+  const key = owner.toLowerCase();
+  return (
+    KNOWN_OWNERS.get(key)?.id ??
+    90_000_000 + (stableHash(`owner:${key}`) % 10_000_000)
+  );
+}
+
+/**
+ * An owner the mock's stand-in for GitHub reports as missing, so the 422
+ * `unknown_owner` path of the template routes can be exercised. Compared
+ * case-insensitively.
+ */
+export const DEV_UNKNOWN_GITHUB_OWNER = 'no-such-owner';
+
+/**
+ * Look an owner (organization or user) up as Gafaelfawr does on GitHub, to pin
+ * its id on a template.
+ *
+ * A seeded owner answers with its seeded spelling and id. Any other owner keeps
+ * the spelling given, with an id derived from its lowercased login, the same
+ * id {@link lookupDevGitHubRepository} reports as the `owner_id` of its
+ * repositories.
+ *
+ * @throws DevGitHubApiError 422 `unknown_owner` for
+ *   {@link DEV_UNKNOWN_GITHUB_OWNER}
+ */
+export function lookupDevGitHubOwner(owner: string): GitHubOwner {
+  const key = owner.toLowerCase();
+  if (key === DEV_UNKNOWN_GITHUB_OWNER) {
+    throw new DevGitHubApiError(
+      422,
+      'unknown_owner',
+      `GitHub owner ${owner} not found`,
+      ['body', 'owners']
+    );
+  }
+  const known = KNOWN_OWNERS.get(key);
+  return known ? { ...known } : { name: owner, id: devGitHubOwnerId(owner) };
 }
 
 // =============================================================================
@@ -392,6 +453,57 @@ export function githubProjectsOverlap(
 }
 
 // =============================================================================
+// Templates
+// =============================================================================
+
+/**
+ * Check a template allows provisioning a repository, as Gafaelfawr's
+ * `_check_repository_allowed`.
+ *
+ * The repository's owner must be one of the template's owners, by name
+ * (case-insensitively) and by pinned id, and the repository name, without its
+ * owner, must match the whole repository pattern case-insensitively, if the
+ * template has one. As in Gafaelfawr, the messages say which check failed
+ * without disclosing the template's owners or pattern.
+ *
+ * The pattern is a Python regular expression in Gafaelfawr; the mock runs it
+ * as a JavaScript one, which agrees for the patterns templates use.
+ *
+ * @throws DevGitHubApiError 422 `repository_not_allowed`
+ */
+export function checkRepositoryAllowedByTemplate(
+  template: Pick<
+    GitHubProjectTemplate,
+    'name' | 'owners' | 'repository_pattern'
+  >,
+  repository: DevGitHubRepository
+): void {
+  const [owner, name] = repository.full_name.split('/');
+  const ownerAllowed = template.owners.some(
+    (allowed) =>
+      allowed.name.toLowerCase() === owner.toLowerCase() &&
+      allowed.id === repository.owner_id
+  );
+  if (!ownerAllowed) {
+    throw new DevGitHubApiError(
+      422,
+      'repository_not_allowed',
+      `Owner ${owner} of repository ${repository.full_name} is not allowed by GitHub project template ${template.name}`,
+      ['body', 'repository']
+    );
+  }
+  const pattern = template.repository_pattern;
+  if (pattern && !new RegExp(`^(?:${pattern})$`, 'i').test(name)) {
+    throw new DevGitHubApiError(
+      422,
+      'repository_not_allowed',
+      `Name ${name} of repository ${repository.full_name} does not match the repository pattern of GitHub project template ${template.name}`,
+      ['body', 'repository']
+    );
+  }
+}
+
+// =============================================================================
 // Request bodies
 // =============================================================================
 
@@ -407,15 +519,41 @@ export type DevGitHubProjectUpdate = Omit<
   'max_lifetime'
 > & { max_lifetime?: number };
 
+/** A template create body as the store takes it, `max_lifetime` in seconds. */
+export type DevGitHubProjectTemplateCreate = Omit<
+  GitHubProjectTemplateCreate,
+  'max_lifetime'
+> & { max_lifetime?: number | null };
+
+/** A template update body as the store takes it, `max_lifetime` in seconds. */
+export type DevGitHubProjectTemplateUpdate = Omit<
+  GitHubProjectTemplateUpdate,
+  'max_lifetime'
+> & { max_lifetime?: number };
+
 // `max_lifetime` is read separately because Gafaelfawr takes it as seconds or
 // an ISO 8601 duration, while the client schemas only model the seconds the
 // client sends.
 const CreateBodySchema = GitHubProjectCreateSchema.omit({ max_lifetime: true });
 const UpdateBodySchema = GitHubProjectUpdateSchema.omit({ max_lifetime: true });
+const TemplateCreateBodySchema = GitHubProjectTemplateCreateSchema.omit({
+  max_lifetime: true,
+});
+const TemplateUpdateBodySchema = GitHubProjectTemplateUpdateSchema.omit({
+  max_lifetime: true,
+});
 
-/** Fields Gafaelfawr's update model refuses to set to null. */
+/** Fields Gafaelfawr's project update model refuses to set to null. */
 const NON_NULLABLE_UPDATE_FIELDS = [
   'repository',
+  'scopes',
+  'max_lifetime',
+  'enabled',
+] as const;
+
+/** Fields Gafaelfawr's template update model refuses to set to null. */
+const NON_NULLABLE_TEMPLATE_UPDATE_FIELDS = [
+  'owners',
   'scopes',
   'max_lifetime',
   'enabled',
@@ -522,13 +660,136 @@ export function parseDevGitHubProjectUpdate(
   }
   const fields = isRecord(body) ? body : {};
   const max_lifetime = parseMaxLifetimeInput(fields.max_lifetime);
-  for (const name of NON_NULLABLE_UPDATE_FIELDS) {
-    if (name in fields && fields[name] === null) {
-      throw valueError(`${name} may not be null`, []);
-    }
-  }
+  rejectNullFields(fields, NON_NULLABLE_UPDATE_FIELDS);
   validateWorkflow(result.data.workflow);
   return max_lifetime === undefined || max_lifetime === null
     ? result.data
     : { ...result.data, max_lifetime };
+}
+
+/**
+ * Refuse null in an update field that may only be changed, as the
+ * `_reject_null_required_fields` validators of Gafaelfawr's update models.
+ *
+ * @throws DevGitHubApiError 422 `value_error` for the first such field
+ */
+function rejectNullFields(
+  fields: Record<string, unknown>,
+  names: readonly string[]
+): void {
+  for (const name of names) {
+    if (name in fields && fields[name] === null) {
+      throw valueError(`${name} may not be null`, []);
+    }
+  }
+}
+
+/**
+ * Refuse a template owner list naming one owner twice, compared
+ * case-insensitively since GitHub logins are, as Gafaelfawr's
+ * `_validate_owners`.
+ *
+ * @throws DevGitHubApiError 422 `value_error` at `owners`
+ */
+function validateOwners(owners: string[] | null | undefined): void {
+  const seen = new Set<string>();
+  for (const owner of owners ?? []) {
+    if (seen.has(owner.toLowerCase())) {
+      throw valueError(`Duplicate owner ${owner}`, ['owners']);
+    }
+    seen.add(owner.toLowerCase());
+  }
+}
+
+/**
+ * Refuse a repository pattern that is not a regular expression, as
+ * Gafaelfawr's `_validate_repository_pattern` (which compiles it as Python's
+ * `re` does; the mock compiles it as JavaScript).
+ *
+ * @throws DevGitHubApiError 422 `value_error` at `repository_pattern`
+ */
+function validateRepositoryPattern(pattern: string | null | undefined): void {
+  if (!pattern) {
+    return;
+  }
+  try {
+    RegExp(pattern);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw valueError(
+      `repository_pattern is not a valid regular expression: ${reason}`,
+      ['repository_pattern']
+    );
+  }
+}
+
+/**
+ * Validate a `POST /github/project-templates` body as Gafaelfawr's
+ * `GitHubProjectTemplateCreate` model does.
+ *
+ * @returns The body, with `max_lifetime` in seconds
+ * @throws DevGitHubApiError 422 at the first offending field
+ */
+export function parseDevGitHubProjectTemplateCreate(
+  body: unknown
+): DevGitHubProjectTemplateCreate {
+  const result = TemplateCreateBodySchema.safeParse(body);
+  if (!result.success) {
+    throwSchemaError(result.error.issues);
+  }
+  const max_lifetime = parseMaxLifetimeInput(
+    isRecord(body) ? body.max_lifetime : undefined
+  );
+  validateOwners(result.data.owners);
+  validateRepositoryPattern(result.data.repository_pattern);
+  validateWorkflow(result.data.workflow);
+  return max_lifetime === undefined
+    ? result.data
+    : { ...result.data, max_lifetime };
+}
+
+/**
+ * Validate a `PATCH /github/project-templates/{name}` body as Gafaelfawr's
+ * `GitHubProjectTemplateUpdate` model does. Fields left out stay out, so the
+ * store changes only the fields present. A `name` is dropped, as Gafaelfawr
+ * ignores it: a template's name cannot be changed.
+ *
+ * @returns The body, with `max_lifetime` in seconds
+ * @throws DevGitHubApiError 422 at the first offending field, or for null in a
+ *   field that may only be changed
+ */
+export function parseDevGitHubProjectTemplateUpdate(
+  body: unknown
+): DevGitHubProjectTemplateUpdate {
+  const result = TemplateUpdateBodySchema.safeParse(body);
+  if (!result.success) {
+    throwSchemaError(result.error.issues);
+  }
+  const fields = isRecord(body) ? body : {};
+  const max_lifetime = parseMaxLifetimeInput(fields.max_lifetime);
+  rejectNullFields(fields, NON_NULLABLE_TEMPLATE_UPDATE_FIELDS);
+  validateOwners(result.data.owners);
+  validateRepositoryPattern(result.data.repository_pattern);
+  validateWorkflow(result.data.workflow);
+  return max_lifetime === undefined || max_lifetime === null
+    ? result.data
+    : { ...result.data, max_lifetime };
+}
+
+/**
+ * Validate a `POST /github/project-templates/{name}/projects` body as
+ * Gafaelfawr's `GitHubProjectProvision` model does. Any other field is
+ * dropped, since the template fixes everything but the repository and the
+ * descriptive fields.
+ *
+ * @throws DevGitHubApiError 422 at the first offending field
+ */
+export function parseDevGitHubProjectProvision(
+  body: unknown
+): GitHubProjectProvision {
+  const result = GitHubProjectProvisionSchema.safeParse(body);
+  if (!result.success) {
+    throwSchemaError(result.error.issues);
+  }
+  return result.data;
 }
