@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 
 import AdminRequired from '../../../components/AdminRequired';
 import { getStaticConfig } from '../../../lib/config/rsc';
@@ -27,11 +28,18 @@ export async function generateMetadata(): Promise<Metadata> {
  * holds the page UI. The page gates itself on the `serviceTokens` page scopes
  * so a direct visit by someone whose scopes reach a different admin page is
  * refused here rather than 403-ing request by request.
+ *
+ * The client component reads the listing's sort from the URL query string via
+ * `useSearchParams()` (through `useServiceTokenFilters`), so it must sit under
+ * a `<Suspense>` boundary to satisfy the App Router's static-rendering
+ * requirement.
  */
 export default function ServiceTokenPage() {
   return (
     <AdminRequired pageId="serviceTokens">
-      <ServiceTokenPageClient />
+      <Suspense>
+        <ServiceTokenPageClient />
+      </Suspense>
     </AdminRequired>
   );
 }

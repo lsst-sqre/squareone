@@ -1,9 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { RowSelectionState } from '@tanstack/react-table';
-import { useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Badge } from '../Badge';
-import { DataTable, type DataTableColumnDef } from './DataTable';
+import { Button } from '../Button';
+import {
+  DataTable,
+  type DataTableColumnDef,
+  type DataTableSortingState,
+} from './DataTable';
 
 type NotificationRow = {
   recipient: string;
@@ -55,7 +60,10 @@ const meta: Meta<typeof DataTable> = {
           'admin notifications UI). ' +
           'Clicking a sortable header sorts only the currently-loaded rows on ' +
           'the client — it does not re-query the server, so it is not a global ' +
-          'sort across unloaded pages. "Load more" is a caller-owned slot: the ' +
+          'sort across unloaded pages. For a global (server-side) sort, pass ' +
+          '`sorting` and `onSortingChange`: the table then renders `data` in ' +
+          'the order given and reports header clicks to the caller (see the ' +
+          'Controlled sorting story). "Load more" is a caller-owned slot: the ' +
           'consumer fetches the next cursor page and appends it to `data`.',
       },
     },
@@ -170,7 +178,9 @@ export const Empty: Story = {
   },
 };
 
-// Loading is owned by the caller; the table only reflects it on the button.
+// Loading is owned by the caller; the table only reflects it on the button,
+// which shows a spinner and is pending (`aria-disabled`, `aria-busy`) but not
+// natively disabled, so it keeps keyboard focus.
 export const LoadingMore: Story = {
   name: 'Loading more',
   render: () => (
@@ -184,9 +194,10 @@ export const LoadingMore: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('button', { name: /load more/i })
-    ).toBeDisabled();
+    const loadMore = canvas.getByRole('button', { name: /load more/i });
+    await expect(loadMore).toBeEnabled();
+    await expect(loadMore).toHaveAttribute('aria-disabled', 'true');
+    await expect(loadMore).toHaveAttribute('aria-busy', 'true');
   },
 };
 
@@ -217,6 +228,105 @@ export const Sortable: Story = {
       name: /Recipient/,
     });
     await expect(recipientHeader).toHaveAttribute('aria-sort', 'ascending');
+  },
+};
+
+// Recipient and Created are sortable by the (mock) server; the other columns
+// opt out of sorting.
+const serverSortColumns: DataTableColumnDef<NotificationRow>[] = [
+  { accessorKey: 'recipient', header: 'Recipient' },
+  { accessorKey: 'sender', header: 'Sender', enableSorting: false },
+  { accessorKey: 'created', header: 'Created' },
+  { accessorKey: 'summary', header: 'Summary', enableSorting: false },
+];
+
+// Stands in for a server query: returns every row in the requested order, or
+// in the server's default order (created-desc) when unsorted.
+function querySortedRows(sorting: DataTableSortingState): NotificationRow[] {
+  const [sort] = sorting;
+  if (!sort) {
+    return rows;
+  }
+  const key = sort.id as keyof NotificationRow;
+  const direction = sort.desc ? -1 : 1;
+  return [...rows].sort((a, b) => a[key].localeCompare(b[key]) * direction);
+}
+
+// A stateful host owning the sort state, as a server-sorted, cursor-paginated
+// consumer would: a header click updates the state, the "server" returns the
+// rows in that order, and the table renders them as given.
+function ControlledSortingDemo() {
+  const [sorting, setSorting] = useState<DataTableSortingState>([
+    { id: 'created', desc: true },
+  ]);
+  const data = useMemo(() => querySortedRows(sorting), [sorting]);
+  const [sort] = sorting;
+
+  return (
+    <div>
+      <p style={{ marginBottom: 'var(--sqo-space-sm)' }}>
+        Server sort:{' '}
+        {sort ? `${sort.id} ${sort.desc ? 'desc' : 'asc'}` : 'default'}
+      </p>
+      <DataTable
+        columns={serverSortColumns}
+        data={data}
+        sorting={sorting}
+        onSortingChange={setSorting}
+      />
+    </div>
+  );
+}
+
+// Interaction test: with controlled sorting the headers show the caller's sort
+// state and report clicks to it; the caller supplies the rows in order.
+export const ControlledSorting: Story = {
+  name: 'Controlled sorting',
+  render: () => <ControlledSortingDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const firstRecipient = () =>
+      canvas.getAllByRole('row')[1].querySelector('td')?.textContent;
+
+    // The initial controlled state: created, descending.
+    await expect(canvas.getByText('Server sort: created desc')).toBeVisible();
+    await expect(
+      canvas.getByRole('columnheader', { name: /Created/ })
+    ).toHaveAttribute('aria-sort', 'descending');
+    await expect(firstRecipient()).toBe('zoya');
+
+    // Clicking Recipient requests recipient ascending from the caller, which
+    // re-queries and passes the rows back in that order.
+    await userEvent.click(canvas.getByRole('button', { name: /Recipient/ }));
+    await waitFor(async () => {
+      await expect(
+        canvas.getByText('Server sort: recipient asc')
+      ).toBeVisible();
+    });
+    await expect(
+      canvas.getByRole('columnheader', { name: /Recipient/ })
+    ).toHaveAttribute('aria-sort', 'ascending');
+    await expect(
+      canvas.getByRole('columnheader', { name: /Created/ })
+    ).toHaveAttribute('aria-sort', 'none');
+    await expect(firstRecipient()).toBe('amir');
+
+    // A second click requests descending.
+    await userEvent.click(canvas.getByRole('button', { name: /Recipient/ }));
+    await waitFor(async () => {
+      await expect(
+        canvas.getByText('Server sort: recipient desc')
+      ).toBeVisible();
+    });
+    await expect(
+      canvas.getByRole('columnheader', { name: /Recipient/ })
+    ).toHaveAttribute('aria-sort', 'descending');
+    await expect(firstRecipient()).toBe('zoya');
+
+    // Columns that opt out of sorting have no sort button.
+    await expect(
+      canvas.queryByRole('button', { name: /Sender/ })
+    ).not.toBeInTheDocument();
   },
 };
 
@@ -328,4 +438,138 @@ export const LoadMore: Story = {
       expect(canvas.getAllByRole('row')).toHaveLength(11);
     });
   },
+};
+
+const pagedRows: NotificationRow[] = Array.from({ length: 9 }, (_, i) => ({
+  recipient: `user-${String(i).padStart(2, '0')}`,
+  sender: 'mobu',
+  created: `2026-06-${String(17 - i).padStart(2, '0')} 12:00 UTC`,
+  summary: `Notification number ${i}`,
+}));
+
+// A per-row action, so keyboard focus has somewhere to go within a row.
+const viewColumn: DataTableColumnDef<NotificationRow> = {
+  id: 'view',
+  header: 'Action',
+  enableSorting: false,
+  cell: ({ row }) => (
+    <Button
+      size="sm"
+      appearance="outline"
+      tone="secondary"
+      aria-label={`View ${row.original.recipient}`}
+    >
+      View
+    </Button>
+  ),
+};
+
+const pagedColumns: DataTableColumnDef<NotificationRow>[] = [
+  ...columns,
+  viewColumn,
+];
+
+// With detail rows, the summary moves out of the columns into the detail row.
+const detailRowPagedColumns: DataTableColumnDef<NotificationRow>[] = [
+  { accessorKey: 'recipient', header: 'Recipient' },
+  { accessorKey: 'sender', header: 'Sender' },
+  { accessorKey: 'created', header: 'Created' },
+  viewColumn,
+];
+
+// A host that loads each page of three after a short delay, as a server
+// would, so the pending "Load more" state is observable. `onRequest` hears
+// every page request the table makes.
+function DelayedLoadMoreDemo({
+  withDetailRow,
+  onRequest,
+}: {
+  withDetailRow: boolean;
+  onRequest?: () => void;
+}) {
+  const pageSize = 3;
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const loadMore = () => {
+    onRequest?.();
+    setIsLoadingMore(true);
+    timer.current = setTimeout(() => {
+      setVisibleCount((count) => count + pageSize);
+      setIsLoadingMore(false);
+    }, 300);
+  };
+
+  return (
+    <DataTable
+      columns={withDetailRow ? detailRowPagedColumns : pagedColumns}
+      data={pagedRows.slice(0, visibleCount)}
+      renderDetailRow={withDetailRow ? (row) => row.summary : undefined}
+      hasMore={visibleCount < pagedRows.length}
+      isLoadingMore={isLoadingMore}
+      onLoadMore={loadMore}
+    />
+  );
+}
+
+// Interaction test: a keyboard user keeps their place through "Load more".
+// While a page loads the button keeps focus, pending and ignoring presses;
+// while more pages remain it keeps focus after the rows arrive; and when the
+// last page arrives, taking the footer with it, focus moves to the first new
+// row, so the next Tab reaches that row's action.
+const playLoadMoreKeyboard: Story['play'] = async ({ args, canvasElement }) => {
+  const canvas = within(canvasElement);
+  const loadMore = canvas.getByRole('button', { name: /load more/i });
+
+  loadMore.focus();
+  await userEvent.keyboard('{Enter}');
+
+  // Pending: still focused, marked busy and unavailable, and a second press
+  // requests nothing.
+  await expect(loadMore).toHaveFocus();
+  await expect(loadMore).toBeEnabled();
+  await expect(loadMore).toHaveAttribute('aria-disabled', 'true');
+  await expect(loadMore).toHaveAttribute('aria-busy', 'true');
+  await userEvent.keyboard('{Enter}');
+  await expect(args.onLoadMore).toHaveBeenCalledTimes(1);
+
+  // More pages remain, so focus stays on "Load more" once the rows arrive.
+  await waitFor(() => expect(canvas.getByText('user-05')).toBeVisible());
+  await expect(loadMore).not.toHaveAttribute('aria-disabled');
+  await expect(loadMore).toHaveFocus();
+
+  // The last page takes the footer with it; focus moves to its first row.
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(canvas.getByText('user-08')).toBeVisible());
+  await expect(args.onLoadMore).toHaveBeenCalledTimes(2);
+  await expect(
+    canvas.queryByRole('button', { name: /load more/i })
+  ).not.toBeInTheDocument();
+  await expect(canvas.getByText('user-06').closest('tr')).toHaveFocus();
+
+  // The next Tab continues into that row.
+  await userEvent.tab();
+  await expect(
+    canvas.getByRole('button', { name: 'View user-06' })
+  ).toHaveFocus();
+};
+
+export const LoadMoreKeyboard: Story = {
+  name: 'Load more (keyboard)',
+  args: { onLoadMore: fn() },
+  render: (args) => (
+    <DelayedLoadMoreDemo withDetailRow={false} onRequest={args.onLoadMore} />
+  ),
+  play: playLoadMoreKeyboard,
+};
+
+export const LoadMoreKeyboardWithDetailRow: Story = {
+  name: 'Load more (keyboard, detail rows)',
+  args: { onLoadMore: fn() },
+  render: (args) => (
+    <DelayedLoadMoreDemo withDetailRow onRequest={args.onLoadMore} />
+  ),
+  play: playLoadMoreKeyboard,
 };

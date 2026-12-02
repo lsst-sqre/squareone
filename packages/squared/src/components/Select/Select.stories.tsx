@@ -592,3 +592,117 @@ export const Dark: Story = {
     expect(within(document.body).getByText('Europe')).toBeInTheDocument();
   },
 };
+
+// The colors of the item states, as `getComputedStyle` reports them. Light
+// theme tints a highlighted (and focus-visible) item with
+// `--rsd-color-primary-50` and a checked item with `--rsd-color-primary-100`,
+// both under `--rsd-color-primary-900` text, with a `--rsd-color-primary-600`
+// check mark. Dark theme gives both states the adaptive
+// `--rsd-component-surface-secondary-background-color` under
+// `--rsd-component-text-color`, a dark surface with light text, with a
+// brighter `--rsd-color-primary-400` check mark that stays legible on it.
+type SelectItemColors = {
+  highlighted: { background: string; text: string };
+  checked: { background: string; text: string };
+  checkMark: string;
+};
+
+const lightItemColors: SelectItemColors = {
+  highlighted: { background: 'rgb(251, 254, 254)', text: 'rgb(15, 18, 18)' },
+  checked: { background: 'rgb(245, 245, 245)', text: 'rgb(15, 18, 18)' },
+  checkMark: 'rgb(5, 139, 140)',
+};
+
+const darkItemColors: SelectItemColors = {
+  highlighted: { background: 'rgb(49, 53, 54)', text: 'rgb(220, 224, 227)' },
+  checked: { background: 'rgb(49, 53, 54)', text: 'rgb(220, 224, 227)' },
+  checkMark: 'rgb(0, 186, 188)',
+};
+
+// Waits for `item`'s colors to settle (the item transitions between states).
+const expectItemColors = async (
+  item: HTMLElement,
+  colors: { background: string; text: string }
+) => {
+  await waitFor(() => {
+    const style = getComputedStyle(item);
+    expect(style.backgroundColor).toBe(colors.background);
+    expect(style.color).toBe(colors.text);
+  });
+};
+
+const HighlightSelect = () => (
+  <Select defaultValue="ca">
+    <Select.Item value="us">United States</Select.Item>
+    <Select.Item value="ca">Canada</Select.Item>
+    <Select.Item value="uk">United Kingdom</Select.Item>
+  </Select>
+);
+
+// Opens the select from the keyboard and moves the highlight off the checked
+// item, then checks the colors of the highlighted, checked, and plain items.
+const playHighlightedItems =
+  (colors: SelectItemColors): Story['play'] =>
+  async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    // Opening the select from the keyboard focuses the checked item.
+    canvas.getByRole('combobox').focus();
+    await userEvent.keyboard('{Enter}');
+    const canada = await waitFor(() =>
+      body.getByRole('option', { name: 'Canada' })
+    );
+    await waitFor(() => expect(canada).toHaveFocus());
+
+    // The arrow keys move the keyboard highlight (and focus ring) on.
+    await userEvent.keyboard('{ArrowDown}');
+    const unitedKingdom = body.getByRole('option', { name: 'United Kingdom' });
+    await waitFor(() => expect(unitedKingdom).toHaveFocus());
+    expect(unitedKingdom).toHaveAttribute('data-highlighted');
+    await expectItemColors(unitedKingdom, colors.highlighted);
+
+    // The checked item keeps its surface and its check mark, which set it
+    // apart from an unchecked item, which has neither.
+    expect(canada).toHaveAttribute('data-state', 'checked');
+    expect(canada).not.toHaveAttribute('data-highlighted');
+    await expectItemColors(canada, colors.checked);
+    const checkMark = canada.querySelector('svg');
+    expect(checkMark).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getComputedStyle(checkMark as SVGElement).color).toBe(
+        colors.checkMark
+      );
+    });
+
+    const unitedStates = body.getByRole('option', { name: 'United States' });
+    expect(unitedStates).toHaveAttribute('data-state', 'unchecked');
+    expect(unitedStates.querySelector('svg')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(getComputedStyle(unitedStates).backgroundColor).toBe(
+        'rgba(0, 0, 0, 0)'
+      );
+    });
+  };
+
+// The highlighted, focus-visible, and checked item states in light theme.
+export const HighlightedItems: Story = {
+  tags: ['!autodocs'],
+  render: () => <HighlightSelect />,
+  play: playHighlightedItems(lightItemColors),
+};
+
+// The highlighted, focus-visible, and checked item states under the dark
+// toolbar theme: a dark surface under light text, with the checked item set
+// apart by its surface and a legible check mark. Pins the
+// `withThemeByDataAttribute` global to `dark`.
+export const HighlightedItemsDark: Story = {
+  // Pins the theme global to dark, which in docs mode would flip the shared
+  // <html data-theme> for every story on the page; keep it out of autodocs.
+  tags: ['!autodocs'],
+  globals: {
+    theme: 'dark',
+  },
+  render: () => <HighlightSelect />,
+  play: playHighlightedItems(darkItemColors),
+};

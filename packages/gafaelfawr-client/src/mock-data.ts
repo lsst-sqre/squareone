@@ -248,6 +248,121 @@ export function generateMockToken(
   };
 }
 
+/** Seconds since the epoch for an ISO 8601 time, as Gafaelfawr reports. */
+function epochSeconds(iso: string): number {
+  return Date.parse(iso) / 1000;
+}
+
+/**
+ * Mock service tokens across several bot users, as the admin token listing
+ * (`GET /auth/api/v1/tokens?token_type=service`) returns them.
+ *
+ * Includes two tokens for `bot-mobu` and one for `bot-mobu-tap`, so a
+ * `bot-mobu` prefix filter and an exact `bot-mobu` filter give different
+ * results, a spread of scopes, and both expiring and non-expiring tokens.
+ * Service tokens never have a name or a parent. Timestamps are fixed (not
+ * relative to `Date.now()`) so stories and tests stay stable across runs.
+ * Listed in Gafaelfawr's default order: newest first.
+ */
+export const mockServiceTokens: TokenInfo[] = [
+  {
+    username: 'bot-mobu',
+    token_type: 'service',
+    service: null,
+    scopes: ['exec:notebook', 'exec:portal', 'read:image', 'read:tap'],
+    created: epochSeconds('2026-10-02T08:15:00Z'),
+    expires: epochSeconds('2027-10-02T08:15:00Z'),
+    token: 'kMobu1nb7XqP2wLr9TsVa0',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-times-square',
+    token_type: 'service',
+    service: null,
+    scopes: ['exec:notebook'],
+    created: epochSeconds('2026-07-21T13:40:00Z'),
+    expires: null,
+    token: 'TsQr8vLm2Kp0Yx4Wd7Nc1e',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-mobu-tap',
+    token_type: 'service',
+    service: null,
+    scopes: ['read:tap'],
+    created: epochSeconds('2026-05-11T17:05:00Z'),
+    expires: epochSeconds('2027-05-11T17:05:00Z'),
+    token: 'Tap9Hs3Jd5Qw1Ze8Rb6Uy2',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-vo-cutouts',
+    token_type: 'service',
+    service: null,
+    scopes: ['read:image'],
+    created: epochSeconds('2026-02-03T10:00:00Z'),
+    expires: null,
+    token: 'Vc7Pk2Lx9Mq4Tb1Wn6Hs3a',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-noteburst',
+    token_type: 'service',
+    service: null,
+    scopes: ['exec:notebook', 'read:image', 'read:tap'],
+    created: epochSeconds('2025-11-18T09:30:00Z'),
+    expires: null,
+    token: 'Nb4Xe8Gt1Ra6Ky3Pu9Lw0d',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-portal-monitor',
+    token_type: 'service',
+    service: null,
+    scopes: ['exec:portal', 'read:tap'],
+    created: epochSeconds('2025-06-30T22:45:00Z'),
+    expires: epochSeconds('2026-12-31T00:00:00Z'),
+    token: 'Pm2Dq7Js5Vh0Bz9Xc4Fk8m',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-mobu',
+    token_type: 'service',
+    service: null,
+    scopes: ['exec:notebook', 'read:tap'],
+    created: epochSeconds('2024-09-09T12:00:00Z'),
+    expires: null,
+    token: 'Mb0Ld6Wy3Hp8Sx2Ga5Qt7n',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+  {
+    username: 'bot-sqrbot',
+    token_type: 'service',
+    service: null,
+    scopes: ['admin:token'],
+    created: epochSeconds('2024-03-14T16:20:00Z'),
+    expires: null,
+    token: 'Sq5Rb1Ot9Kv4Ne7Ji2Ac6h',
+    token_name: null,
+    last_used: null,
+    parent: null,
+  },
+];
+
 /**
  * Mock OpenID Connect clients.
  *

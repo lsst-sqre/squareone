@@ -1,0 +1,37 @@
+/* ServiceTokenPageClient: listing states around the service tokens table */
+
+.listingSection {
+  margin-top: var(--sqo-space-lg);
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sqo-space-xs);
+  padding: var(--sqo-space-xl);
+  text-align: center;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.errorDetail {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/* A failed "Load more" or refresh beneath the rows it kept: one line, wrapping
+ * on a narrow viewport, of what failed, Gafaelfawr's message, and Retry. */
+.loadedFailure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sqo-space-xs);
+  margin-top: var(--sqo-space-sm);
+  text-align: center;
+}
+
+.loadedFailure .errorDetail {
+  margin: 0;
+}

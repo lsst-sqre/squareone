@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { getDevState, setDevState } from '@/lib/mocks/devstate';
 import {
+  getAllDevTokens,
   getDevUserTokens,
   resetDevUserTokens,
 } from '@/lib/mocks/userTokensStore';
@@ -56,9 +57,10 @@ describe('GET /api/dev/gafaelfawr/v1/users/:username/tokens/:key', () => {
 
   it('returns 403 when requesting another user’s token', async () => {
     setDevState({ loggedIn: true, username: 'vera' });
+    const [otherToken] = getDevUserTokens('someone-else');
     const response = await GET(
       new Request('http://localhost'),
-      makeParams('someone-else', 'gtsession1234567890abc')
+      makeParams('someone-else', otherToken.token)
     );
     expect(response.status).toBe(403);
   });
@@ -90,12 +92,77 @@ describe('DELETE /api/dev/gafaelfawr/v1/users/:username/tokens/:key', () => {
     expect(response.status).toBe(404);
   });
 
-  it('returns 403 when revoking another user’s token', async () => {
-    setDevState({ loggedIn: true, username: 'vera' });
+  it('returns 403 when a persona without admin:token revokes another user’s token', async () => {
+    setDevState({
+      loggedIn: true,
+      username: 'vera',
+      scopes: ['read:tap', 'exec:notebook'],
+    });
+    const [botToken] = getDevUserTokens('bot-mobu');
+
     const response = await DELETE(
       new Request('http://localhost', { method: 'DELETE' }),
-      makeParams('someone-else', 'gtsession1234567890abc')
+      makeParams('bot-mobu', botToken.token)
     );
     expect(response.status).toBe(403);
+
+    // The bot's token is untouched.
+    expect(
+      getDevUserTokens('bot-mobu').some(
+        (token) => token.token === botToken.token
+      )
+    ).toBe(true);
+  });
+
+  it('lets an admin:token persona revoke a bot user’s service token', async () => {
+    setDevState({
+      loggedIn: true,
+      username: 'vera',
+      scopes: ['admin:token', 'read:tap'],
+    });
+    const [botToken] = getDevUserTokens('bot-mobu');
+
+    const response = await DELETE(
+      new Request('http://localhost', { method: 'DELETE' }),
+      makeParams('bot-mobu', botToken.token)
+    );
+    expect(response.status).toBe(204);
+
+    // Gone from the shared store, so the admin token listing no longer has it.
+    expect(
+      getAllDevTokens().some((token) => token.token === botToken.token)
+    ).toBe(false);
+  });
+
+  it('returns 404 when an admin:token persona revokes an unknown token', async () => {
+    setDevState({
+      loggedIn: true,
+      username: 'vera',
+      scopes: ['admin:token'],
+    });
+    const response = await DELETE(
+      new Request('http://localhost', { method: 'DELETE' }),
+      makeParams('bot-mobu', 'gtdoesnotexist1234567')
+    );
+    expect(response.status).toBe(404);
+  });
+
+  it('returns 404 without seeding tokens when an admin:token persona revokes for an unseen user', async () => {
+    setDevState({
+      loggedIn: true,
+      username: 'vera',
+      scopes: ['admin:token'],
+    });
+    const [veraToken] = getDevUserTokens('vera');
+    const before = getAllDevTokens();
+
+    const response = await DELETE(
+      new Request('http://localhost', { method: 'DELETE' }),
+      makeParams('nobody', veraToken.token)
+    );
+    expect(response.status).toBe(404);
+
+    // The admin token listing gains no tokens for the unseen user.
+    expect(getAllDevTokens()).toEqual(before);
   });
 });
