@@ -58,6 +58,20 @@ describe('next.config dev rewrites', () => {
     });
   });
 
+  it('routes the Gafaelfawr GitHub projects API to its mocks in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    const rewrites = await config.rewrites();
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/projects',
+      destination: '/api/dev/gafaelfawr/v1/github/projects',
+    });
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/projects/:projectId',
+      destination: '/api/dev/gafaelfawr/v1/github/projects/:projectId',
+    });
+  });
+
   it('routes nothing to the dev mocks in production builds', async () => {
     const config = await resolveConfig(PHASE_PRODUCTION_BUILD);
 
