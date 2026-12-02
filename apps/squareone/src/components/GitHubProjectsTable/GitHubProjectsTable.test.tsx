@@ -2,8 +2,9 @@ import {
   type GitHubProject,
   mockGitHubProjects,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import GitHubProjectsTable, {
@@ -229,5 +230,307 @@ describe('GitHubProjectsTable', () => {
     expect(
       screen.queryByRole('searchbox', { name: /filter by repository/i })
     ).not.toBeInTheDocument();
+  });
+
+  test('offers no row actions without action handlers', () => {
+    renderTable();
+
+    expect(
+      screen.queryByRole('button', { name: /^actions for/i })
+    ).not.toBeInTheDocument();
+  });
+});
+
+/** Handlers for every row action, each resolving at once. */
+function actionHandlers() {
+  return {
+    onDisableProject: vi.fn(async (_project: GitHubProject) => {}),
+    onEnableProject: vi.fn(async (_project: GitHubProject) => {}),
+    onDeleteProject: vi.fn(async (_project: GitHubProject) => {}),
+  };
+}
+
+/**
+ * The table with every row action, holding its projects in state so a
+ * handler can change them as the container's listing would.
+ */
+function renderWithActions(
+  handlers: Partial<ReturnType<typeof actionHandlers>> = {}
+) {
+  const all = { ...actionHandlers(), ...handlers };
+  render(
+    <GitHubProjectsTable
+      projects={mockGitHubProjects}
+      filter=""
+      onFilterChange={vi.fn()}
+      {...all}
+    />
+  );
+  return all;
+}
+
+/** The row actions menu trigger of `repository`. */
+function menuTriggerOf(repository: string): HTMLElement {
+  return screen.getByRole('button', { name: `Actions for ${repository}` });
+}
+
+/** Open the row actions menu of `repository` and choose `item`. */
+async function chooseAction(repository: string, item: string) {
+  await userEvent.click(menuTriggerOf(repository));
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+describe('GitHubProjectsTable row actions', () => {
+  test('adds an actions menu to every row', () => {
+    renderWithActions();
+
+    for (const repository of listedRepositories()) {
+      expect(menuTriggerOf(repository)).toBeInTheDocument();
+    }
+    expect(
+      within(screen.getByRole('table'))
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Repository', 'Workflow', 'Created', 'Actions']);
+  });
+
+  test('offers Disable and Delete for an enabled project', async () => {
+    renderWithActions();
+
+    await userEvent.click(menuTriggerOf('lsst-sqre/sqr-120'));
+
+    expect(
+      (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    ).toEqual(['Disable', 'Delete']);
+  });
+
+  test('offers Enable and Delete for a disabled project', async () => {
+    renderWithActions();
+
+    await userEvent.click(menuTriggerOf('lsst-sqre/old-pipeline'));
+
+    expect(
+      (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    ).toEqual(['Enable', 'Delete']);
+  });
+
+  test('works from the keyboard', async () => {
+    const { onDisableProject } = renderWithActions();
+
+    menuTriggerOf('lsst-sqre/sqr-120').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(
+      await screen.findByRole('menuitem', { name: 'Disable' })
+    ).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Disable project' })
+    );
+
+    expect(onDisableProject).toHaveBeenCalledWith(project(2));
+  });
+
+  test('asks for confirmation, naming the repository, before disabling', async () => {
+    const { onDisableProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /disable this project/i,
+    });
+    expect(dialog).toHaveAccessibleDescription(/lsst-sqre\/sqr-120/);
+    expect(onDisableProject).not.toHaveBeenCalled();
+  });
+
+  test('disables the project once confirmed and closes the confirmation', async () => {
+    const { onDisableProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Disable project' })
+    );
+
+    expect(onDisableProject).toHaveBeenCalledWith(project(2));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  test('cancelling the disable confirmation changes nothing and returns focus to the menu', async () => {
+    const { onDisableProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(onDisableProject).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(menuTriggerOf('lsst-sqre/sqr-120')).toHaveFocus()
+    );
+  });
+
+  test('shows a failed disable inside the confirmation and leaves it open', async () => {
+    renderWithActions({
+      onDisableProject: vi.fn(async () => {
+        throw new Error('GitHub project 2 not found');
+      }),
+    });
+
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Disable project' })
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'GitHub project 2 not found'
+    );
+    // The row is as it was: only the one already-disabled project is badged.
+    expect(screen.getAllByText('Disabled')).toHaveLength(1);
+  });
+
+  test('enables a disabled project without asking', async () => {
+    const { onEnableProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+
+    expect(onEnableProject).toHaveBeenCalledWith(project(4));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('shows a failed enable in its row', async () => {
+    renderWithActions({
+      onEnableProject: vi.fn(async () => {
+        throw new Error(
+          'Constraints overlap GitHub project 9 for lsst-sqre/old-pipeline'
+        );
+      }),
+    });
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+
+    const alert = await within(
+      detailRowOf('lsst-sqre/old-pipeline')
+    ).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Could not enable lsst-sqre/old-pipeline: Constraints overlap GitHub project 9 for lsst-sqre/old-pipeline'
+    );
+    // Still disabled: the row is as it was.
+    expect(within(primaryRows()[0]).getByText('Disabled')).toBeInTheDocument();
+  });
+
+  test('dismisses a failed enable, returning focus to its menu', async () => {
+    renderWithActions({
+      onEnableProject: vi.fn(async () => {
+        throw new Error('Constraints overlap');
+      }),
+    });
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+    await userEvent.click(
+      await within(detailRowOf('lsst-sqre/old-pipeline')).findByRole('button', {
+        name: /dismiss/i,
+      })
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(menuTriggerOf('lsst-sqre/old-pipeline')).toHaveFocus();
+  });
+
+  test('asks for confirmation, naming the repository, before deleting', async () => {
+    const { onDeleteProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /delete this project/i,
+    });
+    expect(dialog).toHaveAccessibleDescription(/lsst-sqre\/phalanx/);
+    expect(onDeleteProject).not.toHaveBeenCalled();
+  });
+
+  test('deletes the project once confirmed and closes the confirmation', async () => {
+    const { onDeleteProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+
+    expect(onDeleteProject).toHaveBeenCalledWith(project(3));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  test('cancelling the delete confirmation changes nothing', async () => {
+    const { onDeleteProject } = renderWithActions();
+
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(onDeleteProject).not.toHaveBeenCalled();
+    expect(listedRepositories()).toContain('lsst-sqre/phalanx');
+  });
+
+  test('shows a failed delete inside the confirmation and leaves it open', async () => {
+    renderWithActions({
+      onDeleteProject: vi.fn(async () => {
+        throw new Error('Gafaelfawr is unavailable');
+      }),
+    });
+
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Gafaelfawr is unavailable'
+    );
+  });
+
+  test('moves focus to the row that takes a deleted project’s place', async () => {
+    function Stateful() {
+      const [projects, setProjects] = useState(mockGitHubProjects);
+      return (
+        <GitHubProjectsTable
+          projects={projects}
+          filter=""
+          onFilterChange={vi.fn()}
+          onDeleteProject={async (deleted) => {
+            setProjects((current) =>
+              current.filter((candidate) => candidate.id !== deleted.id)
+            );
+          }}
+        />
+      );
+    }
+    render(<Stateful />);
+
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(listedRepositories()).not.toContain('lsst-sqre/phalanx');
+    // lsst-sqre/sqr-062 sorted just after lsst-sqre/phalanx.
+    await waitFor(() =>
+      expect(menuTriggerOf('lsst-sqre/sqr-062')).toHaveFocus()
+    );
   });
 });

@@ -404,6 +404,33 @@ export const updateGitHubProjectMutationConfig = {
 };
 
 /**
+ * A cached GitHub project listing (`gafaelfawrKeys.githubProjectsList`) with
+ * the project a successful update returned in place of its old entry, for
+ * `queryClient.setQueriesData` on {@link gafaelfawrKeys.githubProjects}.
+ *
+ * Returns `undefined`, which TanStack Query takes as "leave the query alone",
+ * when the data is not a listing or does not hold the project. As with
+ * {@link pruneGitHubProjectList}, apply it only with Gafaelfawr's response,
+ * and before invalidating: writing a query's data clears its invalidation. A
+ * filtered listing may briefly hold a project that no longer matches its
+ * filter, until the invalidation's refetch lands.
+ */
+export function replaceGitHubProjectInList(
+  data: unknown,
+  updated: GitHubProject
+): GitHubProject[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((project: GitHubProject) => project.id === updated.id)
+  ) {
+    return undefined;
+  }
+  return data.map((project: GitHubProject) =>
+    project.id === updated.id ? updated : project
+  );
+}
+
+/**
  * Mutation options for deleting a GitHub project.
  *
  * The deleted project's detail entry is removed rather than invalidated (a

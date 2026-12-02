@@ -9,6 +9,7 @@ import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
 
 import GitHubProjectsTable from '../../../components/GitHubProjectsTable';
 import { Lede } from '../../../components/Typography';
+import { useGitHubProjectActions } from '../../../hooks/useGitHubProjectActions';
 import { useRepertoireUrl } from '../../../hooks/useRepertoireUrl';
 import useRepositoryFilterParam from '../../../hooks/useRepositoryFilterParam';
 import { GITHUB_PROJECTS_API_SCOPE } from '../../../lib/githubProjects/errors';
@@ -33,8 +34,10 @@ const ALL_PROJECTS: GitHubProjectFilters = {};
  * Actions token exchange. The table itself is presentational
  * ({@link GitHubProjectsTable}); this component owns the repository filter,
  * which it keeps in the URL's `q` parameter so a filtered view can be shared,
- * and decides *which* answer the listing produced, because Gafaelfawr's
- * failures here are not interchangeable:
+ * hands the table each row's disable, enable and delete actions
+ * ({@link useGitHubProjectActions}), whose changes the listing shows as soon
+ * as Gafaelfawr confirms them, and decides *which* answer the listing
+ * produced, because Gafaelfawr's failures here are not interchangeable:
  *
  * - **404** on the collection route means token exchange is not enabled in
  *   this environment. That is a deployment fact, not a fault, so it renders
@@ -55,6 +58,8 @@ export default function GitHubProjectsPageClient() {
   const { projects, isLoading, error, isNotConfigured, refetch } =
     useGitHubProjects(ALL_PROJECTS, repertoireUrl);
   const { filter, setFilter } = useRepositoryFilterParam();
+  const { disableProject, enableProject, deleteProject } =
+    useGitHubProjectActions(repertoireUrl);
 
   let body: React.ReactNode;
   if (isLoading) {
@@ -100,6 +105,9 @@ export default function GitHubProjectsPageClient() {
         projects={projects ?? []}
         filter={filter}
         onFilterChange={setFilter}
+        onDisableProject={disableProject}
+        onEnableProject={enableProject}
+        onDeleteProject={deleteProject}
       />
     );
   }

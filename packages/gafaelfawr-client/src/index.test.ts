@@ -110,6 +110,7 @@ describe('GitHub project exports', () => {
     expect(packageIndex.updateGitHubProjectMutationConfig).toBeDefined();
     expect(packageIndex.deleteGitHubProjectMutationConfig).toBeDefined();
     expect(packageIndex.pruneGitHubProjectList).toBeDefined();
+    expect(packageIndex.replaceGitHubProjectInList).toBeDefined();
     expect(packageIndex.gafaelfawrKeys.github()).toEqual([
       'gafaelfawr',
       'github',

@@ -12,7 +12,11 @@ import {
   type GitHubProjectMutationError,
   toGafaelfawrErrorInfo,
 } from '../errors';
-import { updateGitHubProjectMutationConfig } from '../mutation-options';
+import {
+  replaceGitHubProjectInList,
+  updateGitHubProjectMutationConfig,
+} from '../mutation-options';
+import { gafaelfawrKeys } from '../query-keys';
 import type { GitHubProject, GitHubProjectUpdate } from '../schemas';
 
 import { useGafaelfawrUrl } from './useGafaelfawrUrl';
@@ -43,8 +47,10 @@ export type UseUpdateGitHubProjectReturn = {
  * Change a GitHub project, including disabling (`{ enabled: false }`, which
  * revokes its outstanding tokens) and enabling it.
  *
- * Requires the `admin:token` scope. Invalidates every project listing of the
- * deployment and the project's detail entry on success, so both refetch.
+ * Requires the `admin:token` scope. On success the updated project replaces
+ * its entry in every cached listing of the deployment at once, and those
+ * listings and the project's detail entry are then invalidated, so they
+ * refetch.
  *
  * @endpoint PATCH /auth/api/v1/github/projects/{project_id}
  *
@@ -78,7 +84,18 @@ export function useUpdateGitHubProject(
 
   const mutation = useMutation({
     mutationFn: updateGitHubProjectMutationConfig.mutationFn,
-    onSuccess: (_project, variables) => {
+    onSuccess: (project, variables) => {
+      // Show Gafaelfawr's answer in the cached listings at once, so a row
+      // disabled or enabled from a listing changes as the request settles
+      // rather than when the refetch lands. This comes before the
+      // invalidations because writing a query's data clears its
+      // invalidation, which the listings still need to pick up anything else
+      // that changed.
+      queryClient.setQueriesData(
+        { queryKey: gafaelfawrKeys.githubProjects(variables.baseUrl) },
+        (data: unknown) => replaceGitHubProjectInList(data, project)
+      );
+
       for (const key of updateGitHubProjectMutationConfig.getInvalidateKeys(
         variables.baseUrl,
         variables.projectId

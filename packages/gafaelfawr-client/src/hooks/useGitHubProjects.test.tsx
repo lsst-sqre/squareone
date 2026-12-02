@@ -385,6 +385,42 @@ describe('useUpdateGitHubProject', () => {
     });
   });
 
+  it('writes the updated project into cached listings before invalidating them', async () => {
+    const enabled = { ...mockGitHubProjects[3], enabled: true };
+    server.use(
+      http.patch(`${BASE}/github/projects/4`, () => HttpResponse.json(enabled))
+    );
+    const { Wrapper, queryClient } = createWrapper();
+    const listKey = gafaelfawrKeys.githubProjectsList(KEY_BASE, {});
+    const otherKey = gafaelfawrKeys.githubProjectsList(KEY_BASE, {
+      template: 'technote',
+    });
+    queryClient.setQueryData(listKey, mockGitHubProjects);
+    queryClient.setQueryData(otherKey, mockGitHubProjects.slice(0, 2));
+    const untouched = queryClient.getQueryData(otherKey);
+
+    const { result } = renderHook(() => useUpdateGitHubProject(), {
+      wrapper: Wrapper,
+    });
+    await waitForCsrf(queryClient);
+
+    await act(async () => {
+      await result.current.updateGitHubProject(4, { enabled: true });
+    });
+
+    // The listing shows the change at once, without waiting for a refetch.
+    expect(
+      queryClient
+        .getQueryData<typeof mockGitHubProjects>(listKey)
+        ?.find((project) => project.id === 4)
+    ).toEqual(enabled);
+    // A listing that never held the project keeps its data as it was.
+    expect(queryClient.getQueryData(otherKey)).toBe(untouched);
+    // Written before invalidating, so the listings still refetch when shown.
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(true);
+  });
+
   it('exposes a 422 with the field location it names', async () => {
     server.use(
       http.patch(`${BASE}/github/projects/3`, () =>
