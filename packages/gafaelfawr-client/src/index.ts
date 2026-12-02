@@ -256,6 +256,8 @@ export {
   generateMockTokenKey,
   mockGitHubProjects,
   mockGitHubProjectTemplates,
+  mockGitHubTokenHistory,
+  mockGitHubTokens,
   mockLoginInfo,
   mockOidcClients,
   mockServiceTokens,

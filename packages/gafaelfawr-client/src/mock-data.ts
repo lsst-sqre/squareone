@@ -525,6 +525,65 @@ export const mockGitHubProjects: GitHubProject[] = [
   },
 ];
 
+/** The project the mock `github` token was minted for (`lsst-sqre/sqr-062`). */
+const mockGitHubTokenProject = mockGitHubProjects[0];
+
+/** Creation time of the mock `github` token: ten minutes ago. */
+const mockGitHubTokenCreated = Math.floor(Date.now() / 1000) - 600;
+
+/**
+ * Mock tokens minted by GitHub Actions token exchange.
+ *
+ * One live `github` token for project 1 of {@link mockGitHubProjects}
+ * (`lsst-sqre/sqr-062`), shaped as Gafaelfawr creates it when a workflow run
+ * exchanges its OIDC ID token: owned by the project's bot user, with the
+ * project's scopes, no name, service or parent, an expiration one maximum
+ * lifetime (`PT1H`) after its creation, and the project's id in
+ * `github_project_id`.
+ */
+export const mockGitHubTokens: TokenInfo[] = [
+  {
+    username: mockGitHubTokenProject.username,
+    token_type: 'github',
+    service: null,
+    scopes: [...mockGitHubTokenProject.scopes].sort(),
+    created: mockGitHubTokenCreated,
+    expires: mockGitHubTokenCreated + 3600,
+    token: 'Gh5qR2xWm8TfLpZ0aKc3Nv', // 22 chars
+    token_name: null,
+    last_used: mockGitHubTokenCreated + 120,
+    parent: null,
+    github_project_id: mockGitHubTokenProject.id,
+  },
+];
+
+/**
+ * Mock change history of {@link mockGitHubTokens}: the `create` entry
+ * Gafaelfawr records when it mints each token, with the bot user as the
+ * actor, the GitHub Actions runner's address, and the project's id.
+ */
+export const mockGitHubTokenHistory: TokenChangeHistoryEntry[] =
+  mockGitHubTokens.map(
+    (token): TokenChangeHistoryEntry => ({
+      token: token.token,
+      username: token.username,
+      token_type: 'github',
+      token_name: null,
+      parent: null,
+      scopes: token.scopes,
+      service: null,
+      expires: token.expires,
+      actor: token.username,
+      action: 'create',
+      old_token_name: null,
+      old_scopes: null,
+      old_expires: null,
+      ip_address: '198.51.100.7',
+      event_time: token.created ?? mockGitHubTokenCreated,
+      github_project_id: token.github_project_id,
+    })
+  );
+
 /**
  * Mock GitHub project templates.
  *

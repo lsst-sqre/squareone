@@ -175,6 +175,27 @@ describe('GET /api/dev/gafaelfawr/v1/tokens listing', () => {
     expect(prefixed).toContain('bot-mobu-tap');
   });
 
+  it('lists the seeded github token for token_type=github', async () => {
+    const response = await get('token_type=github');
+
+    expect(response.status).toBe(200);
+    const tokens = (await response.json()) as TokenInfo[];
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const token of tokens) {
+      const parsed = TokenInfoSchema.parse(token);
+      expect(parsed.token_type).toBe('github');
+      expect(parsed.username.startsWith('bot-gh-')).toBe(true);
+      expect(parsed.github_project_id).toEqual(expect.any(Number));
+    }
+  });
+
+  it('keeps the github token out of the service token listing', async () => {
+    const response = await get('token_type=service');
+
+    const tokens = (await response.json()) as TokenInfo[];
+    expect(tokens.some((token) => token.token_type === 'github')).toBe(false);
+  });
+
   it('keeps only tokens holding every repeated scope', async () => {
     const response = await get(
       'token_type=service&scope=exec:notebook&scope=read:tap'

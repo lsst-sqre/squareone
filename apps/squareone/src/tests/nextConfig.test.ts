@@ -58,6 +58,16 @@ describe('next.config dev rewrites', () => {
     });
   });
 
+  it('routes the Gafaelfawr token change history to its mock in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    expect(await config.rewrites()).toContainEqual({
+      source: '/auth/api/v1/users/:username/token-change-history',
+      destination:
+        '/api/dev/gafaelfawr/v1/users/:username/token-change-history',
+    });
+  });
+
   it('routes the Gafaelfawr GitHub projects API to its mocks in development', async () => {
     const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
 

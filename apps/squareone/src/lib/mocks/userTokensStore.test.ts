@@ -1,6 +1,7 @@
 import { TokenInfoSchema } from '@lsst-sqre/gafaelfawr-client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { getDevGitHubProjectById } from './githubProjectsStore';
 import {
   addDevServiceToken,
   addDevUserToken,
@@ -254,5 +255,44 @@ describe('userTokensStore seeded service tokens', () => {
     for (const key of veraKeys) {
       expect(allKeys).toContain(key);
     }
+  });
+});
+
+describe('userTokensStore seeded github tokens', () => {
+  function githubTokens() {
+    return getAllDevTokens().filter((token) => token.token_type === 'github');
+  }
+
+  it('seeds a schema-valid github token', () => {
+    const tokens = githubTokens();
+
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const token of tokens) {
+      expect(() => TokenInfoSchema.parse(token)).not.toThrow();
+    }
+  });
+
+  it("owns each github token by a seeded project's bot user", () => {
+    for (const token of githubTokens()) {
+      const project = getDevGitHubProjectById(token.github_project_id ?? 0);
+
+      expect(project).toBeDefined();
+      expect(token.username).toBe(project?.username);
+      expect(token.username.startsWith('bot-gh-')).toBe(true);
+    }
+  });
+
+  it("lists a github token among its bot user's tokens", () => {
+    const [token] = githubTokens();
+
+    expect(getDevUserTokens(token.username)).toContainEqual(token);
+    expect(getDevUserTokenByKey(token.username, token.token)).toEqual(token);
+  });
+
+  it('seeds the github tokens again after a reset', () => {
+    const before = githubTokens();
+    resetDevUserTokens();
+
+    expect(githubTokens()).toEqual(before);
   });
 });
