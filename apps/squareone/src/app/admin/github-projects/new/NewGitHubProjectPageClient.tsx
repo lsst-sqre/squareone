@@ -29,9 +29,10 @@ import {
   githubProjectScopeOptions,
   toGitHubProjectCreate,
 } from '../../../../lib/githubProjects/formValues';
-
-/** The GitHub projects listing, where Cancel returns to. */
-const LISTING_URL = '/admin/github-projects';
+import {
+  GITHUB_PROJECTS_PATH,
+  githubProjectPath,
+} from '../../../../lib/githubProjects/paths';
 
 /**
  * What a 404 means on the collection route this page posts to: not a missing
@@ -100,11 +101,12 @@ export default function NewGitHubProjectPageClient() {
       );
     }
     setIsLeaving(true);
-    router.push(`${LISTING_URL}/${projectId}`);
+    router.push(githubProjectPath(projectId));
   };
 
+  // Cancel returns to the listing.
   const handleCancel = () => {
-    router.push(LISTING_URL);
+    router.push(GITHUB_PROJECTS_PATH);
   };
 
   let content: React.ReactNode;

@@ -31,7 +31,17 @@ import MaxLifetimeField from '../MaxLifetimeField';
 import { ScopeSelector } from '../TokenForm';
 import styles from './GitHubProjectForm.module.css';
 
+/**
+ * Whether {@link GitHubProjectForm} registers a new project or edits one
+ * that exists. The fields and their rules are the same; the mode decides the
+ * wording of the submit button, of a failed submit, and of the help text
+ * that differs once a project has a bot username.
+ */
+export type GitHubProjectFormMode = 'create' | 'edit';
+
 export type GitHubProjectFormProps = {
+  /** Register a new project or edit an existing one. Defaults to `'create'`. */
+  mode?: GitHubProjectFormMode;
   /**
    * The scopes a project may be given, already narrowed to those Gafaelfawr
    * allows (`githubProjectScopeOptions`). May be empty.
@@ -40,7 +50,8 @@ export type GitHubProjectFormProps = {
   /**
    * Seed values for the fields; omitted fields start blank, with no scopes
    * and a one-hour lifetime. The registration page seeds requested-by with
-   * the signed-in admin.
+   * the signed-in admin; the detail page seeds every field from the project.
+   * The form reads them once, when it mounts.
    */
   defaultValues?: Partial<GitHubProjectFormValues>;
   /**
@@ -65,6 +76,38 @@ export type GitHubProjectFormProps = {
 /** A failure shown above the form, because it names no field of the form. */
 type FormFailure = { message: string; retryable: boolean };
 
+/** Wording that differs between registering and editing a project. */
+const MODE_COPY: Record<
+  GitHubProjectFormMode,
+  {
+    submitLabel: string;
+    failureLead: string;
+    repositoryHelp: string;
+    usernameHelp: (derived: string | null) => string;
+  }
+> = {
+  create: {
+    submitLabel: 'Register project',
+    failureLead: 'Failed to register the project.',
+    repositoryHelp:
+      'The public GitHub repository whose workflows may exchange their ID tokens, as owner/name.',
+    usernameHelp: (derived) =>
+      derived
+        ? `The user minted tokens are issued to. Leave blank to use ${derived}, derived from the repository.`
+        : 'The user minted tokens are issued to. Leave blank to derive it from the repository as bot-gh-<owner>-<repo>.',
+  },
+  edit: {
+    submitLabel: 'Save changes',
+    failureLead: 'Failed to save the project.',
+    repositoryHelp:
+      'The public GitHub repository whose workflows may exchange their ID tokens, as owner/name. Changing it keeps the bot username unless you clear that too.',
+    usernameHelp: (derived) =>
+      derived
+        ? `The user minted tokens are issued to. Clear it to have Gafaelfawr derive ${derived} from the repository again.`
+        : 'The user minted tokens are issued to. Clear it to have Gafaelfawr derive it from the repository again as bot-gh-<owner>-<repo>.',
+  },
+};
+
 /** The fields inside the collapsible token identity section. */
 const IDENTITY_FIELDS: readonly GitHubProjectFormField[] = [
   'uid',
@@ -82,21 +125,24 @@ function rule(validator: (value: string) => string | null) {
 }
 
 /**
- * Form for registering a GitHub project directly, for Gafaelfawr's GitHub
- * Actions token exchange.
+ * Form for registering a GitHub project directly, or editing one, for
+ * Gafaelfawr's GitHub Actions token exchange.
  *
  * Presentational: it holds the field state, checks every field against
  * Gafaelfawr's input rules before anything is sent (the repository as
  * `owner/name`, a `bot-gh-` bot username, the two workflow forms, a `refs/`
  * ref, the custom lifetime, the identity fields), and leaves the request to
  * `onSubmit`. Only the repository is required; scopes may be left empty, and
- * blank constraints match any workflow run.
+ * blank constraints match any workflow run. In `edit` mode a blank bot
+ * username means "derive it again"; turning the values into a request (a
+ * create body, or a PATCH of the changed fields) is the container's job.
  *
  * A failed submit keeps the admin's input. Gafaelfawr's message goes on the
  * field its error names (an overlap on the repository, a lifetime over the cap
  * on the lifetime), or above the form, with a retry when one can help.
  */
 export default function GitHubProjectForm({
+  mode = 'create',
   availableScopes,
   defaultValues,
   onSubmit,
@@ -105,6 +151,7 @@ export default function GitHubProjectForm({
   disabled = false,
 }: GitHubProjectFormProps) {
   const isDisabled = isSubmitting || disabled;
+  const copy = MODE_COPY[mode];
 
   const [failure, setFailure] = useState<FormFailure | null>(null);
   const [identityOpen, setIdentityOpen] = useState(() =>
@@ -167,7 +214,7 @@ export default function GitHubProjectForm({
       {failure && (
         <Note type="warning">
           <p>
-            <strong>Failed to register the project.</strong> {failure.message}
+            <strong>{copy.failureLead}</strong> {failure.message}
           </p>
           {failure.retryable && (
             <Button
@@ -187,7 +234,7 @@ export default function GitHubProjectForm({
       <div className={styles.formContent}>
         <FormField
           error={errors.repository?.message}
-          description="The public GitHub repository whose workflows may exchange their ID tokens, as owner/name."
+          description={copy.repositoryHelp}
           required
         >
           <FormField.Label htmlFor="github-project-repository">
@@ -238,11 +285,7 @@ export default function GitHubProjectForm({
 
         <FormField
           error={errors.username?.message}
-          description={
-            derivedUsername
-              ? `The user minted tokens are issued to. Leave blank to use ${derivedUsername}, derived from the repository.`
-              : 'The user minted tokens are issued to. Leave blank to derive it from the repository as bot-gh-<owner>-<repo>.'
-          }
+          description={copy.usernameHelp(derivedUsername)}
         >
           <FormField.Label htmlFor="github-project-username">
             Bot username
@@ -426,7 +469,7 @@ export default function GitHubProjectForm({
 
       <div className={styles.actions}>
         <Button type="submit" loading={isSubmitting} disabled={isDisabled}>
-          Register project
+          {copy.submitLabel}
         </Button>
         {onCancel && (
           <Button

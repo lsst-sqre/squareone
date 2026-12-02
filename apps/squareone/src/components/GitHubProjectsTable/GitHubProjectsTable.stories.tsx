@@ -117,6 +117,11 @@ export const Loaded: Story = {
     ]);
     await expect(canvas.getByText('5 projects')).toBeInTheDocument();
 
+    // Each repository opens its project's page.
+    await expect(
+      canvas.getByRole('link', { name: 'lsst-sqre/phalanx' })
+    ).toHaveAttribute('href', '/admin/github-projects/3');
+
     // The one disabled project is badged.
     await expect(canvas.getAllByText('Disabled')).toHaveLength(1);
 
@@ -248,8 +253,9 @@ function rowOf(canvasElement: HTMLElement, repository: string): HTMLElement {
 }
 
 /**
- * Each row ends in an actions menu, reachable from the keyboard: Disable for
- * an enabled project asks for confirmation, naming the repository and the
+ * Each row ends in an actions menu, reachable from the keyboard: Edit, which
+ * opens the project's page, then Disable, which for an enabled project asks
+ * for confirmation, naming the repository and the
  * token revocation, and once confirmed the row shows the project disabled and
  * the menu offers Enable instead.
  */
@@ -266,8 +272,10 @@ export const DisableProject: Story = {
       .focus();
     await userEvent.keyboard('{Enter}');
     await expect(
-      await body.findByRole('menuitem', { name: 'Disable' })
+      await body.findByRole('menuitem', { name: 'Edit' })
     ).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(body.getByRole('menuitem', { name: 'Disable' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
 
     const dialog = await body.findByRole('dialog', {

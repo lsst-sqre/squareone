@@ -1,2 +1,5 @@
-export type { GitHubProjectFormProps } from './GitHubProjectForm';
+export type {
+  GitHubProjectFormMode,
+  GitHubProjectFormProps,
+} from './GitHubProjectForm';
 export { default } from './GitHubProjectForm';

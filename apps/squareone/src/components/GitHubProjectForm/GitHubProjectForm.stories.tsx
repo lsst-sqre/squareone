@@ -226,3 +226,48 @@ export const Disabled: Story = {
     ).toBeDisabled();
   },
 };
+
+/**
+ * Editing a project on its detail page: every field starts at the project's
+ * value, the help text says that clearing the bot username derives it again,
+ * and saving hands back the edited values.
+ */
+export const Edit: Story = {
+  args: {
+    mode: 'edit',
+    onCancel: undefined,
+    defaultValues: {
+      repository: 'lsst-sqre/phalanx',
+      description: 'Nightly link checks for the Phalanx docs',
+      username: 'bot-gh-lsst-sqre-phalanx',
+      workflow: '.github/workflows/linkcheck.yaml',
+      ref: 'refs/heads/main',
+      scopes: ['exec:linkcheck'],
+      max_lifetime: { type: 'preset', seconds: 1800 },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('textbox', { name: /^bot username/i })
+    ).toHaveAccessibleDescription(
+      /clear it to have gafaelfawr derive bot-gh-lsst-sqre-phalanx/i
+    );
+
+    await userEvent.clear(canvas.getByRole('textbox', { name: /^ref/i }));
+    await userEvent.click(
+      canvas.getByRole('checkbox', { name: /write:docverse/ })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(args.onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repository: 'lsst-sqre/phalanx',
+          ref: '',
+          scopes: ['exec:linkcheck', 'write:docverse'],
+        })
+      )
+    );
+  },
+};
