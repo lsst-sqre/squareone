@@ -9,6 +9,7 @@
  * `ServiceTokenPageClient.test.tsx`.
  */
 import {
+  DELETE_TOKEN_REFETCH_WAIT_MS,
   gafaelfawrKeys,
   mockServiceTokens,
   type TokenInfo,
@@ -187,11 +188,16 @@ function renderPage(): QueryClient {
   return queryClient;
 }
 
+/** The table row holding a token key. */
+function rowForKey(key: string): HTMLElement {
+  const row = screen.getByText(key).closest('tr');
+  if (!row) throw new Error(`No row for token ${key}`);
+  return row;
+}
+
 /** The table row holding a token's key. */
 function rowFor(token: TokenInfo): HTMLElement {
-  const row = screen.getByText(token.token).closest('tr');
-  if (!row) throw new Error(`No row for token ${token.token}`);
-  return row;
+  return rowForKey(token.token);
 }
 
 /** A row's own Delete button. */
@@ -335,6 +341,74 @@ describe('ServiceTokenPageClient deletion', () => {
     expect(screen.getByText('Showing 7 of 7 tokens')).toBeInTheDocument();
   });
 
+  test('drops the row and lowers the count as soon as Gafaelfawr deletes the token', async () => {
+    const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
+    renderPage();
+    await screen.findByText('Showing 8 of 8 tokens');
+
+    const release = gafaelfawr.holdListings();
+    await deleteFromRow(target);
+    await waitFor(() => expect(gafaelfawr.listingRequests()).toHaveLength(2));
+
+    // The refresh is still held, and the dialog still waits for it, but the
+    // row has gone already.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Showing 7 of 7 tokens')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+
+    release();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  test(
+    'closes the dialog at the bound over a list without the row, focusing the next Delete until the refresh lands',
+    async () => {
+      const user = userEvent.setup();
+      const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
+      renderPage();
+      await screen.findByText('Showing 8 of 8 tokens');
+      const keys = screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.querySelector('code')?.textContent);
+      const nextKey = keys[keys.indexOf(target.token) + 1];
+      if (!nextKey) throw new Error('No row after the target');
+
+      // Gafaelfawr deletes the token, but holds the refresh past the bound.
+      const release = gafaelfawr.holdListings();
+      deleteButtonFor(target).focus();
+      await user.keyboard('{Enter}');
+      await user.click(
+        await screen.findByRole('button', { name: 'Delete token' })
+      );
+      await waitFor(
+        () => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+        { timeout: DELETE_TOKEN_REFETCH_WAIT_MS + 2000 }
+      );
+
+      expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+      expect(screen.getByText('Showing 7 of 7 tokens')).toBeInTheDocument();
+      const nextDelete = within(rowForKey(nextKey)).getByRole('button', {
+        name: /^Delete/,
+      });
+      await waitFor(() => expect(nextDelete).toHaveFocus());
+      expect(nextDelete).toHaveAttribute('aria-disabled', 'true');
+
+      // The refresh lands: the button keeps focus and can be used again.
+      release();
+      await waitFor(() =>
+        expect(nextDelete).not.toHaveAttribute('aria-disabled')
+      );
+      expect(nextDelete).toHaveFocus();
+      expect(screen.getByText('Showing 7 of 7 tokens')).toBeInTheDocument();
+    },
+    DELETE_TOKEN_REFETCH_WAIT_MS + 10_000
+  );
+
   test('shows why a delete failed and keeps the row and count', async () => {
     const gafaelfawr = fakeGafaelfawr(mockServiceTokens, {
       status: 403,
@@ -354,7 +428,7 @@ describe('ServiceTokenPageClient deletion', () => {
     expect(gafaelfawr.listingRequests()).toHaveLength(1);
   });
 
-  test('reports a failed refresh after a delete beside the kept table, not as a failed delete', async () => {
+  test('reports a failed refresh after a delete beside the table without the token, not as a failed delete', async () => {
     const gafaelfawr = fakeGafaelfawr(mockServiceTokens);
     renderPage();
     await screen.findByText('Showing 8 of 8 tokens');
@@ -368,23 +442,33 @@ describe('ServiceTokenPageClient deletion', () => {
       await screen.findByText(/failed to refresh service tokens/i)
     ).toBeInTheDocument();
     expect(screen.getByText('Invalid cursor')).toBeInTheDocument();
-    // The loaded rows stay, as they were before the refresh.
+    // The table stays, without the deleted token, which Gafaelfawr confirmed
+    // deleting before the refresh failed.
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('Showing 8 of 8 tokens')).toBeInTheDocument();
+    expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 7 of 7 tokens')).toBeInTheDocument();
     expect(
       screen.queryByText(/could not delete token/i)
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The remaining rows can be deleted.
+    for (const token of mockServiceTokens) {
+      if (token === target) continue;
+      expect(deleteButtonFor(token)).not.toHaveAttribute('aria-disabled');
+    }
 
-    // The token was deleted all the same: a retry lists the rest, and the
-    // error clears.
+    // A retry reconciles the list with Gafaelfawr, where another admin has
+    // since deleted a token too, and the error clears.
+    const other = mockServiceTokens.find((token) => token !== target);
+    if (!other) throw new Error('No other token');
+    gafaelfawr.remove(other);
     await userEvent
       .setup()
       .click(screen.getByRole('button', { name: /retry/i }));
     expect(
-      await screen.findByText('Showing 7 of 7 tokens')
+      await screen.findByText('Showing 6 of 6 tokens')
     ).toBeInTheDocument();
-    expect(screen.queryByText(target.token)).not.toBeInTheDocument();
+    expect(screen.queryByText(other.token)).not.toBeInTheDocument();
     expect(
       screen.queryByText(/failed to refresh service tokens/i)
     ).not.toBeInTheDocument();
@@ -392,6 +476,26 @@ describe('ServiceTokenPageClient deletion', () => {
 });
 
 describe('ServiceTokenPageClient deletion and "Load more"', () => {
+  test('counts a paged list one short until the refresh refills the page', async () => {
+    const { tokens, firstToken } = pagedListing();
+    const gafaelfawr = fakeGafaelfawr(tokens);
+    renderPage();
+    await screen.findByText('Showing 50 of 53 tokens');
+
+    const release = gafaelfawr.holdListings();
+    await deleteFromRow(firstToken);
+    await waitFor(() => expect(gafaelfawr.listingRequests()).toHaveLength(2));
+
+    expect(
+      await screen.findByText('Showing 49 of 52 tokens')
+    ).toBeInTheDocument();
+
+    release();
+    expect(
+      await screen.findByText('Showing 50 of 52 tokens')
+    ).toBeInTheDocument();
+  });
+
   test('appends the next page without the deleted token when "Load more" follows the delete at once', async () => {
     const user = userEvent.setup();
     const { tokens, firstToken } = pagedListing();

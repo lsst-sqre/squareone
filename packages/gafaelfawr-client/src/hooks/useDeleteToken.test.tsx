@@ -3,9 +3,11 @@
  */
 import {
   defaultScheduler,
+  type InfiniteData,
   notifyManager,
   QueryClient,
   QueryClientProvider,
+  useInfiniteQuery,
   useQuery,
 } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -17,6 +19,7 @@ import { GafaelfawrError } from '../errors';
 import { mockLoginInfo, mockServiceTokens } from '../mock-data';
 import { gafaelfawrKeys } from '../query-keys';
 import type { TokenInfo } from '../schemas';
+import type { AdminTokenListPage } from '../types';
 
 import { DELETE_TOKEN_REFETCH_WAIT_MS, useDeleteToken } from './useDeleteToken';
 import { useLoginInfo } from './useLoginInfo';
@@ -131,6 +134,65 @@ async function renderBesidePage(listing: () => Promise<TokenInfo[]>) {
     expect(page.result.current.listing.data).toBeDefined();
   });
   return { dialog, page };
+}
+
+/** An admin token listing as TanStack Query caches it. */
+type Listing = InfiniteData<AdminTokenListPage, string | null>;
+
+/** Answers an admin listing's request for the page at `cursor`. */
+type ListingPages = (cursor: string | null) => Promise<AdminTokenListPage>;
+
+/**
+ * Render the hook beside an active admin token listing paged the way the
+ * admin page's is (an infinite query, with a cursor per page), loaded by
+ * `listingPages`, and wait for the CSRF token and the listing's first page,
+ * then load `pages - 1` more pages, as "Load more" would.
+ */
+async function renderWithPagedListing(
+  listingPages: ListingPages,
+  { pages = 1 }: { pages?: number } = {}
+) {
+  const { Wrapper, queryClient } = createWrapper();
+  const { result } = renderHook(
+    () => ({
+      deletion: useDeleteToken(),
+      listing: useInfiniteQuery({
+        queryKey: LISTING_KEY,
+        queryFn: ({ pageParam }) => listingPages(pageParam),
+        initialPageParam: null as string | null,
+        getNextPageParam: (page: AdminTokenListPage) => page.nextCursor,
+      }),
+    }),
+    { wrapper: Wrapper }
+  );
+  await waitFor(() => {
+    expect(queryClient.getQueryData(gafaelfawrKeys.loginInfo())).toBeTruthy();
+    expect(result.current.listing.data).toBeDefined();
+  });
+  for (let loaded = 1; loaded < pages; loaded += 1) {
+    await act(async () => {
+      await result.current.listing.fetchNextPage();
+    });
+  }
+  return { result, queryClient };
+}
+
+/** A one-page listing of `tokens`, with Gafaelfawr's total for it. */
+function onePage(
+  tokens: TokenInfo[],
+  totalCount: number = tokens.length
+): AdminTokenListPage {
+  return { tokens, nextCursor: null, totalCount };
+}
+
+/** The cached listing under {@link LISTING_KEY}. */
+function cachedListing(queryClient: QueryClient): Listing | undefined {
+  return queryClient.getQueryData<Listing>(LISTING_KEY);
+}
+
+/** The keys of every token in a cached listing, page by page. */
+function listedKeys(listing: Listing | undefined): string[][] | undefined {
+  return listing?.pages.map((page) => page.tokens.map((token) => token.token));
 }
 
 /** A promise held open until the returned `release` is called. */
@@ -463,5 +525,265 @@ describe('useDeleteToken', () => {
 
     expect(queryClient.getQueryState(listingKey)?.isInvalidated).toBe(false);
     expect(result.current.error?.status).toBe(403);
+  });
+});
+
+describe('useDeleteToken cached listings', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    notifyManager.setScheduler(defaultScheduler);
+    vi.unstubAllGlobals();
+  });
+
+  it('drops the token from the admin listing as soon as Gafaelfawr deletes it', async () => {
+    stubFetch();
+    const refetch = gate();
+    const listingPages = vi
+      .fn<ListingPages>()
+      .mockResolvedValueOnce(onePage(mockServiceTokens))
+      .mockImplementationOnce(async () => {
+        await refetch.held;
+        return onePage(mockServiceTokens.slice(1));
+      });
+    const { result, queryClient } = await renderWithPagedListing(listingPages);
+    installFakeTimeouts();
+
+    let deletion: Deletion = { outcome: 'pending' };
+    await act(async () => {
+      deletion = startDelete(result.current.deletion.deleteToken);
+      // The delete has returned and the listing is being refetched.
+      await flushUntil(() => listingPages.mock.calls.length === 2);
+    });
+
+    // The clock has not moved, and the refetch is held, yet the token is gone.
+    const listing = cachedListing(queryClient);
+    expect(listedKeys(listing)?.flat()).not.toContain(botToken.token);
+    expect(listing?.pages[0].totalCount).toBe(mockServiceTokens.length - 1);
+    expect(deletion.outcome).toBe('pending');
+    refetch.release();
+  });
+
+  it('keeps the listing pruned past the bound, until the refetch brings the server answer', async () => {
+    stubFetch();
+    const refetch = gate();
+    // By the time the refetch is answered another admin has deleted a token
+    // too, so the server's answer differs from the pruned listing.
+    const answer = onePage(
+      mockServiceTokens.filter((_, index) => index !== 0 && index !== 2)
+    );
+    const listingPages = vi
+      .fn<ListingPages>()
+      .mockResolvedValueOnce(onePage(mockServiceTokens))
+      .mockImplementationOnce(async () => {
+        await refetch.held;
+        return answer;
+      });
+    const { result, queryClient } = await renderWithPagedListing(listingPages);
+    installFakeTimeouts();
+
+    let deletion: Deletion = { outcome: 'pending' };
+    await act(async () => {
+      deletion = startDelete(result.current.deletion.deleteToken);
+      await flushUntil(() => listingPages.mock.calls.length === 2);
+    });
+    await advance(DELETE_TOKEN_REFETCH_WAIT_MS);
+
+    expect(deletion.outcome).toBe('resolved');
+    expect(listedKeys(cachedListing(queryClient))).toEqual([
+      mockServiceTokens.slice(1).map((token) => token.token),
+    ]);
+    expect(queryClient.getQueryState(LISTING_KEY)?.fetchStatus).toBe(
+      'fetching'
+    );
+
+    refetch.release();
+    await advance(0);
+    expect(cachedListing(queryClient)?.pages).toEqual([answer]);
+  });
+
+  it('keeps the listing pruned, reporting the error, when the refetch fails', async () => {
+    stubFetch();
+    const listingPages = vi
+      .fn<ListingPages>()
+      .mockResolvedValueOnce(onePage(mockServiceTokens))
+      .mockRejectedValueOnce(new Error('Service unavailable'));
+    const { result, queryClient } = await renderWithPagedListing(listingPages);
+
+    await act(async () => {
+      await result.current.deletion.deleteToken(
+        botToken.username,
+        botToken.token
+      );
+    });
+
+    expect(listingPages).toHaveBeenCalledTimes(2);
+    expect(listedKeys(cachedListing(queryClient))).toEqual([
+      mockServiceTokens.slice(1).map((token) => token.token),
+    ]);
+    expect(cachedListing(queryClient)?.pages[0].totalCount).toBe(
+      mockServiceTokens.length - 1
+    );
+    expect(result.current.listing.error?.message).toBe('Service unavailable');
+    expect(result.current.deletion.error).toBeNull();
+  });
+
+  it('lets no refetch from before the delete bring the token back', async () => {
+    stubFetch();
+    const staleRefetch = gate();
+    const freshRefetch = gate();
+    const remaining = mockServiceTokens.slice(1);
+    const listingPages = vi
+      .fn<ListingPages>()
+      .mockResolvedValueOnce(onePage(mockServiceTokens))
+      // A refetch already on its way when the delete is confirmed (the tab
+      // regained focus, say), whose answer still lists the token.
+      .mockImplementationOnce(async () => {
+        await staleRefetch.held;
+        return onePage(mockServiceTokens);
+      })
+      .mockImplementationOnce(async () => {
+        await freshRefetch.held;
+        return onePage(remaining);
+      });
+    const { result, queryClient } = await renderWithPagedListing(listingPages);
+
+    await act(async () => {
+      void result.current.listing.refetch();
+      await vi.waitFor(() => expect(listingPages).toHaveBeenCalledTimes(2));
+    });
+    let deletion: Promise<void> = Promise.resolve();
+    await act(async () => {
+      deletion = result.current.deletion.deleteToken(
+        botToken.username,
+        botToken.token
+      );
+      // The delete's invalidation has restarted the refetch.
+      await vi.waitFor(() => expect(listingPages).toHaveBeenCalledTimes(3));
+    });
+
+    await act(async () => {
+      staleRefetch.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(listedKeys(cachedListing(queryClient))?.flat()).not.toContain(
+      botToken.token
+    );
+
+    await act(async () => {
+      freshRefetch.release();
+      await deletion;
+    });
+    expect(cachedListing(queryClient)?.pages).toEqual([onePage(remaining)]);
+  });
+
+  it('removes a token from the page holding it, lowering the total on every page', async () => {
+    stubFetch();
+    // `mockServiceTokens` three to a page: 0–2, 3–5, and 6–7.
+    const pageAt = (cursor: string | null): AdminTokenListPage => {
+      const start = cursor === null ? 0 : Number(cursor);
+      return {
+        tokens: mockServiceTokens.slice(start, start + 3),
+        nextCursor:
+          start + 3 < mockServiceTokens.length ? String(start + 3) : null,
+        totalCount: mockServiceTokens.length,
+      };
+    };
+    const refetch = gate();
+    let holdRefetch = false;
+    const listingPages = vi.fn<ListingPages>(async (cursor) => {
+      if (holdRefetch) await refetch.held;
+      return pageAt(cursor);
+    });
+    const { result, queryClient } = await renderWithPagedListing(listingPages, {
+      pages: 3,
+    });
+    const before = cachedListing(queryClient);
+    expect(before?.pages).toHaveLength(3);
+    holdRefetch = true;
+    const target = mockServiceTokens[4];
+
+    await act(async () => {
+      void result.current.deletion.deleteToken(target.username, target.token);
+      await vi.waitFor(() => expect(listingPages).toHaveBeenCalledTimes(4));
+    });
+
+    const after = cachedListing(queryClient);
+    expect(listedKeys(after)).toEqual([
+      mockServiceTokens.slice(0, 3).map((token) => token.token),
+      [mockServiceTokens[3].token, mockServiceTokens[5].token],
+      mockServiceTokens.slice(6).map((token) => token.token),
+    ]);
+    expect(after?.pages.map((page) => page.totalCount)).toEqual([7, 7, 7]);
+    expect(after?.pages.map((page) => page.nextCursor)).toEqual(
+      before?.pages.map((page) => page.nextCursor)
+    );
+    expect(after?.pageParams).toEqual(before?.pageParams);
+    await act(async () => {
+      refetch.release();
+    });
+  });
+
+  it('leaves a cached listing without the token as it was, error and all, but invalidated', async () => {
+    stubFetch();
+    const { result, queryClient } = await renderDeleteHook();
+    // A listing narrowed to another bot user, whose last refetch failed.
+    const otherKey = gafaelfawrKeys.adminTokensList(DEFAULT_GAFAELFAWR_URL, {
+      tokenType: 'service',
+      username: mockServiceTokens[1].username,
+    });
+    const otherListing: Listing = {
+      pages: [onePage([mockServiceTokens[1]])],
+      pageParams: [null],
+    };
+    const failure = new Error('Bad gateway');
+    queryClient.setQueryData(otherKey, otherListing);
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: otherKey, exact: true })
+      ?.setState({ error: failure, status: 'error' });
+
+    await act(async () => {
+      await result.current.deleteToken(botToken.username, botToken.token);
+    });
+
+    expect(queryClient.getQueryData(otherKey)).toBe(otherListing);
+    expect(queryClient.getQueryState(otherKey)?.error).toBe(failure);
+    expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(true);
+  });
+
+  it("drops the token from its owner's cached token list", async () => {
+    stubFetch();
+    const { result, queryClient } = await renderDeleteHook();
+    const ownerKey = gafaelfawrKeys.tokensList(botToken.username);
+    const ownerTokens = [botToken, { ...botToken, token: 'other-token-key' }];
+    queryClient.setQueryData(ownerKey, ownerTokens);
+
+    await act(async () => {
+      await result.current.deleteToken(botToken.username, botToken.token);
+    });
+
+    expect(queryClient.getQueryData(ownerKey)).toEqual([ownerTokens[1]]);
+  });
+
+  it('changes no cached list when the delete fails', async () => {
+    stubFetch(403);
+    const { result, queryClient } = await renderDeleteHook();
+    const listing: Listing = {
+      pages: [onePage(mockServiceTokens)],
+      pageParams: [null],
+    };
+    const ownerKey = gafaelfawrKeys.tokensList(botToken.username);
+    const ownerTokens = [botToken];
+    queryClient.setQueryData(LISTING_KEY, listing);
+    queryClient.setQueryData(ownerKey, ownerTokens);
+
+    await act(async () => {
+      await expect(
+        result.current.deleteToken(botToken.username, botToken.token)
+      ).rejects.toBeInstanceOf(GafaelfawrError);
+    });
+
+    expect(queryClient.getQueryData(LISTING_KEY)).toBe(listing);
+    expect(queryClient.getQueryData(ownerKey)).toBe(ownerTokens);
   });
 });

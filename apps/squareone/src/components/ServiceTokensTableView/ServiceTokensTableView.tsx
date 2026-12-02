@@ -79,10 +79,15 @@ export type ServiceTokensTableViewProps = {
    * Revoke a token, once the admin has confirmed its row's Delete action.
    * Supplying it adds the Delete action column; without it no row offers one.
    *
-   * Resolve once Gafaelfawr has deleted the token and the caller has
-   * refreshed `tokens` and `totalCount` without it, so keyboard focus moves to
-   * the row that took its place; or reject with an `Error`, whose message the
-   * view shows above the table, leaving the row in place.
+   * Resolve once Gafaelfawr has deleted the token, by which time the caller
+   * should be passing `tokens` and `totalCount` without it: then keyboard
+   * focus moves to the row that took its place as the confirmation closes. The
+   * caller may drop it while the confirmation is still open, as the page does
+   * from its cached listing the moment the delete succeeds, ahead of the
+   * listing's refresh, and may pass `isRefetching` meanwhile. A token still
+   * listed when the delete resolves keeps focus on its own Delete button. Or
+   * reject with an `Error`, whose message the view shows above the table,
+   * leaving the row in place.
    */
   onDeleteToken?: (token: TokenInfo) => Promise<void>;
 };
@@ -380,15 +385,18 @@ function makeColumns(
  * existing delete confirmation (`DeleteTokenModal`), naming the bot user and
  * token key, and only a confirmation calls `onDeleteToken`; the dialog stays
  * open, its buttons disabled, until that settles. A successful delete is
- * reflected by the caller passing the refreshed `tokens` and `totalCount`
- * back; a failed one leaves the row in place and shows the error above the
- * table, with a Dismiss button. The error also goes once the listing changes
- * (`sort`, `order`, or `listingKey`) or its token is no longer listed, and
- * when the next delete is confirmed. Once the dialog has closed, keyboard
- * focus returns to the row's Delete button or, when a delete removed that
- * row, moves to the Delete button of the row now in its place (the previous
- * row's, when the last row went), or to the empty-table message when no rows
- * are left.
+ * reflected by the caller passing `tokens` and `totalCount` without the token
+ * back, which it may do while the dialog is still open (the dialog keeps
+ * naming the token); a failed one leaves the row in place and shows the error
+ * above the table, with a Dismiss button. The error also goes once the
+ * listing changes (`sort`, `order`, or `listingKey`) or its token is no
+ * longer listed, and when the next delete is confirmed. Once the dialog has
+ * closed, keyboard focus returns to the row's Delete button or, when a delete
+ * removed that row, moves to the Delete button of the row now in its place
+ * (the previous row's, when the last row went), or to the empty-table message
+ * when no rows are left. That button may be unavailable for a moment, while
+ * the caller's refresh after the delete runs (`isRefetching`); it keeps focus
+ * and becomes available when the refresh lands.
  *
  * With `isPlaceholderData`, the rows are the previous listing's, shown while
  * the caller loads a new sort or filters. The table stays mounted rather than
