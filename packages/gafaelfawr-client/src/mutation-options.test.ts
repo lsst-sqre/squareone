@@ -1,13 +1,19 @@
 /**
  * Tests for Gafaelfawr mutation configurations.
  */
+import type { InfiniteData } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mockServiceTokens } from './mock-data';
 import {
   createServiceTokenMutationConfig,
   deleteTokenMutationConfig,
+  pruneAdminTokenListing,
+  pruneTokenList,
 } from './mutation-options';
 import { gafaelfawrKeys } from './query-keys';
+import type { TokenInfo } from './schemas';
+import type { AdminTokenListPage } from './types';
 
 describe('createServiceTokenMutationConfig', () => {
   beforeEach(() => {
@@ -130,5 +136,150 @@ describe('deleteTokenMutationConfig', () => {
         'gt-bot-mobu-key-000000'
       )
     ).toContainEqual(gafaelfawrKeys.adminTokens());
+  });
+});
+
+/**
+ * An admin token listing of `mockServiceTokens` three to a page, as TanStack
+ * Query caches it after two "Load more" presses: three pages, each with the
+ * total Gafaelfawr gave with it.
+ */
+function threePageListing(
+  totalCount: number | null = mockServiceTokens.length
+): InfiniteData<AdminTokenListPage, string | null> {
+  return {
+    pages: [
+      {
+        tokens: mockServiceTokens.slice(0, 3),
+        nextCursor: 'cursor-3',
+        totalCount,
+      },
+      {
+        tokens: mockServiceTokens.slice(3, 6),
+        nextCursor: 'cursor-6',
+        totalCount,
+      },
+      { tokens: mockServiceTokens.slice(6), nextCursor: null, totalCount },
+    ],
+    pageParams: [null, 'cursor-3', 'cursor-6'],
+  };
+}
+
+/** Prune `token` from `data`, as a successful delete of it does. */
+function pruneListing(data: unknown, token: TokenInfo) {
+  return pruneAdminTokenListing(data, token.username, token.token);
+}
+
+describe('pruneAdminTokenListing', () => {
+  it('removes the token from the page holding it, leaving the other pages as they were', () => {
+    const listing = threePageListing();
+    const target = mockServiceTokens[4];
+
+    const pruned = pruneListing(listing, target);
+
+    expect(pruned?.pages.map((page) => page.tokens)).toEqual([
+      listing.pages[0].tokens,
+      listing.pages[1].tokens.filter((token) => token !== target),
+      listing.pages[2].tokens,
+    ]);
+  });
+
+  it("lowers every page's total by one", () => {
+    const pruned = pruneListing(threePageListing(8), mockServiceTokens[4]);
+
+    expect(pruned?.pages.map((page) => page.totalCount)).toEqual([7, 7, 7]);
+  });
+
+  it('leaves an unknown total unknown', () => {
+    const pruned = pruneListing(threePageListing(null), mockServiceTokens[4]);
+
+    expect(pruned?.pages.map((page) => page.totalCount)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('never lowers a total below zero', () => {
+    // A total from before the token was created, say, already short of it.
+    const pruned = pruneListing(threePageListing(0), mockServiceTokens[4]);
+
+    expect(pruned?.pages.map((page) => page.totalCount)).toEqual([0, 0, 0]);
+  });
+
+  it('keeps every page, cursor, and page param, even a page left empty', () => {
+    const listing = threePageListing();
+    const lastPageOnly: InfiniteData<AdminTokenListPage, string | null> = {
+      ...listing,
+      pages: [
+        ...listing.pages.slice(0, 2),
+        { ...listing.pages[2], tokens: [mockServiceTokens[6]] },
+      ],
+    };
+
+    const pruned = pruneListing(lastPageOnly, mockServiceTokens[6]);
+
+    expect(pruned?.pages).toHaveLength(3);
+    expect(pruned?.pages[2].tokens).toEqual([]);
+    expect(pruned?.pages.map((page) => page.nextCursor)).toEqual([
+      'cursor-3',
+      'cursor-6',
+      null,
+    ]);
+    expect(pruned?.pageParams).toBe(listing.pageParams);
+  });
+
+  it('changes nothing, returning undefined, when no page holds the token', () => {
+    const listing = threePageListing();
+
+    expect(
+      pruneListing(
+        { ...listing, pages: listing.pages.slice(0, 1) },
+        mockServiceTokens[4]
+      )
+    ).toBeUndefined();
+  });
+
+  it("leaves another user's token with the same key", () => {
+    const target = mockServiceTokens[4];
+    const listing = threePageListing();
+
+    expect(
+      pruneAdminTokenListing(listing, 'bot-someone-else', target.token)
+    ).toBeUndefined();
+  });
+
+  it('changes nothing, returning undefined, without an infinite listing', () => {
+    const target = mockServiceTokens[4];
+
+    expect(pruneListing(undefined, target)).toBeUndefined();
+    // A plain token list cached under an admin listing's key.
+    expect(pruneListing(mockServiceTokens, target)).toBeUndefined();
+    expect(pruneListing({ pages: 'not pages' }, target)).toBeUndefined();
+  });
+});
+
+describe('pruneTokenList', () => {
+  it('removes the token from the list', () => {
+    const target = mockServiceTokens[4];
+
+    expect(
+      pruneTokenList(mockServiceTokens, target.username, target.token)
+    ).toEqual(mockServiceTokens.filter((token) => token !== target));
+  });
+
+  it('changes nothing, returning undefined, when the list does not hold the token', () => {
+    const target = mockServiceTokens[4];
+
+    expect(
+      pruneTokenList(
+        mockServiceTokens.slice(0, 3),
+        target.username,
+        target.token
+      )
+    ).toBeUndefined();
+    expect(
+      pruneTokenList(undefined, target.username, target.token)
+    ).toBeUndefined();
   });
 });

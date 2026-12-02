@@ -179,10 +179,17 @@ type ServiceTokenListingProps = {
  *
  * Each row's Delete action revokes the token through Gafaelfawr's per-user
  * token API, as the token's bot user (`DELETE /users/{username}/tokens/{key}`,
- * which a token admin may call for any user). A successful delete invalidates
- * every admin token listing, and settles only once this one has refetched, so
- * the confirmation dialog closes over the updated row and count; a failure is
- * shown inline by the table. While the loaded pages are refetched in the
+ * which a token admin may call for any user). As soon as Gafaelfawr confirms
+ * the delete, `useDeleteToken` removes the token from every cached admin
+ * token listing, so its row goes and the count drops by one while the
+ * confirmation dialog is still open ("49 of 52" in a paged listing, until the
+ * refetch refills the page). It then refetches the listings, and settles once
+ * this one has refetched, or after at most `DELETE_TOKEN_REFETCH_WAIT_MS`
+ * (3 seconds) if the refetch is slow or retrying; the dialog closes then, and
+ * focus moves to the row now in the deleted row's place. If the refetch fails,
+ * the row stays gone and the failure shows beneath the table, with a Retry
+ * that lists the tokens again; a failed delete is shown inline by the table
+ * and changes no rows. While the loaded pages are refetched in the
  * background (after a delete, or a token created elsewhere), "Load more" and
  * each row's Delete wait for the refetch, so neither acts on stale rows: a
  * next-page fetch then would cancel the refetch and keep a deleted token
