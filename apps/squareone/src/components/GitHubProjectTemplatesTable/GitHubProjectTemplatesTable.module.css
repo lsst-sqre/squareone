@@ -1,0 +1,82 @@
+/* GitHubProjectTemplatesTable: admin listing of GitHub project templates */
+
+/* The name and its "Disabled" badge, kept together on one line when they
+ * fit. */
+.nameCell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sqo-space-xxs) var(--sqo-space-xs);
+}
+
+/* The name is how provisioners and admins refer to a template, so it is the
+ * row's title. */
+.name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.owners {
+  overflow-wrap: anywhere;
+}
+
+.workflow {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the timestamp on one line, so the column reads as one value per row. */
+.created {
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+  font-size: 0.875rem;
+}
+
+.description {
+  margin: 0;
+}
+
+/* The repository pattern and scopes as labelled items on one wrapping
+ * line. */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sqo-space-xxs) var(--sqo-space-lg);
+  margin: 0;
+}
+
+.fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sqo-space-xxs) var(--sqo-space-xs);
+}
+
+.fact dt {
+  font-weight: 600;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.scopeList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xxxs);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

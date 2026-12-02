@@ -1,0 +1,302 @@
+import type {
+  UseGitHubProjectsReturn,
+  UseGitHubProjectTemplatesReturn,
+} from '@lsst-sqre/gafaelfawr-client';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+
+// Only the two listing queries are mocked; the error classes the page
+// branches on and the mock data stay real.
+vi.mock('@lsst-sqre/gafaelfawr-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@lsst-sqre/gafaelfawr-client')>()),
+  useGitHubProjectTemplates: vi.fn(),
+  useGitHubProjects: vi.fn(),
+}));
+
+vi.mock('../../../../hooks/useRepertoireUrl', () => ({
+  useRepertoireUrl: vi.fn(() => 'https://example.org/.well-known/repertoire'),
+}));
+
+// Import after mocking.
+import {
+  GafaelfawrError,
+  mockGitHubProjects,
+  mockGitHubProjectTemplates,
+  useGitHubProjects,
+  useGitHubProjectTemplates,
+} from '@lsst-sqre/gafaelfawr-client';
+import GitHubProjectTemplatesPageClient from './GitHubProjectTemplatesPageClient';
+
+/** A `useGitHubProjectTemplates` return with everything at rest. */
+function mockTemplatesQuery(
+  overrides: Partial<UseGitHubProjectTemplatesReturn> = {}
+): UseGitHubProjectTemplatesReturn {
+  return {
+    templates: [],
+    isLoading: false,
+    isPending: false,
+    error: null,
+    isNotConfigured: false,
+    refetch: vi.fn(),
+    invalidate: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** A `useGitHubProjects` return with everything at rest. */
+function mockProjectsQuery(
+  overrides: Partial<UseGitHubProjectsReturn> = {}
+): UseGitHubProjectsReturn {
+  return {
+    projects: mockGitHubProjects,
+    isLoading: false,
+    isPending: false,
+    error: null,
+    isNotConfigured: false,
+    refetch: vi.fn(),
+    invalidate: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** The template named `name`'s primary row cells' text. */
+function cellsOf(name: string): string[] {
+  const table = screen.getByRole('table');
+  const group = within(table)
+    .getAllByRole('rowgroup')
+    .slice(1)
+    .find(
+      (candidate) =>
+        within(within(candidate).getAllByRole('cell')[0]).queryByText(name) !==
+        null
+    );
+  if (!group) throw new Error(`No row for ${name}`);
+  return within(within(group).getAllByRole('row')[0])
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent ?? '');
+}
+
+/** The Projects column of the template named `name`. */
+function projectCountOf(name: string): string {
+  return cellsOf(name)[3];
+}
+
+describe('GitHubProjectTemplatesPageClient', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useGitHubProjects).mockReturnValue(mockProjectsQuery());
+  });
+
+  test('lists the templates under a page heading', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'GitHub project templates',
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('table')).getAllByRole('rowgroup').slice(1)
+    ).toHaveLength(mockGitHubProjectTemplates.length);
+  });
+
+  test('loads the templates and every project through Repertoire discovery', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(useGitHubProjectTemplates).toHaveBeenCalledWith(
+      'https://example.org/.well-known/repertoire'
+    );
+    // One unfiltered request: the counts are worked out in the browser.
+    expect(useGitHubProjects).toHaveBeenCalledWith(
+      {},
+      'https://example.org/.well-known/repertoire'
+    );
+  });
+
+  test('links to the Gafaelfawr guide to provisioning projects from templates', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByRole('link', {
+        name: /provisioning projects from templates/i,
+      })
+    ).toHaveAttribute(
+      'href',
+      'https://gafaelfawr.lsst.io/user-guide/github-actions.html#github-actions-provisioning'
+    );
+  });
+
+  test('counts the projects provisioned from each template', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    const technoteProjects = mockGitHubProjects.filter(
+      (project) => project.template === 'technote'
+    ).length;
+    expect(projectCountOf('technote')).toBe(String(technoteProjects));
+    expect(projectCountOf('times-square')).toBe('0');
+  });
+
+  test('still lists the templates, with blank counts, when the projects fail to load', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockProjectsQuery({
+        projects: undefined,
+        error: new GafaelfawrError('Gafaelfawr is unavailable', 500),
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(projectCountOf('technote')).toBe('');
+    expect(projectCountOf('times-square')).toBe('');
+    // The projects request is not this page's to retry.
+    expect(
+      screen.queryByRole('button', { name: /retry/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('leaves the counts blank while the projects load', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: mockGitHubProjectTemplates })
+    );
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockProjectsQuery({
+        projects: undefined,
+        isLoading: true,
+        isPending: true,
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(projectCountOf('technote')).toBe('');
+  });
+
+  test('shows a loading state before the listing resolves', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        isLoading: true,
+        isPending: true,
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByText(/loading github project templates/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('shows the empty state when no templates are defined', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({ templates: [] })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByText(/no github project templates are defined/i)
+    ).toBeInTheDocument();
+  });
+
+  test('explains a 404 as "token exchange is not enabled here" rather than an error', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        error: new GafaelfawrError('Not Found', 404),
+        isNotConfigured: true,
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByText(
+        /github actions token exchange is not enabled in this environment/i
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /retry/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('names the missing admin:token scope on a 403', () => {
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        error: new GafaelfawrError(
+          'Token does not have required scope admin:token',
+          403
+        ),
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(screen.getByText('admin:token')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /retry/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('offers a retry on any other failure', async () => {
+    const refetch = vi.fn();
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        error: new GafaelfawrError('Gafaelfawr is unavailable', 500),
+        refetch,
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    expect(
+      screen.getByText(/failed to load github project templates/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Gafaelfawr is unavailable')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  test('offers a retry when the request never reached Gafaelfawr', async () => {
+    const refetch = vi.fn();
+    vi.mocked(useGitHubProjectTemplates).mockReturnValue(
+      mockTemplatesQuery({
+        templates: undefined,
+        error: new TypeError('Failed to fetch'),
+        refetch,
+      })
+    );
+
+    render(<GitHubProjectTemplatesPageClient />);
+
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+});

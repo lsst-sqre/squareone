@@ -34,10 +34,14 @@ const ALL_ADMIN_SCOPES = [
 /** The ungated Overview item that leads every admin user's sidebar. */
 const OVERVIEW = { href: '/admin', label: 'Overview' };
 
-/** The GitHub projects item, gated on the `githubProjects` page scopes. */
+/**
+ * The GitHub projects item, gated on the `githubProjects` page scopes, with
+ * its one sub-page, the templates listing.
+ */
 const GITHUB_PROJECTS = {
   href: '/admin/github-projects',
   label: 'GitHub projects',
+  children: [{ href: '/admin/github-projects/templates', label: 'Templates' }],
 };
 
 /** The ungated Service discovery item that ends every admin user's sidebar. */
@@ -173,6 +177,46 @@ test('all navigation items have string href and label under /admin', () => {
 test('function is pure - repeated calls return identical results', () => {
   expect(getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)).toEqual(
     getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)
+  );
+});
+
+test('nests Templates beneath GitHub projects', () => {
+  const items = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)[0].items;
+  const githubProjects = items.find(
+    (item) => item.href === '/admin/github-projects'
+  );
+
+  expect(githubProjects?.children).toEqual([
+    { href: '/admin/github-projects/templates', label: 'Templates' },
+  ]);
+  // A sub-page, not a sidebar item of its own.
+  expect(items.map((item) => item.href)).not.toContain(
+    '/admin/github-projects/templates'
+  );
+});
+
+test('gives no other admin item sub-pages', () => {
+  const items = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)[0].items;
+
+  expect(
+    items.filter((item) => item.children !== undefined).map((item) => item.href)
+  ).toEqual(['/admin/github-projects']);
+});
+
+test('gates Templates on the githubProjects page scopes along with its parent', () => {
+  // Templates has no page id of its own: it shows wherever GitHub projects
+  // does, and nowhere else.
+  const config: AppConfigContextValue = {
+    ...baseConfig,
+    adminPageScopes: { githubProjects: ['admin:github'] },
+  };
+
+  const withScope = getAdminNavigation(config, ['admin:github'])[0].items;
+  expect(withScope).toContainEqual(GITHUB_PROJECTS);
+
+  const withoutScope = getAdminNavigation(config, ['admin:token'])[0].items;
+  expect(JSON.stringify(withoutScope)).not.toContain(
+    '/admin/github-projects/templates'
   );
 });
 

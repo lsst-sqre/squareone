@@ -10,7 +10,9 @@ import type { NavItem, NavSection } from '../SidebarLayout';
  *
  * An item without a `pageId` is ungated: it is visible to everyone the admin
  * layout's any-admin `AdminRequired` gate admits, whichever page scopes they
- * hold.
+ * hold. An item's `children` (sub-pages listed beneath it) carry no page id:
+ * they sit under the parent's route and share its gate, so they are shown
+ * exactly when the parent is.
  */
 type AdminNavItem = NavItem & { pageId?: AdminPageId };
 
@@ -44,21 +46,31 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     pageId: 'githubProjects',
     href: '/admin/github-projects',
     label: 'GitHub projects',
+    children: [
+      { href: '/admin/github-projects/templates', label: 'Templates' },
+    ],
   },
   { pageId: 'sentry', href: '/admin/sentry', label: 'Sentry' },
   { href: '/admin/discovery', label: 'Service discovery' },
 ];
 
+/** `item` as the sidebar takes it, without its page id. */
+function toNavItem({ href, label, children }: AdminNavItem): NavItem {
+  return children ? { href, label, children } : { href, label };
+}
+
 /**
  * Builds the admin sidebar navigation for a user holding `userScopes`.
  *
- * The navigation is flat (a single section with no category label). Ungated
- * items (those without a `pageId`: the Overview and Service discovery) are
- * always included; gated pages appear only when their configured scopes (see
- * `adminPageScopes.ts`) intersect the user's Gafaelfawr scopes, so nobody is
- * offered a page that would answer 403. Ungated items are not filtered here
- * because the admin layout's `AdminRequired` gate already keeps out anyone
- * who can reach no admin page.
+ * The navigation is flat (a single section with no category label), though
+ * an item may list sub-pages, which the sidebar shows indented beneath it
+ * while the current page lies within it. Ungated items (those without a
+ * `pageId`: the Overview and Service discovery) are always included; gated
+ * pages appear only when their configured scopes (see `adminPageScopes.ts`)
+ * intersect the user's Gafaelfawr scopes, so nobody is offered a page that
+ * would answer 403. A gated item's sub-pages come and go with it. Ungated
+ * items are not filtered here because the admin layout's `AdminRequired`
+ * gate already keeps out anyone who can reach no admin page.
  */
 export function getAdminNavigation(
   config: AppConfigContextValue,
@@ -68,7 +80,7 @@ export function getAdminNavigation(
     (item) =>
       item.pageId === undefined ||
       hasAdminPageAccess(config, userScopes, item.pageId)
-  ).map(({ href, label }) => ({ href, label }));
+  ).map(toNavItem);
 
   return items.length > 0 ? [{ items }] : [];
 }
