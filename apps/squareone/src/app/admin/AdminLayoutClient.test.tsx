@@ -120,6 +120,21 @@ describe('AdminLayoutClient', () => {
     expect(currentSidebarLinks()).toEqual([['Service tokens', 'page']]);
   });
 
+  test('highlights GitHub projects as the current page on /admin/github-projects', () => {
+    navigation.pathname = '/admin/github-projects';
+    renderWithScopes(['admin:token']);
+
+    expect(currentSidebarLinks()).toEqual([['GitHub projects', 'page']]);
+  });
+
+  test('offers GitHub projects only to holders of its page scopes', () => {
+    renderWithScopes(['admin:oidc', 'exec:admin']);
+
+    expect(
+      screen.queryByRole('link', { name: 'GitHub projects' })
+    ).not.toBeInTheDocument();
+  });
+
   test('lists only the admin pages the user holds scopes for', () => {
     renderWithScopes(['exec:admin', 'admin:token']);
 

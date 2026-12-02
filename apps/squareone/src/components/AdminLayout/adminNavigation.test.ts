@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
 import type { AppConfigContextValue } from '../../hooks/useStaticConfig';
+import {
+  ADMIN_PAGE_IDS,
+  DEFAULT_ADMIN_PAGE_SCOPES,
+} from '../../lib/config/adminPageScopes';
 import { getAdminNavigation } from './adminNavigation';
 
 // Mock AppConfig configuration for testing
@@ -30,6 +34,12 @@ const ALL_ADMIN_SCOPES = [
 /** The ungated Overview item that leads every admin user's sidebar. */
 const OVERVIEW = { href: '/admin', label: 'Overview' };
 
+/** The GitHub projects item, gated on the `githubProjects` page scopes. */
+const GITHUB_PROJECTS = {
+  href: '/admin/github-projects',
+  label: 'GitHub projects',
+};
+
 /** The ungated Service discovery item that ends every admin user's sidebar. */
 const SERVICE_DISCOVERY = {
   href: '/admin/discovery',
@@ -46,10 +56,21 @@ test('generates a single flat section with every admin item in order', () => {
       { href: '/admin/notifications', label: 'User notifications' },
       { href: '/admin/service-tokens', label: 'Service tokens' },
       { href: '/admin/oidc-clients', label: 'OIDC clients' },
+      GITHUB_PROJECTS,
       { href: '/admin/sentry', label: 'Sentry' },
       SERVICE_DISCOVERY,
     ],
   });
+});
+
+test('places GitHub projects immediately after OIDC clients', () => {
+  const hrefs = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)[0].items.map(
+    (item) => item.href
+  );
+
+  expect(hrefs.indexOf('/admin/github-projects')).toBe(
+    hrefs.indexOf('/admin/oidc-clients') + 1
+  );
 });
 
 test('places OIDC clients immediately after Service tokens', () => {
@@ -90,9 +111,13 @@ test('shows the ungated Overview to a user holding only one page scope', () => {
       (section) => section.items
     );
 
-    // Overview, the one page the scope reaches, and Service discovery.
+    // Overview, the pages the scope reaches (admin:token reaches two), and
+    // Service discovery.
+    const pagesReached = ADMIN_PAGE_IDS.filter((pageId) =>
+      DEFAULT_ADMIN_PAGE_SCOPES[pageId].includes(scope)
+    ).length;
     expect(items[0]).toEqual(OVERVIEW);
-    expect(items).toHaveLength(3);
+    expect(items).toHaveLength(pagesReached + 2);
   }
 });
 
@@ -151,7 +176,9 @@ test('function is pure - repeated calls return identical results', () => {
   );
 });
 
-test('shows Overview, Service tokens, and Service discovery for a user holding admin:token alone', () => {
+test('shows Service tokens and GitHub projects to a user holding admin:token alone', () => {
+  // Both pages default to admin:token, the scope Gafaelfawr requires on the
+  // token API and on every /github/* admin route alike.
   const navigation = getAdminNavigation(baseConfig, ['admin:token']);
 
   expect(navigation).toEqual([
@@ -159,10 +186,50 @@ test('shows Overview, Service tokens, and Service discovery for a user holding a
       items: [
         OVERVIEW,
         { href: '/admin/service-tokens', label: 'Service tokens' },
+        GITHUB_PROJECTS,
         SERVICE_DISCOVERY,
       ],
     },
   ]);
+});
+
+test('gates GitHub projects on its own page scopes, not those of Service tokens', () => {
+  const config: AppConfigContextValue = {
+    ...baseConfig,
+    adminPageScopes: { githubProjects: ['admin:github'] },
+  };
+
+  const tokenOnly = getAdminNavigation(config, ['admin:token']).flatMap(
+    (section) => section.items
+  );
+  expect(tokenOnly).not.toContainEqual(GITHUB_PROJECTS);
+  expect(tokenOnly).toContainEqual({
+    href: '/admin/service-tokens',
+    label: 'Service tokens',
+  });
+
+  const githubOnly = getAdminNavigation(config, ['admin:github']).flatMap(
+    (section) => section.items
+  );
+  expect(githubOnly).toEqual([OVERVIEW, GITHUB_PROJECTS, SERVICE_DISCOVERY]);
+});
+
+test('hides GitHub projects in an environment that switches the page off', () => {
+  // An environment without GitHub Actions token exchange sets
+  // `githubProjects: []` rather than offering pages that only ever show the
+  // not-configured note.
+  const config: AppConfigContextValue = {
+    ...baseConfig,
+    adminPageScopes: { githubProjects: [] },
+  };
+
+  const items = getAdminNavigation(config, ALL_ADMIN_SCOPES).flatMap(
+    (section) => section.items
+  );
+
+  expect(items.map((item) => item.href)).not.toContain(
+    '/admin/github-projects'
+  );
 });
 
 test('shows Overview, User notifications, and Service discovery for a user holding admin:notifications alone', () => {
@@ -237,6 +304,7 @@ test('hides a page configured with an empty scope list', () => {
     '/admin/notifications',
     '/admin/service-tokens',
     '/admin/oidc-clients',
+    '/admin/github-projects',
     '/admin/discovery',
   ]);
 });

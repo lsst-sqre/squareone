@@ -2,8 +2,8 @@
 Admin section access
 ##########################
 
-Squareone's ``/admin`` section collects the operator-facing pages: an overview of the environment, sending user notifications, managing Gafaelfawr service tokens, managing OpenID Connect clients, the Sentry tools page, and the raw service discovery document.
-Each of the pages other than the overview and the service discovery page calls a different API, and each of those APIs is guarded by its own Gafaelfawr scope — scopes that are set per Phalanx environment and are not discoverable at runtime.
+Squareone's ``/admin`` section collects the operator-facing pages: an overview of the environment, sending user notifications, managing Gafaelfawr service tokens, managing OpenID Connect clients, managing the GitHub projects of GitHub Actions token exchange, the Sentry tools page, and the raw service discovery document.
+Each of the pages other than the overview and the service discovery page calls a Gafaelfawr or Semaphore API, and those APIs are guarded by Gafaelfawr scopes — scopes that are set per Phalanx environment and are not discoverable at runtime.
 
 Squareone therefore does not hard-code which scope guards which page.
 Instead every admin page has a fixed *page id*, and the ``adminPageScopes`` configuration key maps those ids to the scopes that grant access to them in your environment.
@@ -14,6 +14,7 @@ Instead every admin page has a fixed *page id*, and the ``adminPageScopes`` conf
      notifications: ['admin:notifications']
      serviceTokens: ['admin:token']
      oidcClients: ['admin:oidc']
+     githubProjects: ['admin:token']
      sentry: ['exec:admin']
 
 The values above are also the defaults, so a deployment that uses Gafaelfawr's standard admin scopes can omit ``adminPageScopes`` entirely — or name only the pages whose scopes it changes, leaving the rest at their defaults.
@@ -39,6 +40,9 @@ The keys are fixed by the application; an unrecognized key fails configuration v
    * - ``oidcClients``
      - ``/admin/oidc-clients``
      - Manage Gafaelfawr's OpenID Connect clients.
+   * - ``githubProjects``
+     - ``/admin/github-projects`` and the pages under it
+     - Manage the GitHub projects that may exchange a GitHub Actions ID token for a Gafaelfawr token (see :ref:`admin-github-projects`).
    * - ``sentry``
      - ``/admin/sentry``
      - Link to the Sentry dashboard and exercise error and log reporting.
@@ -102,6 +106,25 @@ InfluxDB databases
 
 The overview needs no new configuration and no page id in ``adminPageScopes``: it is visible to anyone who passes the admin section's gate, that is, anyone who can reach at least one admin page.
 Without a ``repertoireUrl``, the page says that service discovery is not configured; if discovery can't be loaded, it shows a warning with a button to try again.
+
+.. _admin-github-projects:
+
+GitHub projects pages
+=====================
+
+``/admin/github-projects`` lists the GitHub projects registered for Gafaelfawr's `GitHub Actions token exchange <https://gafaelfawr.lsst.io/user-guide/github-actions.html>`__.
+A project lets the GitHub Actions workflows of one repository exchange the ID token that GitHub issues them for a short-lived Gafaelfawr token, within the scopes and constraints the project sets.
+
+Each project is listed with its repository (marked "Disabled" when the project no longer matches any workflow run), the workflow it is constrained to (with the ``.github/workflows/`` directory left out, or "Any workflow"), and when it was registered.
+Beneath it are the scopes its tokens may carry, its GitHub environment and Git ref constraints when set, the template it was provisioned from, if any, and its description.
+The list is sorted by repository and can be re-sorted by any column.
+
+The filter box narrows the list to the projects whose ``owner/name`` contains the typed text, ignoring case.
+The filter is kept in the URL as the ``q`` query parameter, so a filtered view can be shared or bookmarked: ``/admin/github-projects?q=sqr-`` opens with the filter in place.
+
+Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
+Where it is not, the page says that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.
+Every one of Gafaelfawr's GitHub project routes requires the ``admin:token`` scope, which is why that is the page's default scope.
 
 .. _admin-discovery:
 

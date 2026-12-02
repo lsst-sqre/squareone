@@ -31,6 +31,7 @@ export const ADMIN_PAGE_IDS = [
   'notifications',
   'serviceTokens',
   'oidcClients',
+  'githubProjects',
   'sentry',
 ] as const;
 
@@ -60,6 +61,8 @@ export const DEFAULT_ADMIN_PAGE_SCOPES: ResolvedAdminPageScopes = {
   notifications: ['admin:notifications'],
   serviceTokens: ['admin:token'],
   oidcClients: ['admin:oidc'],
+  // Every Gafaelfawr `/github/*` admin route requires `admin:token`.
+  githubProjects: ['admin:token'],
   sentry: ['exec:admin'],
 };
 

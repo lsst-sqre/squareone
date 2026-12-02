@@ -40,6 +40,11 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     href: '/admin/oidc-clients',
     label: 'OIDC clients',
   },
+  {
+    pageId: 'githubProjects',
+    href: '/admin/github-projects',
+    label: 'GitHub projects',
+  },
   { pageId: 'sentry', href: '/admin/sentry', label: 'Sentry' },
   { href: '/admin/discovery', label: 'Service discovery' },
 ];
