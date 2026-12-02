@@ -122,6 +122,13 @@ The list is sorted by repository and can be re-sorted by any column.
 The filter box narrows the list to the projects whose ``owner/name`` contains the typed text, ignoring case.
 The filter is kept in the URL as the ``q`` query parameter, so a filtered view can be shared or bookmarked: ``/admin/github-projects?q=sqr-`` opens with the filter in place.
 
+The "Register a GitHub project" button opens ``/admin/github-projects/new``, which registers a project directly.
+Only the repository is required.
+The scopes on offer are the environment's configured scopes other than the ``admin:`` and ``user:`` scopes, which Gafaelfawr never grants a project, and a project may have none.
+The workflow, environment and Git ref constraints match any value when left blank, and a blank bot username is derived by Gafaelfawr as ``bot-gh-<owner>-<repo>``.
+"Requested by" starts as ``gafaelfawr:`` followed by your username and can be changed or cleared.
+The maximum token lifetime is one of 15 minutes, 30 minutes, 1 hour (the default), 2 hours and 6 hours, or a custom number of minutes or hours; Gafaelfawr refuses a lifetime above the limit set by ``config.githubTokenExchange.maxLifetime`` in its Helm values (six hours by default), and the form shows that refusal on the lifetime field.
+
 Each project's actions menu disables or enables it and deletes it.
 Disabling and deleting both revoke the tokens Gafaelfawr has already issued for the project, so each asks for confirmation first; a disabled project can be enabled again, a deleted one cannot.
 Enabling takes effect at once, without a confirmation, unless the project's constraints now overlap those of another enabled project for the same repository: Gafaelfawr then refuses, and its message is shown in the project's row.

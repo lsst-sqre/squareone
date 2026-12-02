@@ -35,6 +35,9 @@ import {
   mockGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
 
+import { parseIsoDuration } from '../githubProjects/lifetime';
+import { derivedBotUsername } from '../githubProjects/validation';
+
 /**
  * A rule violation, carrying what Gafaelfawr would answer with.
  *
@@ -83,27 +86,6 @@ export const DEV_GITHUB_MAX_LIFETIME_SECONDS = 6 * 60 * 60;
 
 /** Gafaelfawr's `GITHUB_PROJECT_DEFAULT_LIFETIME` (one hour), in seconds. */
 export const DEV_GITHUB_DEFAULT_LIFETIME_SECONDS = 60 * 60;
-
-const ISO_DURATION_PATTERN =
-  /^P(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/;
-
-/**
- * Parse an ISO 8601 duration into seconds, or return null if it is not one.
- *
- * Accepts what Pydantic accepts for a `timedelta`, counting a year as 365 days
- * and a month as 30, as Pydantic does. A bare `P` or `PT` names no duration.
- */
-export function parseIsoDuration(value: string): number | null {
-  const match = ISO_DURATION_PATTERN.exec(value);
-  if (!match || value === 'P' || value.endsWith('T')) {
-    return null;
-  }
-  const [years, months, weeks, days, hours, minutes, seconds] = match
-    .slice(1)
-    .map((part) => (part === undefined ? 0 : Number(part)));
-  const totalDays = years * 365 + months * 30 + weeks * 7 + days;
-  return totalDays * 86400 + hours * 3600 + minutes * 60 + seconds;
-}
 
 /**
  * Format seconds as an ISO 8601 duration, as Pydantic serializes a
@@ -192,9 +174,9 @@ export function resolveMaxLifetime(seconds: number | null | undefined): string {
  * `admin:` scopes, and the `user:` scopes, which would let a minted token
  * outlive the project's maximum lifetime.
  *
- * Unlike Gafaelfawr, the mock does not refuse scopes it does not know: the dev
- * login-info scope list is short and does not include every scope the seeded
- * projects carry.
+ * Unlike Gafaelfawr, the mock does not refuse scopes it does not know, so a
+ * project can carry a scope missing from the dev login-info scope list
+ * (`devScopes.ts`).
  *
  * @throws DevGitHubApiError 422 `invalid_scopes`
  */
@@ -231,11 +213,7 @@ export function normalizeScopes(scopes: string[]): string[] {
  *   valid username (in practice, longer than 64 characters)
  */
 export function deriveGitHubBotUsername(repository: string): string {
-  const slug = repository
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  const derived = `bot-gh-${slug}`;
+  const derived = derivedBotUsername(repository);
   if (derived.length > 64 || !GITHUB_BOT_USERNAME_PATTERN.test(derived)) {
     throw new DevGitHubApiError(
       422,

@@ -13,6 +13,15 @@ export type ScopeSelectorProps = {
   onChange: (scopes: string[]) => void;
   disabled?: boolean;
   name: string;
+  /** The group's legend. Defaults to "Token scopes". */
+  legend?: string;
+  /** Help text beneath the legend. */
+  description?: string;
+  /**
+   * Whether at least one scope must be chosen, which marks the legend as
+   * required. Defaults to true; the caller still enforces it.
+   */
+  required?: boolean;
 };
 
 export default function ScopeSelector({
@@ -21,6 +30,9 @@ export default function ScopeSelector({
   onChange,
   disabled,
   name,
+  legend = 'Token scopes',
+  description = 'Select the permissions this token should have.',
+  required = true,
 }: ScopeSelectorProps) {
   const handleScopeChange = (scopeName: string, checked: boolean) => {
     if (checked) {
@@ -33,9 +45,9 @@ export default function ScopeSelector({
   return (
     <div className={styles.container}>
       <CheckboxGroup
-        legend="Token scopes"
-        description="Select the permissions this token should have."
-        required
+        legend={legend}
+        description={description}
+        required={required}
       >
         <div className={styles.scopeGrid}>
           {scopes.map((scope) => (

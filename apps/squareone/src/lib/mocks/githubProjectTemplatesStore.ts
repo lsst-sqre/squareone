@@ -23,6 +23,7 @@ import {
   mockGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
 
+import { parseIsoDuration } from '../githubProjects/lifetime';
 import {
   checkRepositoryAllowedByTemplate,
   DevGitHubApiError,
@@ -32,7 +33,6 @@ import {
   lookupDevGitHubOwner,
   lookupDevGitHubRepository,
   normalizeScopes,
-  parseIsoDuration,
   resolveMaxLifetime,
   validateGitHubProjectScopes,
 } from './githubProjectRules';

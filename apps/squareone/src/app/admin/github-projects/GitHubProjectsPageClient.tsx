@@ -6,6 +6,7 @@ import {
   useGitHubProjects,
 } from '@lsst-sqre/gafaelfawr-client';
 import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
+import Link from 'next/link';
 
 import GitHubProjectsTable from '../../../components/GitHubProjectsTable';
 import { Lede } from '../../../components/Typography';
@@ -18,6 +19,9 @@ import styles from './GitHubProjectsPageClient.module.css';
 /** Gafaelfawr's guide to GitHub Actions token exchange. */
 const GITHUB_ACTIONS_GUIDE_URL =
   'https://gafaelfawr.lsst.io/user-guide/github-actions.html';
+
+/** The page that registers a project directly. */
+const NEW_PROJECT_URL = '/admin/github-projects/new';
 
 /**
  * No server-side filters: the listing loads every project and the repository
@@ -61,6 +65,9 @@ export default function GitHubProjectsPageClient() {
   const { disableProject, enableProject, deleteProject } =
     useGitHubProjectActions(repertoireUrl);
 
+  const isForbidden =
+    Boolean(error) && toGafaelfawrErrorInfo(error).status === 403;
+
   let body: React.ReactNode;
   if (isLoading) {
     body = <div className={styles.state}>Loading GitHub projects…</div>;
@@ -73,7 +80,7 @@ export default function GitHubProjectsPageClient() {
         this environment.
       </Note>
     );
-  } else if (error && toGafaelfawrErrorInfo(error).status === 403) {
+  } else if (isForbidden) {
     body = (
       <Note type="warning">
         Gafaelfawr refused this request: your account does not hold the{' '}
@@ -127,6 +134,16 @@ export default function GitHubProjectsPageClient() {
         <a href={GITHUB_ACTIONS_GUIDE_URL}>GitHub Actions token exchange</a> for
         how a workflow requests a token.
       </p>
+
+      {/* Registering cannot succeed where Gafaelfawr has no token exchange or
+          refuses the admin, so the button is offered only elsewhere. */}
+      {!isNotConfigured && !isForbidden && (
+        <div className={styles.toolbar}>
+          <Button as={Link} href={NEW_PROJECT_URL}>
+            Register a GitHub project
+          </Button>
+        </div>
+      )}
 
       {body}
     </div>

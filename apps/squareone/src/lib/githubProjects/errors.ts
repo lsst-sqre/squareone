@@ -21,31 +21,124 @@ export const GITHUB_PROJECT_GONE_MESSAGE =
   'This GitHub project no longer exists. It may have been deleted by another administrator.';
 
 /**
+ * What a 502 `github_unavailable` means: Gafaelfawr's lookup of the
+ * repository (or a template's owner) on GitHub failed before anything was
+ * written.
+ */
+export const GITHUB_UNAVAILABLE_MESSAGE =
+  'Gafaelfawr could not reach GitHub to look up the repository, so nothing was changed. Try again in a few minutes.';
+
+/** What the GitHub projects API's 403 means, naming the scope it requires. */
+const FORBIDDEN_MESSAGE = `Gafaelfawr refused this request: your account does not hold the ${GITHUB_PROJECTS_API_SCOPE} scope that the GitHub projects API requires. Contact your administrator to request it.`;
+
+/** A failed GitHub project request, described for the page that made it. */
+export type GitHubProjectFailure = {
+  /** The sentence to show */
+  message: string;
+  /**
+   * The request field the failure is about, from the `loc` of Gafaelfawr's
+   * `ErrorModel` (`['body', 'max_lifetime']` names `max_lifetime`), or null
+   * when it concerns the request as a whole
+   */
+  field: string | null;
+  /**
+   * Whether sending the same request again can succeed: true for a failure
+   * upstream (GitHub unavailable, a 5xx, a network error), false for one the
+   * admin has to change something to fix
+   */
+  retryable: boolean;
+};
+
+export type DescribeGitHubProjectFailureOptions = {
+  /**
+   * What a 404 means at this call site. On the collection routes it means
+   * token exchange is not enabled in the environment; on a per-project route
+   * it means the project is gone. Neither is derivable from the response.
+   */
+  notFound: string;
+};
+
+/** The request field a Gafaelfawr `loc` names, if it names one. */
+function bodyField(loc: (string | number)[] | null | undefined): string | null {
+  if (loc?.[0] !== 'body' || typeof loc[1] !== 'string') {
+    return null;
+  }
+  return loc[1];
+}
+
+/**
+ * Turn a failed GitHub project request into what the page should show: the
+ * sentence, the form field it belongs on, and whether a retry can help.
+ *
+ * Gafaelfawr's own message already says what is wrong with a 409 (an overlap
+ * with another project, which it names, or a derived username in use) and a
+ * 422 (an unknown repository, a reserved scope, a lifetime over the cap), so
+ * those pass through, on the field their `loc` names. The exceptions are the
+ * statuses whose message is not actionable on its own: a 403 is really "you
+ * are missing the scope the API requires", a 404 depends on the route, and a
+ * 502 `github_unavailable` needs to say that nothing was changed.
+ *
+ * @param error - Anything thrown by a client function or mutation hook
+ * @param options - Call-site copy, currently just the 404 sentence
+ */
+export function describeGitHubProjectFailure(
+  error: unknown,
+  { notFound }: DescribeGitHubProjectFailureOptions
+): GitHubProjectFailure {
+  const { status, message, errorType, loc } = toGafaelfawrErrorInfo(error);
+
+  if (status === 403) {
+    return { message: FORBIDDEN_MESSAGE, field: null, retryable: false };
+  }
+  if (status === 404) {
+    return { message: notFound, field: null, retryable: false };
+  }
+  if (status === 502 && errorType === 'github_unavailable') {
+    return {
+      message: GITHUB_UNAVAILABLE_MESSAGE,
+      field: null,
+      retryable: true,
+    };
+  }
+  return {
+    message,
+    field: bodyField(loc),
+    // Status 0 is a request that never reached Gafaelfawr.
+    retryable: status === 0 || status >= 500,
+  };
+}
+
+/**
+ * A {@link GitHubProjectFailure} thrown from a form's submit handler, so the
+ * form can put the message on its field and offer a retry when one can help.
+ */
+export class GitHubProjectFailureError extends Error {
+  readonly field: string | null;
+  readonly retryable: boolean;
+
+  constructor({ message, field, retryable }: GitHubProjectFailure) {
+    super(message);
+    this.name = 'GitHubProjectFailureError';
+    this.field = field;
+    this.retryable = retryable;
+  }
+}
+
+/**
  * Turn a failed disable, enable or delete of a GitHub project into the
  * sentence to show where the admin acted: in the confirmation, or in the
  * project's row.
  *
- * Gafaelfawr's own message already says what went wrong for most failures,
- * above all the 409 for enabling a project whose constraints overlap another
- * enabled project's, which names that project, so it passes through verbatim.
- * The exceptions are the statuses whose message is not actionable on its
- * own: a 403, which is really "you are missing the scope the API requires",
- * and a 404, which on these routes means the project was deleted in the
- * meantime.
+ * As {@link describeGitHubProjectFailure}, with a 404 meaning the project was
+ * deleted in the meantime. Gafaelfawr's message for the 409 refusing to
+ * enable a project whose constraints overlap another enabled project's names
+ * that project, so it passes through verbatim.
  *
  * @param error - Anything thrown by a client function or mutation hook
  * @returns A sentence to render inline
  */
 export function describeGitHubProjectActionFailure(error: unknown): string {
-  const { status, message } = toGafaelfawrErrorInfo(error);
-
-  if (status === 403) {
-    return `Gafaelfawr refused this request: your account does not hold the ${GITHUB_PROJECTS_API_SCOPE} scope that the GitHub projects API requires. Contact your administrator to request it.`;
-  }
-
-  if (status === 404) {
-    return GITHUB_PROJECT_GONE_MESSAGE;
-  }
-
-  return message;
+  return describeGitHubProjectFailure(error, {
+    notFound: GITHUB_PROJECT_GONE_MESSAGE,
+  }).message;
 }
