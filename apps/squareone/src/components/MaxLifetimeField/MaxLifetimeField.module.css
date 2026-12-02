@@ -1,0 +1,12 @@
+/* MaxLifetimeField: preset select, plus a number and unit for Custom */
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rsd-space-2x, 0.75rem);
+}
+
+.amount {
+  width: 8rem;
+}

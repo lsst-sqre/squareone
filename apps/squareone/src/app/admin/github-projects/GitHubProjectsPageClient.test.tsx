@@ -158,6 +158,58 @@ describe('GitHubProjectsPageClient', () => {
     );
   });
 
+  test('links to the page that registers a project', () => {
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+
+    expect(
+      screen.getByRole('link', { name: 'Register a GitHub project' })
+    ).toHaveAttribute('href', '/admin/github-projects/new');
+  });
+
+  test('offers to register the first project when none are registered', () => {
+    vi.mocked(useGitHubProjects).mockReturnValue(mockQuery({ projects: [] }));
+
+    render(<GitHubProjectsPageClient />);
+
+    expect(
+      screen.getByRole('link', { name: 'Register a GitHub project' })
+    ).toBeInTheDocument();
+  });
+
+  test('offers no registration where registering could not succeed', () => {
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({
+        projects: undefined,
+        error: new GafaelfawrError('Not Found', 404),
+        isNotConfigured: true,
+      })
+    );
+
+    const { unmount } = render(<GitHubProjectsPageClient />);
+    expect(
+      screen.queryByRole('link', { name: 'Register a GitHub project' })
+    ).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({
+        projects: undefined,
+        error: new GafaelfawrError(
+          'Token does not have required scope admin:token',
+          403
+        ),
+      })
+    );
+    render(<GitHubProjectsPageClient />);
+    expect(
+      screen.queryByRole('link', { name: 'Register a GitHub project' })
+    ).not.toBeInTheDocument();
+  });
+
   test('shows a loading state before the listing resolves', () => {
     vi.mocked(useGitHubProjects).mockReturnValue(
       mockQuery({ projects: undefined, isLoading: true, isPending: true })

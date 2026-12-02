@@ -26,4 +26,8 @@ export const AVAILABLE_SCOPES: Scope[] = [
   { name: 'exec:notebook', description: 'Run notebooks in Nublado' },
   { name: 'read:image', description: 'Read images from the archive' },
   { name: 'exec:portal', description: 'Use the Firefly portal' },
+  // Scopes the seeded GitHub projects and the `technote` template carry, so
+  // the GitHub project form offers them.
+  { name: 'exec:linkcheck', description: 'Check documentation links' },
+  { name: 'write:docverse', description: 'Publish documentation to Docverse' },
 ];

@@ -1,5 +1,9 @@
 /* GitHubProjectsPageClient: listing states around the GitHub projects table */
 
+.toolbar {
+  margin-bottom: var(--sqo-space-lg);
+}
+
 .state {
   display: flex;
   flex-direction: column;

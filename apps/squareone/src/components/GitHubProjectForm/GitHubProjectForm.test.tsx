@@ -1,0 +1,316 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, test, vi } from 'vitest';
+
+import { GitHubProjectFailureError } from '../../lib/githubProjects/errors';
+import GitHubProjectForm, {
+  type GitHubProjectFormProps,
+} from './GitHubProjectForm';
+
+const scopes = [
+  { name: 'exec:linkcheck', description: 'Check documentation links' },
+  { name: 'write:docverse', description: 'Publish documentation' },
+];
+
+function renderForm(props: Partial<GitHubProjectFormProps> = {}) {
+  const onSubmit = vi.fn<GitHubProjectFormProps['onSubmit']>(async () => {});
+  render(
+    <GitHubProjectForm
+      availableScopes={scopes}
+      onSubmit={onSubmit}
+      {...props}
+    />
+  );
+  return { onSubmit: (props.onSubmit as typeof onSubmit) ?? onSubmit };
+}
+
+function field(name: RegExp) {
+  return screen.getByRole('textbox', { name });
+}
+
+async function register() {
+  await userEvent.click(
+    screen.getByRole('button', { name: /register project/i })
+  );
+}
+
+describe('GitHubProjectForm', () => {
+  test('renders the registration fields', () => {
+    renderForm();
+
+    expect(field(/^repository/i)).toBeInTheDocument();
+    expect(field(/^description/i)).toBeInTheDocument();
+    expect(field(/^requested by/i)).toBeInTheDocument();
+    expect(field(/^bot username/i)).toBeInTheDocument();
+    expect(field(/^workflow/i)).toBeInTheDocument();
+    expect(field(/^environment/i)).toBeInTheDocument();
+    expect(field(/^ref/i)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /^scopes/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('combobox', { name: /maximum lifetime/i })
+    ).toHaveTextContent('1 hour');
+  });
+
+  test('says that unset constraints match anything', () => {
+    renderForm();
+
+    expect(
+      screen.getByText(/leave a constraint blank to match any/i)
+    ).toBeInTheDocument();
+  });
+
+  test('submits a repository and scopes alone', async () => {
+    const { onSubmit } = renderForm();
+
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: /exec:linkcheck/ })
+    );
+    await register();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      repository: 'lsst-sqre/sqr-120',
+      scopes: ['exec:linkcheck'],
+      max_lifetime: { type: 'preset', seconds: 3600 },
+      username: '',
+      workflow: '',
+    });
+  });
+
+  test('allows a project without scopes', async () => {
+    const { onSubmit } = renderForm();
+
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    await register();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].scopes).toEqual([]);
+  });
+
+  test('starts requested-by from the default and submits its edits', async () => {
+    const { onSubmit } = renderForm({
+      defaultValues: { requested_by: 'gafaelfawr:vera' },
+    });
+
+    const requestedBy = field(/^requested by/i);
+    expect(requestedBy).toHaveValue('gafaelfawr:vera');
+
+    await userEvent.clear(requestedBy);
+    await userEvent.type(requestedBy, 'slack:U024BE7LH');
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    await register();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].requested_by).toBe('slack:U024BE7LH');
+  });
+
+  test('submits a cleared requested-by as blank', async () => {
+    const { onSubmit } = renderForm({
+      defaultValues: { requested_by: 'gafaelfawr:vera' },
+    });
+
+    await userEvent.clear(field(/^requested by/i));
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    await register();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].requested_by).toBe('');
+  });
+
+  test.each([
+    [/^repository/i, 'sqr-120', /^Repository must be a GitHub repository/],
+    [/^bot username/i, 'bot-docs', /must start with "bot-gh-"/],
+    [/^workflow/i, 'ci.yaml', /^Workflow must be/],
+    [/^ref/i, 'main', /must start with refs\//],
+  ])(
+    'catches an invalid %s before sending anything',
+    async (name, value, message) => {
+      const { onSubmit } = renderForm();
+
+      if (!name.test('Repository')) {
+        await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      }
+      await userEvent.type(field(name), value);
+      await register();
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(onSubmit).not.toHaveBeenCalled();
+    }
+  );
+
+  test('requires a repository', async () => {
+    const { onSubmit } = renderForm();
+
+    await register();
+
+    expect(
+      await screen.findByText(/repository is required/i)
+    ).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('catches a blank custom lifetime before sending anything', async () => {
+    const { onSubmit } = renderForm({
+      defaultValues: {
+        repository: 'lsst-sqre/sqr-120',
+        max_lifetime: { type: 'custom', amount: '', unit: 'hours' },
+      },
+    });
+
+    await register();
+
+    expect(
+      await screen.findByText(/enter the maximum lifetime in hours/i)
+    ).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('names the bot username Gafaelfawr derives for the repository', async () => {
+    renderForm();
+
+    expect(screen.getByText(/bot-gh-<owner>-<repo>/)).toBeInTheDocument();
+
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/SQR-120');
+
+    expect(
+      await screen.findByText(/bot-gh-lsst-sqre-sqr-120/)
+    ).toBeInTheDocument();
+  });
+
+  test('opens the identity section to show an invalid UID', async () => {
+    const { onSubmit } = renderForm({
+      defaultValues: { repository: 'lsst-sqre/sqr-120' },
+    });
+
+    await userEvent.click(screen.getByText(/token identity/i));
+    await userEvent.type(field(/^uid/i), 'abc');
+    // Collapse the section again: the error must still be shown.
+    await userEvent.click(screen.getByText(/token identity/i));
+    await register();
+
+    expect(
+      await screen.findByText(/uid must be a positive integer/i)
+    ).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test("shows Gafaelfawr's message on the field its loc names, keeping the input", async () => {
+    const onSubmit = vi.fn(async () => {
+      throw new GitHubProjectFailureError({
+        message: 'Constraints overlap GitHub project 3 for lsst-sqre/sqr-120',
+        field: 'repository',
+        retryable: false,
+      });
+    });
+    renderForm({ onSubmit });
+
+    await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+    await userEvent.type(field(/^environment/i), 'production');
+    await register();
+
+    const message = await screen.findByText(
+      'Constraints overlap GitHub project 3 for lsst-sqre/sqr-120'
+    );
+    expect(field(/^repository/i)).toHaveAccessibleDescription(
+      expect.stringContaining('Constraints overlap')
+    );
+    expect(message).toBeInTheDocument();
+    expect(field(/^repository/i)).toHaveValue('lsst-sqre/sqr-120');
+    expect(field(/^environment/i)).toHaveValue('production');
+    expect(
+      screen.queryByRole('button', { name: /try again/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('shows an over-cap lifetime on the lifetime field', async () => {
+    const onSubmit = vi.fn(async () => {
+      throw new GitHubProjectFailureError({
+        message: 'max_lifetime must be at most 21600s',
+        field: 'max_lifetime',
+        retryable: false,
+      });
+    });
+    renderForm({
+      onSubmit,
+      defaultValues: {
+        repository: 'lsst-sqre/sqr-120',
+        max_lifetime: { type: 'custom', amount: '12', unit: 'hours' },
+      },
+    });
+
+    await register();
+
+    await screen.findByText('max_lifetime must be at most 21600s');
+    expect(
+      screen.getByRole('textbox', { name: /custom maximum lifetime/i })
+    ).toHaveAccessibleDescription(
+      expect.stringContaining('max_lifetime must be at most 21600s')
+    );
+  });
+
+  test('shows a failure that names no field above the form, with a retry when one can help', async () => {
+    const onSubmit = vi
+      .fn<GitHubProjectFormProps['onSubmit']>()
+      .mockRejectedValueOnce(
+        new GitHubProjectFailureError({
+          message: 'Gafaelfawr could not reach GitHub, so nothing was changed.',
+          field: null,
+          retryable: true,
+        })
+      )
+      .mockResolvedValueOnce(undefined);
+    renderForm({
+      onSubmit,
+      defaultValues: { repository: 'lsst-sqre/sqr-120' },
+    });
+
+    await register();
+
+    expect(await screen.findByText(/nothing was changed/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /try again/i }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1][0].repository).toBe('lsst-sqre/sqr-120');
+    await waitFor(() =>
+      expect(screen.queryByText(/nothing was changed/i)).not.toBeInTheDocument()
+    );
+  });
+
+  test('shows any other rejection above the form without a retry', async () => {
+    renderForm({
+      onSubmit: async () => {
+        throw new Error('Something went wrong');
+      },
+      defaultValues: { repository: 'lsst-sqre/sqr-120' },
+    });
+
+    await register();
+
+    expect(await screen.findByText('Something went wrong')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /try again/i })
+    ).not.toBeInTheDocument();
+  });
+
+  test('disables every field and the submit button', () => {
+    renderForm({ disabled: true });
+
+    expect(field(/^repository/i)).toBeDisabled();
+    expect(
+      screen.getByRole('checkbox', { name: /exec:linkcheck/ })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /register project/i })
+    ).toBeDisabled();
+  });
+
+  test('offers Cancel when given a handler', async () => {
+    const onCancel = vi.fn();
+    renderForm({ onCancel });
+
+    await userEvent.click(screen.getByRole('button', { name: /cancel/i }));
+
+    expect(onCancel).toHaveBeenCalled();
+  });
+});

@@ -3,8 +3,154 @@ import { describe, expect, test } from 'vitest';
 
 import {
   describeGitHubProjectActionFailure,
+  describeGitHubProjectFailure,
   GITHUB_PROJECTS_API_SCOPE,
+  GitHubProjectFailureError,
 } from './errors';
+
+const NOT_CONFIGURED = 'Token exchange is not enabled here.';
+
+describe('describeGitHubProjectFailure', () => {
+  test("puts a 409 overlap's message on the field its loc names", () => {
+    const error = new GafaelfawrError(
+      'Constraints overlap GitHub project 3 for lsst-sqre/sqr-120',
+      409,
+      undefined,
+      { errorType: 'github_project_overlap', loc: ['body', 'repository'] }
+    );
+
+    expect(
+      describeGitHubProjectFailure(error, { notFound: NOT_CONFIGURED })
+    ).toEqual({
+      message: 'Constraints overlap GitHub project 3 for lsst-sqre/sqr-120',
+      field: 'repository',
+      retryable: false,
+    });
+  });
+
+  test('puts an over-cap lifetime on the max_lifetime field', () => {
+    const error = new GafaelfawrError(
+      'max_lifetime must be at most 21600s',
+      422,
+      undefined,
+      { errorType: 'invalid_max_lifetime', loc: ['body', 'max_lifetime'] }
+    );
+
+    expect(
+      describeGitHubProjectFailure(error, { notFound: NOT_CONFIGURED })
+    ).toMatchObject({
+      message: 'max_lifetime must be at most 21600s',
+      field: 'max_lifetime',
+      retryable: false,
+    });
+  });
+
+  test('names the field of a nested loc', () => {
+    const error = new GafaelfawrError('Invalid group', 422, undefined, {
+      errorType: 'value_error',
+      loc: ['body', 'groups', 0, 'name'],
+    });
+
+    expect(
+      describeGitHubProjectFailure(error, { notFound: NOT_CONFIGURED }).field
+    ).toBe('groups');
+  });
+
+  test('names no field when the loc is not in the body', () => {
+    const error = new GafaelfawrError('Invalid id', 422, undefined, {
+      errorType: 'value_error',
+      loc: ['path', 'project_id'],
+    });
+
+    expect(
+      describeGitHubProjectFailure(error, { notFound: NOT_CONFIGURED }).field
+    ).toBeNull();
+  });
+
+  test('says nothing changed and offers a retry when GitHub is unavailable', () => {
+    const error = new GafaelfawrError(
+      'GitHub lookup failed, retry later',
+      502,
+      undefined,
+      { errorType: 'github_unavailable' }
+    );
+
+    const failure = describeGitHubProjectFailure(error, {
+      notFound: NOT_CONFIGURED,
+    });
+
+    expect(failure.message).toMatch(/could not reach GitHub/i);
+    expect(failure.message).toMatch(/nothing was changed/i);
+    expect(failure.field).toBeNull();
+    expect(failure.retryable).toBe(true);
+  });
+
+  test("uses the call site's sentence for a 404", () => {
+    const error = new GafaelfawrError('Not found', 404);
+
+    expect(
+      describeGitHubProjectFailure(error, { notFound: NOT_CONFIGURED })
+    ).toEqual({ message: NOT_CONFIGURED, field: null, retryable: false });
+  });
+
+  test('names the scope the API requires on a 403, without a retry', () => {
+    const failure = describeGitHubProjectFailure(
+      new GafaelfawrError('Token does not have required scope', 403),
+      { notFound: NOT_CONFIGURED }
+    );
+
+    expect(failure.message).toContain(GITHUB_PROJECTS_API_SCOPE);
+    expect(failure.retryable).toBe(false);
+  });
+
+  test('offers a retry for a server error', () => {
+    expect(
+      describeGitHubProjectFailure(
+        new GafaelfawrError('Internal Server Error', 500),
+        { notFound: NOT_CONFIGURED }
+      )
+    ).toEqual({
+      message: 'Internal Server Error',
+      field: null,
+      retryable: true,
+    });
+  });
+
+  test('offers a retry for a request that never reached Gafaelfawr', () => {
+    expect(
+      describeGitHubProjectFailure(new TypeError('Failed to fetch'), {
+        notFound: NOT_CONFIGURED,
+      })
+    ).toEqual({ message: 'Failed to fetch', field: null, retryable: true });
+  });
+
+  test('offers no retry when the session needs a new login', () => {
+    expect(
+      describeGitHubProjectFailure(
+        new GafaelfawrError(
+          'CSRF token not available. Please log in again.',
+          401
+        ),
+        { notFound: NOT_CONFIGURED }
+      ).retryable
+    ).toBe(false);
+  });
+});
+
+describe('GitHubProjectFailureError', () => {
+  test('carries the failure as an Error', () => {
+    const error = new GitHubProjectFailureError({
+      message: 'Repository not found',
+      field: 'repository',
+      retryable: false,
+    });
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Repository not found');
+    expect(error.field).toBe('repository');
+    expect(error.retryable).toBe(false);
+  });
+});
 
 describe('describeGitHubProjectActionFailure', () => {
   test("passes Gafaelfawr's own message through, as for an overlap", () => {
