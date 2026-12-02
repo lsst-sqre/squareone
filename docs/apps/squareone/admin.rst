@@ -137,7 +137,12 @@ A value that can't be parsed, such as a UID that isn't a number, is ignored and 
 
 Each project's repository links to its page, ``/admin/github-projects/<id>``, where a newly registered project also lands.
 The page shows what Gafaelfawr recorded about the project: its id, the repository (linked to GitHub), the bot username (including one Gafaelfawr derived), the repository and owner ids pinned when the repository was set, the template it was provisioned from or "Created directly", whether it is enabled, whom it was requested by, and who created and last modified it, and when.
-Beneath is the same form as for registering, filled in with the project's values.
+
+A workflow snippet follows, with a button to copy it: the GitHub Actions job fragment that obtains a token for the project, with the job's ``permissions`` (``contents: read`` and ``id-token: write``) and a step running `lsst-sqre/gafaelfawr-token-action <https://github.com/lsst-sqre/gafaelfawr-token-action>`__ with this site's ``baseUrl`` as its ``base-url`` input and the project's scopes as its ``scopes`` input (left out when the project has no scopes).
+Beneath the snippet, the page names the workflow file, GitHub environment and Git ref that the job must match, for those the project sets, and says that later steps of the job read the token as ``${{ steps.gafaelfawr.outputs.token }}``.
+For a disabled project, it warns that Gafaelfawr refuses the exchange until the project is enabled.
+
+Beneath that is the same form as for registering, filled in with the project's values.
 Saving sends Gafaelfawr only the fields you changed; a field you cleared is cleared, and clearing the bot username has Gafaelfawr derive it again from the repository.
 Changing the repository keeps the bot username unless you clear that too.
 Saving with nothing changed sends nothing.

@@ -24,9 +24,11 @@ import {
   DeleteGitHubProjectModal,
   DisableGitHubProjectModal,
 } from '../../../../components/GitHubProjectModals';
+import GitHubProjectWorkflowSnippet from '../../../../components/GitHubProjectWorkflowSnippet';
 import { useGitHubProjectActions } from '../../../../hooks/useGitHubProjectActions';
 import { useLoginInfo } from '../../../../hooks/useLoginInfo';
 import { useRepertoireUrl } from '../../../../hooks/useRepertoireUrl';
+import { useStaticConfig } from '../../../../hooks/useStaticConfig';
 import {
   describeGitHubProjectFailure,
   GITHUB_PROJECT_GONE_MESSAGE,
@@ -181,8 +183,9 @@ function ProjectEditSection({
  *
  * Holds a project's life after registration: what Gafaelfawr recorded about
  * it (the pinned repository and owner ids, the bot username it derived, who
- * created and last changed it), an edit form, disabling or enabling it, and
- * deleting it.
+ * created and last changed it), a workflow snippet that obtains a token for
+ * it against this site's base URL ({@link GitHubProjectWorkflowSnippet}), an
+ * edit form, disabling or enabling it, and deleting it.
  *
  * Editing reuses {@link GitHubProjectForm} in `edit` mode and sends a sparse
  * PATCH of the changed fields (see `ProjectEditSection`). Disabling and
@@ -207,6 +210,7 @@ export default function GitHubProjectDetailPageClient({
 }: GitHubProjectDetailPageClientProps) {
   const router = useRouter();
   const repertoireUrl = useRepertoireUrl();
+  const { baseUrl } = useStaticConfig();
   const projectId = parseGitHubProjectId(projectIdSegment);
 
   const { loginInfo, isLoading: loginLoading } = useLoginInfo();
@@ -425,6 +429,12 @@ export default function GitHubProjectDetailPageClient({
       {project.description ? <p>{project.description}</p> : null}
 
       <KeyValueList className={styles.metadata} items={metadata} />
+
+      <GitHubProjectWorkflowSnippet
+        project={project}
+        baseUrl={baseUrl}
+        className={styles.section}
+      />
 
       {loginLoading ? (
         <section className={styles.section}>
