@@ -18,6 +18,7 @@ import {
   provisionGitHubProjectMutationConfig,
   pruneGitHubProjectList,
   pruneGitHubProjectTemplateList,
+  replaceGitHubProjectInList,
   updateGitHubProjectMutationConfig,
   updateGitHubProjectTemplateMutationConfig,
 } from './mutation-options';
@@ -94,6 +95,36 @@ describe('updateGitHubProjectMutationConfig', () => {
       gafaelfawrKeys.githubProjects(BASE),
       gafaelfawrKeys.githubProject(BASE, 4),
     ]);
+  });
+});
+
+describe('replaceGitHubProjectInList', () => {
+  it('puts the updated project in place of the cached one', () => {
+    const updated = { ...mockGitHubProjects[3], enabled: true };
+
+    const replaced = replaceGitHubProjectInList(mockGitHubProjects, updated);
+
+    expect(replaced?.map((project) => project.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(replaced?.[3]).toEqual(updated);
+    expect(replaced?.[0]).toBe(mockGitHubProjects[0]);
+  });
+
+  it('leaves a listing without the project alone', () => {
+    expect(
+      replaceGitHubProjectInList(
+        mockGitHubProjects.slice(0, 2),
+        mockGitHubProjects[3]
+      )
+    ).toBeUndefined();
+  });
+
+  it('leaves data that is not a listing alone', () => {
+    expect(
+      replaceGitHubProjectInList(undefined, mockGitHubProjects[3])
+    ).toBeUndefined();
+    expect(
+      replaceGitHubProjectInList({ pages: [] }, mockGitHubProjects[3])
+    ).toBeUndefined();
   });
 });
 

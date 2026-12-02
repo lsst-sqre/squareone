@@ -3,15 +3,29 @@
 import type { GitHubProject } from '@lsst-sqre/gafaelfawr-client';
 import {
   Badge,
+  Button,
   DataTable,
   type DataTableColumnDef,
+  DropdownMenu,
+  ErrorMessage,
   TextInput,
 } from '@lsst-sqre/squared';
-import { Search } from 'lucide-react';
+import { MoreHorizontal, Search, X } from 'lucide-react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+} from 'react';
 
 import { filterProjectsByRepository } from '../../lib/githubProjects/repositoryFilter';
 import { shortenWorkflow } from '../../lib/githubProjects/workflow';
 import { formatUtcTimestamp } from '../../lib/utils/dateFormatters';
+import {
+  DeleteGitHubProjectModal,
+  DisableGitHubProjectModal,
+} from '../GitHubProjectModals';
 import { TokenScopeBadge } from '../TokenHistory/TokenScopeBadge';
 import styles from './GitHubProjectsTable.module.css';
 
@@ -25,7 +39,120 @@ export type GitHubProjectsTableProps = {
   filter: string;
   /** Called with the filter box's new value on every change. */
   onFilterChange: (filter: string) => void;
+  /**
+   * Disable a project, once the admin has confirmed its row's "Disable"
+   * action. Resolve once Gafaelfawr has disabled it, or reject with an
+   * `Error` whose message the confirmation shows, leaving the row as it was.
+   * The row shows the project disabled once `projects` says so.
+   */
+  onDisableProject?: (project: GitHubProject) => Promise<void>;
+  /**
+   * Enable a disabled project, straight from its row's "Enable" action:
+   * enabling revokes nothing, so it asks for no confirmation. Resolve once
+   * Gafaelfawr has enabled it, or reject with an `Error` (such as the 409 for
+   * a project that would overlap another enabled one) whose message the row
+   * shows.
+   */
+  onEnableProject?: (project: GitHubProject) => Promise<void>;
+  /**
+   * Delete a project, once the admin has confirmed its row's "Delete"
+   * action. Resolve once Gafaelfawr has deleted it, by which time `projects`
+   * should no longer hold it, or reject with an `Error` whose message the
+   * confirmation shows.
+   */
+  onDeleteProject?: (project: GitHubProject) => Promise<void>;
 };
+
+/** A row action that asks for confirmation first. */
+type ConfirmedAction = 'disable' | 'delete';
+
+/**
+ * A project whose row action was chosen, and its row's place among the shown
+ * rows then, so focus can move to the row that takes that place if the
+ * project is gone once the action settles.
+ */
+type ActionTarget = { project: GitHubProject; index: number };
+
+/** What the row menus can do, handed to them through {@link RowActionsContext}. */
+type RowActions = {
+  /** Ask to disable a project; `null` when the table has no disable action. */
+  requestDisable: ((project: GitHubProject) => void) | null;
+  /** Enable a project; `null` when the table has no enable action. */
+  enable: ((project: GitHubProject) => void) | null;
+  /** Ask to delete a project; `null` when the table has no delete action. */
+  requestDelete: ((project: GitHubProject) => void) | null;
+  /** The project whose enable is in flight. */
+  enablingId: number | null;
+};
+
+/**
+ * Hands the row actions to the menus. A context rather than a column argument
+ * keeps the column definitions, and so each menu, stable while the handlers
+ * change: a new cell renderer would remount every menu trigger, dropping
+ * keyboard focus from the one in use.
+ */
+const RowActionsContext = createContext<RowActions>({
+  requestDisable: null,
+  enable: null,
+  requestDelete: null,
+  enablingId: null,
+});
+
+/** The message of anything a row action's handler rejected with. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * A row's actions menu: Disable or Enable, whichever applies, and Delete. The
+ * trigger's accessible name carries the repository, since every row's icon is
+ * the same, and its `data-project-id` the project id, so focus can be moved
+ * to it.
+ */
+function ProjectActionsMenu({ project }: { project: GitHubProject }) {
+  const { requestDisable, enable, requestDelete, enablingId } =
+    useContext(RowActionsContext);
+
+  return (
+    // Not modal, so the menu leaves the page's pointer events and
+    // `aria-hidden` to the confirmation dialog its items open. A modal menu
+    // still closing (its exit animation) when a quickly confirmed dialog
+    // closes leaves `pointer-events: none` on the body, since each layer
+    // assumes the other will restore it.
+    <DropdownMenu modal={false}>
+      <DropdownMenu.Trigger asChild showChevron={false}>
+        <button
+          type="button"
+          className={styles.menuButton}
+          aria-label={`Actions for ${project.repository}`}
+          data-project-id={project.id}
+        >
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end">
+        {project.enabled && requestDisable ? (
+          <DropdownMenu.Item onSelect={() => requestDisable(project)}>
+            Disable
+          </DropdownMenu.Item>
+        ) : null}
+        {!project.enabled && enable ? (
+          <DropdownMenu.Item
+            disabled={enablingId === project.id}
+            onSelect={() => enable(project)}
+          >
+            Enable
+          </DropdownMenu.Item>
+        ) : null}
+        {requestDelete ? (
+          <DropdownMenu.Item onSelect={() => requestDelete(project)}>
+            Delete
+          </DropdownMenu.Item>
+        ) : null}
+      </DropdownMenu.Content>
+    </DropdownMenu>
+  );
+}
 
 const columns: DataTableColumnDef<GitHubProject>[] = [
   {
@@ -74,13 +201,56 @@ const columns: DataTableColumnDef<GitHubProject>[] = [
   },
 ];
 
+/** The columns plus a trailing column of row action menus. */
+const columnsWithActions: DataTableColumnDef<GitHubProject>[] = [
+  ...columns,
+  {
+    id: 'actions',
+    header: () => <span className={styles.visuallyHidden}>Actions</span>,
+    enableSorting: false,
+    meta: { align: 'right' },
+    cell: (info) => <ProjectActionsMenu project={info.row.original} />,
+  },
+];
+
+/** A failed enable, shown in the project's row until dismissed. */
+type EnableFailure = { projectId: number; message: string };
+
 /**
- * The detail row beneath a project: its description, then the scopes a
- * minted token may carry and whichever other constraints the project sets.
+ * The detail row beneath a project: a failed enable, if any, then its
+ * description, the scopes a minted token may carry and whichever other
+ * constraints the project sets.
  */
-function ProjectDetail({ project }: { project: GitHubProject }) {
+function ProjectDetail({
+  project,
+  enableFailure,
+  onDismissFailure,
+}: {
+  project: GitHubProject;
+  enableFailure: string | null;
+  onDismissFailure: () => void;
+}) {
   return (
     <div className={styles.detail}>
+      {enableFailure !== null ? (
+        <div className={styles.failure}>
+          <ErrorMessage
+            strategy="dynamic"
+            role="alert"
+            message={`Could not enable ${project.repository}: ${enableFailure}`}
+          />
+          <Button
+            type="button"
+            appearance="text"
+            tone="secondary"
+            size="sm"
+            leadingIcon={X}
+            onClick={onDismissFailure}
+          >
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
       {project.description ? (
         <p className={styles.description}>{project.description}</p>
       ) : null}
@@ -151,20 +321,201 @@ function formatCount(shown: number, total: number, filtered: boolean): string {
  * so a filtered view can be shared, and this component only narrows the rows
  * and counts them.
  *
- * Like the other admin tables, the component is driven entirely by props and
- * knows nothing about loading or failure, which the container renders in its
- * place. Its one state of its own is the empty one.
+ * With any of `onDisableProject`, `onEnableProject` and `onDeleteProject`,
+ * each row ends in an actions menu offering Disable or Enable, whichever
+ * applies, and Delete, for the handlers given. Disable and Delete revoke the
+ * project's outstanding tokens, so each opens a confirmation naming the
+ * repository (`DisableGitHubProjectModal`, `DeleteGitHubProjectModal`), and
+ * only confirming calls the handler; the dialog stays open, its buttons
+ * disabled, until that settles, and a failure is shown in it so the admin can
+ * retry or cancel. Enable acts at once, and a failure (such as an overlap with
+ * another enabled project) is shown in the project's row until dismissed, the
+ * next action, or the project being enabled or gone. Either way a failure
+ * leaves the row as it was: the rows only change when the container passes
+ * new `projects`. Once a confirmation closes, keyboard focus returns to the
+ * row's menu or, when a delete removed the row, moves to the menu of the row
+ * now in its place.
+ *
+ * Like the other admin tables, the component knows nothing about loading or
+ * failure of the listing itself, which the container renders in its place.
  */
 export default function GitHubProjectsTable({
   projects,
   filter,
   onFilterChange,
+  onDisableProject,
+  onEnableProject,
+  onDeleteProject,
 }: GitHubProjectsTableProps) {
   const filtered = filter.trim() !== '';
   const shownProjects = filterProjectsByRepository(projects, filter);
 
+  // The project whose disable or delete is being confirmed. It outlives the
+  // dialog's `open` flag so the dialog keeps naming it while it animates
+  // closed.
+  const [confirmation, setConfirmation] = useState<
+    (ActionTarget & { action: ConfirmedAction }) | null
+  >(null);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [isConfirmPending, setIsConfirmPending] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [enablingId, setEnablingId] = useState<number | null>(null);
+  const [enableFailure, setEnableFailure] = useState<EnableFailure | null>(
+    null
+  );
+
+  // A failed enable is about one disabled project, so drop it, adjusting
+  // state during render, once that project is enabled (from another tab, say)
+  // or gone.
+  if (
+    enableFailure &&
+    !projects.some(
+      (project) => project.id === enableFailure.projectId && !project.enabled
+    )
+  ) {
+    setEnableFailure(null);
+  }
+
+  // Where focus can be moved: the rows' menu triggers, found under the
+  // container, and the empty-table message.
+  const containerRef = useRef<HTMLDivElement>(null);
+  const emptyMessageRef = useRef<HTMLSpanElement>(null);
+  // The target whose row takes focus when the dialog finishes closing, set
+  // only as it is closed, so a stray close event moves nothing.
+  const focusOnCloseRef = useRef<ActionTarget | null>(null);
+
+  /** The shown rows' menu triggers, in display order. */
+  const menuTriggers = useCallback(
+    () =>
+      Array.from(
+        containerRef.current?.querySelectorAll<HTMLButtonElement>(
+          'button[data-project-id]'
+        ) ?? []
+      ),
+    []
+  );
+
+  /**
+   * Focus `target`'s menu trigger, or, once its row is gone, the trigger of
+   * the row now in its place (the last row's, when it was last), or the
+   * empty-table message when no rows are left — never the page body.
+   */
+  const focusRowMenu = (target: ActionTarget) => {
+    const triggers = menuTriggers();
+    const own = triggers.find(
+      (trigger) => trigger.dataset.projectId === String(target.project.id)
+    );
+    if (own) {
+      own.focus();
+    } else if (triggers.length > 0) {
+      triggers[Math.min(target.index, triggers.length - 1)].focus();
+    } else {
+      emptyMessageRef.current?.focus();
+    }
+  };
+
+  /** `project` with its row's place among the shown rows. */
+  const targetOf = useCallback(
+    (project: GitHubProject): ActionTarget => ({
+      project,
+      index: menuTriggers().findIndex(
+        (trigger) => trigger.dataset.projectId === String(project.id)
+      ),
+    }),
+    [menuTriggers]
+  );
+
+  const requestConfirmation = useCallback(
+    (action: ConfirmedAction, project: GitHubProject) => {
+      setEnableFailure(null);
+      setConfirmError(null);
+      setConfirmation({ action, ...targetOf(project) });
+      setIsConfirmOpen(true);
+    },
+    [targetOf]
+  );
+
+  const enable = useCallback(
+    async (project: GitHubProject) => {
+      if (!onEnableProject) return;
+      setEnableFailure(null);
+      setEnablingId(project.id);
+      try {
+        await onEnableProject(project);
+      } catch (error) {
+        setEnableFailure({ projectId: project.id, message: messageOf(error) });
+      } finally {
+        setEnablingId(null);
+      }
+    },
+    [onEnableProject]
+  );
+
+  const closeConfirm = () => {
+    focusOnCloseRef.current = confirmation;
+    setIsConfirmOpen(false);
+  };
+
+  const handleCancel = () => {
+    if (isConfirmPending) return;
+    setConfirmError(null);
+    closeConfirm();
+  };
+
+  const handleConfirm = async () => {
+    if (!confirmation) return;
+    const handler =
+      confirmation.action === 'disable' ? onDisableProject : onDeleteProject;
+    if (!handler) return;
+    setIsConfirmPending(true);
+    setConfirmError(null);
+    try {
+      await handler(confirmation.project);
+      closeConfirm();
+    } catch (error) {
+      setConfirmError(messageOf(error));
+    } finally {
+      setIsConfirmPending(false);
+    }
+  };
+
+  // The dialog has no trigger of its own to return focus to (the menu that
+  // opened it has closed), so this places it once the dialog is gone.
+  const handleCloseAutoFocus = (event: Event) => {
+    const target = focusOnCloseRef.current;
+    if (!target) return;
+    focusOnCloseRef.current = null;
+    event.preventDefault();
+    focusRowMenu(target);
+  };
+
+  // The dismiss button goes away with the failure, so focus moves to the
+  // row's menu rather than dropping to the page body.
+  const dismissEnableFailure = () => {
+    const failed = projects.find(
+      (project) => project.id === enableFailure?.projectId
+    );
+    if (failed) focusRowMenu(targetOf(failed));
+    setEnableFailure(null);
+  };
+
+  const hasActions =
+    onDisableProject !== undefined ||
+    onEnableProject !== undefined ||
+    onDeleteProject !== undefined;
+  const rowActions: RowActions = {
+    requestDisable: onDisableProject
+      ? (project) => requestConfirmation('disable', project)
+      : null,
+    enable: onEnableProject ? enable : null,
+    requestDelete: onDeleteProject
+      ? (project) => requestConfirmation('delete', project)
+      : null,
+    enablingId,
+  };
+
   return (
-    <div className={styles.container}>
+    <div ref={containerRef} className={styles.container}>
       {projects.length > 0 ? (
         <div className={styles.toolbar}>
           <TextInput
@@ -183,19 +534,58 @@ export default function GitHubProjectsTable({
         </div>
       ) : null}
 
-      <DataTable
-        columns={columns}
-        data={shownProjects}
-        initialSorting={[{ id: 'repository', desc: false }]}
-        getRowId={(project) => String(project.id)}
-        aria-label="GitHub projects"
-        emptyContent={
-          filtered
-            ? `No projects match “${filter.trim()}”.`
-            : 'No GitHub projects are registered in this environment yet.'
-        }
-        renderDetailRow={(project) => <ProjectDetail project={project} />}
-      />
+      <RowActionsContext.Provider value={rowActions}>
+        <DataTable
+          columns={hasActions ? columnsWithActions : columns}
+          data={shownProjects}
+          initialSorting={[{ id: 'repository', desc: false }]}
+          getRowId={(project) => String(project.id)}
+          aria-label="GitHub projects"
+          emptyContent={
+            // Focusable from script, so focus has somewhere to go when the
+            // last row is deleted.
+            <span ref={emptyMessageRef} tabIndex={-1}>
+              {filtered
+                ? `No projects match “${filter.trim()}”.`
+                : 'No GitHub projects are registered in this environment yet.'}
+            </span>
+          }
+          renderDetailRow={(project) => (
+            <ProjectDetail
+              project={project}
+              enableFailure={
+                enableFailure?.projectId === project.id
+                  ? enableFailure.message
+                  : null
+              }
+              onDismissFailure={dismissEnableFailure}
+            />
+          )}
+        />
+      </RowActionsContext.Provider>
+
+      {onDisableProject ? (
+        <DisableGitHubProjectModal
+          isOpen={isConfirmOpen && confirmation?.action === 'disable'}
+          repository={confirmation?.project.repository ?? ''}
+          onConfirm={handleConfirm}
+          onCancel={handleCancel}
+          isDisabling={isConfirmPending}
+          error={confirmError}
+          onCloseAutoFocus={handleCloseAutoFocus}
+        />
+      ) : null}
+      {onDeleteProject ? (
+        <DeleteGitHubProjectModal
+          isOpen={isConfirmOpen && confirmation?.action === 'delete'}
+          repository={confirmation?.project.repository ?? ''}
+          onConfirm={handleConfirm}
+          onCancel={handleCancel}
+          isDeleting={isConfirmPending}
+          error={confirmError}
+          onCloseAutoFocus={handleCloseAutoFocus}
+        />
+      ) : null}
     </div>
   );
 }

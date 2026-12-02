@@ -221,6 +221,7 @@ export {
   provisionGitHubProjectMutationConfig,
   pruneGitHubProjectList,
   pruneGitHubProjectTemplateList,
+  replaceGitHubProjectInList,
   updateGitHubProjectMutationConfig,
   updateGitHubProjectTemplateMutationConfig,
   updateOidcClientMutationConfig,

@@ -122,6 +122,10 @@ The list is sorted by repository and can be re-sorted by any column.
 The filter box narrows the list to the projects whose ``owner/name`` contains the typed text, ignoring case.
 The filter is kept in the URL as the ``q`` query parameter, so a filtered view can be shared or bookmarked: ``/admin/github-projects?q=sqr-`` opens with the filter in place.
 
+Each project's actions menu disables or enables it and deletes it.
+Disabling and deleting both revoke the tokens Gafaelfawr has already issued for the project, so each asks for confirmation first; a disabled project can be enabled again, a deleted one cannot.
+Enabling takes effect at once, without a confirmation, unless the project's constraints now overlap those of another enabled project for the same repository: Gafaelfawr then refuses, and its message is shown in the project's row.
+
 Gafaelfawr serves the API behind these pages only when ``config.githubTokenExchange.enabled`` is set in its Helm values.
 Where it is not, the page says that GitHub Actions token exchange is not enabled in this environment; set ``githubProjects: []`` to hide the pages there instead.
 Every one of Gafaelfawr's GitHub project routes requires the ``admin:token`` scope, which is why that is the page's default scope.

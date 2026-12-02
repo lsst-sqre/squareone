@@ -1,13 +1,21 @@
-import type { UseGitHubProjectsReturn } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, within } from '@testing-library/react';
+import type {
+  UseDeleteGitHubProjectReturn,
+  UseGitHubProjectsReturn,
+  UseUpdateGitHubProjectReturn,
+} from '@lsst-sqre/gafaelfawr-client';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-// Only the listing query is mocked; the error classes the page branches on and
-// the mock projects stay real.
+// Only the listing query and the row actions' mutations are mocked; the error
+// classes the page branches on and the mock projects stay real. The rows
+// changing as Gafaelfawr answers, through the real hooks, is covered in
+// `GitHubProjectsPageClient.actions.test.tsx`.
 vi.mock('@lsst-sqre/gafaelfawr-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@lsst-sqre/gafaelfawr-client')>()),
   useGitHubProjects: vi.fn(),
+  useUpdateGitHubProject: vi.fn(),
+  useDeleteGitHubProject: vi.fn(),
 }));
 
 vi.mock('../../../hooks/useRepertoireUrl', () => ({
@@ -25,7 +33,9 @@ vi.mock('next/navigation', () => ({
 import {
   GafaelfawrError,
   mockGitHubProjects,
+  useDeleteGitHubProject,
   useGitHubProjects,
+  useUpdateGitHubProject,
 } from '@lsst-sqre/gafaelfawr-client';
 import { useRepertoireUrl } from '../../../hooks/useRepertoireUrl';
 import GitHubProjectsPageClient from './GitHubProjectsPageClient';
@@ -60,11 +70,48 @@ function listedRepositories(): string[] {
     );
 }
 
+/** Mocked row-action mutations, each succeeding unless told otherwise. */
+function mockMutations() {
+  const updateGitHubProject = vi.fn<
+    UseUpdateGitHubProjectReturn['updateGitHubProject']
+  >(async (projectId, patch) => ({
+    ...(mockGitHubProjects.find((project) => project.id === projectId) ??
+      mockGitHubProjects[0]),
+    ...patch,
+    max_lifetime: 'PT1H',
+  }));
+  const deleteGitHubProject = vi.fn<
+    UseDeleteGitHubProjectReturn['deleteGitHubProject']
+  >(async () => {});
+  vi.mocked(useUpdateGitHubProject).mockReturnValue({
+    updateGitHubProject,
+    isUpdating: false,
+    error: null,
+    reset: vi.fn(),
+  });
+  vi.mocked(useDeleteGitHubProject).mockReturnValue({
+    deleteGitHubProject,
+    isDeleting: false,
+    error: null,
+    reset: vi.fn(),
+  });
+  return { updateGitHubProject, deleteGitHubProject };
+}
+
+/** Open the row actions menu of `repository` and choose `item`. */
+async function chooseAction(repository: string, item: string) {
+  await userEvent.click(
+    screen.getByRole('button', { name: `Actions for ${repository}` })
+  );
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
 describe('GitHubProjectsPageClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSearchParams = new URLSearchParams();
     window.history.replaceState(null, '', '/admin/github-projects');
+    mockMutations();
   });
 
   test('lists the registered projects', () => {
@@ -260,5 +307,169 @@ describe('GitHubProjectsPageClient', () => {
     render(<GitHubProjectsPageClient />);
 
     expect(screen.getByText(/no projects match/i)).toBeInTheDocument();
+  });
+
+  test('makes its row changes through Repertoire discovery', () => {
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+
+    expect(useUpdateGitHubProject).toHaveBeenCalledWith(
+      'https://example.org/.well-known/repertoire'
+    );
+    expect(useDeleteGitHubProject).toHaveBeenCalledWith(
+      'https://example.org/.well-known/repertoire'
+    );
+  });
+
+  test('disables a project once the admin confirms', async () => {
+    const { updateGitHubProject } = mockMutations();
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+    expect(updateGitHubProject).not.toHaveBeenCalled();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Disable project' })
+    );
+
+    expect(updateGitHubProject).toHaveBeenCalledWith(2, { enabled: false });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  test('cancelling the disable confirmation sends nothing', async () => {
+    const { updateGitHubProject } = mockMutations();
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(updateGitHubProject).not.toHaveBeenCalled();
+  });
+
+  test('shows a failed disable in the confirmation', async () => {
+    const { updateGitHubProject } = mockMutations();
+    updateGitHubProject.mockRejectedValue(
+      new GafaelfawrError('GitHub project 2 not found', 404)
+    );
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/sqr-120', 'Disable');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Disable project' })
+    );
+
+    expect(
+      await within(screen.getByRole('dialog')).findByRole('alert')
+    ).toHaveTextContent(/this github project no longer exists/i);
+  });
+
+  test('enables a disabled project without asking', async () => {
+    const { updateGitHubProject } = mockMutations();
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+
+    expect(updateGitHubProject).toHaveBeenCalledWith(4, { enabled: true });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test("shows Gafaelfawr's overlap conflict in the row when enabling", async () => {
+    const { updateGitHubProject } = mockMutations();
+    updateGitHubProject.mockRejectedValue(
+      new GafaelfawrError(
+        'Constraints overlap GitHub project 9 for lsst-sqre/old-pipeline',
+        409,
+        undefined,
+        { errorType: 'github_project_overlap', loc: ['body', 'enabled'] }
+      )
+    );
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not enable lsst-sqre/old-pipeline: Constraints overlap GitHub project 9 for lsst-sqre/old-pipeline'
+    );
+  });
+
+  test('deletes a project once the admin confirms', async () => {
+    const { deleteGitHubProject } = mockMutations();
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    expect(deleteGitHubProject).not.toHaveBeenCalled();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+
+    expect(deleteGitHubProject).toHaveBeenCalledWith(3);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  test('cancelling the delete confirmation sends nothing', async () => {
+    const { deleteGitHubProject } = mockMutations();
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(deleteGitHubProject).not.toHaveBeenCalled();
+  });
+
+  test('names the missing scope when Gafaelfawr refuses a delete', async () => {
+    const { deleteGitHubProject } = mockMutations();
+    deleteGitHubProject.mockRejectedValue(
+      new GafaelfawrError('Token does not have required scope admin:token', 403)
+    );
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: mockGitHubProjects })
+    );
+
+    render(<GitHubProjectsPageClient />);
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+
+    expect(
+      await within(screen.getByRole('dialog')).findByRole('alert')
+    ).toHaveTextContent(/does not hold the admin:token scope/);
   });
 });
