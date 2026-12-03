@@ -48,7 +48,9 @@ export type GitHubProjectsTableProps = {
    * What the table says when there are no projects at all, such as a listing
    * of one template's projects saying that none were provisioned from it.
    * Defaults to saying that no projects are registered in this environment.
-   * (A filter that rules out every project has its own message.)
+   * It is shown whatever the filter, since there is no filter box without
+   * projects. (A filter that rules out every one of the projects has its own
+   * message.)
    */
   emptyMessage?: string;
   /**
@@ -97,8 +99,8 @@ type RowActions = {
   enable: ((project: GitHubProject) => void) | null;
   /** Ask to delete a project; `null` when the table has no delete action. */
   requestDelete: ((project: GitHubProject) => void) | null;
-  /** The project whose enable is in flight. */
-  enablingId: number | null;
+  /** The ids of the projects whose enable is in flight. */
+  enablingIds: ReadonlySet<number>;
 };
 
 /**
@@ -111,7 +113,7 @@ const RowActionsContext = createContext<RowActions>({
   requestDisable: null,
   enable: null,
   requestDelete: null,
-  enablingId: null,
+  enablingIds: new Set(),
 });
 
 /** The message of anything a row action's handler rejected with. */
@@ -126,7 +128,7 @@ function messageOf(error: unknown): string {
  * `data-project-id` the project id, so focus can be moved to it.
  */
 function ProjectActionsMenu({ project }: { project: GitHubProject }) {
-  const { requestDisable, enable, requestDelete, enablingId } =
+  const { requestDisable, enable, requestDelete, enablingIds } =
     useContext(RowActionsContext);
 
   return (
@@ -157,7 +159,7 @@ function ProjectActionsMenu({ project }: { project: GitHubProject }) {
         ) : null}
         {!project.enabled && enable ? (
           <DropdownMenu.Item
-            disabled={enablingId === project.id}
+            disabled={enablingIds.has(project.id)}
             onSelect={() => enable(project)}
           >
             Enable
@@ -378,6 +380,10 @@ export default function GitHubProjectsTable({
 }: GitHubProjectsTableProps) {
   const filtered = filter.trim() !== '';
   const shownProjects = filterProjectsByRepository(projects, filter);
+  // The filter box is shown only when there are projects to filter, so only
+  // then may the empty message mention the filter: a `?q=` on a listing with
+  // none must not blame a filter the admin cannot see or clear.
+  const hasProjects = projects.length > 0;
 
   // The project whose disable or delete is being confirmed. It outlives the
   // dialog's `open` flag so the dialog keeps naming it while it animates
@@ -388,7 +394,11 @@ export default function GitHubProjectsTable({
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isConfirmPending, setIsConfirmPending] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const [enablingId, setEnablingId] = useState<number | null>(null);
+  // Each row's enable is its own request, so any number can be in flight at
+  // once; a row's Enable stays unavailable until its own request settles.
+  const [enablingIds, setEnablingIds] = useState<ReadonlySet<number>>(
+    () => new Set()
+  );
   const [enableFailure, setEnableFailure] = useState<EnableFailure | null>(
     null
   );
@@ -468,13 +478,17 @@ export default function GitHubProjectsTable({
     async (project: GitHubProject) => {
       if (!onEnableProject) return;
       setEnableFailure(null);
-      setEnablingId(project.id);
+      setEnablingIds((current) => new Set(current).add(project.id));
       try {
         await onEnableProject(project);
       } catch (error) {
         setEnableFailure({ projectId: project.id, message: messageOf(error) });
       } finally {
-        setEnablingId(null);
+        setEnablingIds((current) => {
+          const next = new Set(current);
+          next.delete(project.id);
+          return next;
+        });
       }
     },
     [onEnableProject]
@@ -540,12 +554,12 @@ export default function GitHubProjectsTable({
     requestDelete: onDeleteProject
       ? (project) => requestConfirmation('delete', project)
       : null,
-    enablingId,
+    enablingIds,
   };
 
   return (
     <div ref={containerRef} className={styles.container}>
-      {projects.length > 0 ? (
+      {hasProjects ? (
         <div className={styles.toolbar}>
           <TextInput
             className={styles.filter}
@@ -574,7 +588,7 @@ export default function GitHubProjectsTable({
             // Focusable from script, so focus has somewhere to go when the
             // last row is deleted.
             <span ref={emptyMessageRef} tabIndex={-1}>
-              {filtered
+              {hasProjects && filtered
                 ? `No projects match “${filter.trim()}”.`
                 : emptyMessage}
             </span>

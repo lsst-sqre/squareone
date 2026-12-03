@@ -1,5 +1,5 @@
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 /** The URL query parameter that holds the repository filter. */
 export const REPOSITORY_FILTER_PARAM = 'q';
@@ -10,6 +10,19 @@ type UseRepositoryFilterParamReturn = {
   /** Set the filter, and replace the URL's `q` parameter to match. */
   setFilter: (filter: string) => void;
 };
+
+/** The `q` value a filter is written as: '' (no parameter) when blank. */
+function toParam(filter: string): string {
+  return filter.trim() === '' ? '' : filter;
+}
+
+/** The `q` value in the address bar, which the History API updates at once. */
+function addressBarFilter(): string {
+  return (
+    new URLSearchParams(window.location.search).get(REPOSITORY_FILTER_PARAM) ??
+    ''
+  );
+}
 
 /**
  * Keep the GitHub projects listings' repository filter in the URL, as `?q=`,
@@ -25,10 +38,12 @@ type UseRepositoryFilterParamReturn = {
  *
  * The filter also follows the URL when it changes from outside, such as the
  * sidebar's link to the bare listing while a filter is in place. Since
- * `useSearchParams` can trail the writes, the values written but not yet seen
- * there are tracked, oldest first: the URL reaching one of them is the hook's
- * own write catching up (as are the older ones it superseded), and anything
- * else is a change from outside.
+ * `useSearchParams` can trail the writes, it is checked against the address
+ * bar, which every write (the hook's own, and a navigation's, which Next.js
+ * makes before running effects) has already reached. While the two differ,
+ * `useSearchParams` is still catching up and is ignored; once they agree, a
+ * `q` that the filter would not be written as is a change from outside, and
+ * the filter takes it.
  *
  * Uses the App Router's `usePathname` and `useSearchParams`, so the caller
  * must sit under a `<Suspense>` boundary.
@@ -39,19 +54,12 @@ export default function useRepositoryFilterParam(): UseRepositoryFilterParamRetu
   const urlFilter = searchParams.get(REPOSITORY_FILTER_PARAM) ?? '';
 
   const [filter, setFilterState] = useState(urlFilter);
-  // The `q` values written to the URL that `useSearchParams` has not shown
-  // yet, oldest first ('' for a dropped parameter).
-  const unseenWritesRef = useRef<string[]>([]);
 
   useEffect(() => {
-    const unseen = unseenWritesRef.current;
-    const reached = unseen.indexOf(urlFilter);
-    if (reached !== -1) {
-      unseenWritesRef.current = unseen.slice(reached + 1);
-      return;
-    }
-    unseenWritesRef.current = [];
-    setFilterState(urlFilter);
+    if (urlFilter !== addressBarFilter()) return;
+    setFilterState((current) =>
+      toParam(current) === urlFilter ? current : urlFilter
+    );
   }, [urlFilter]);
 
   const setFilter = useCallback(
@@ -62,7 +70,7 @@ export default function useRepositoryFilterParam(): UseRepositoryFilterParamRetu
       // once, rather than on `useSearchParams`, which can trail it.
       const params = new URLSearchParams(window.location.search);
       const current = params.get(REPOSITORY_FILTER_PARAM) ?? '';
-      const next = value.trim() === '' ? '' : value;
+      const next = toParam(value);
       if (next === current) return;
 
       if (next) {
@@ -70,7 +78,6 @@ export default function useRepositoryFilterParam(): UseRepositoryFilterParamRetu
       } else {
         params.delete(REPOSITORY_FILTER_PARAM);
       }
-      unseenWritesRef.current = [...unseenWritesRef.current, next];
       const query = params.toString();
       window.history.replaceState(
         null,

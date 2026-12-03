@@ -25,8 +25,26 @@ describe('useRepositoryFilterParam', () => {
     replaceState.mockRestore();
   });
 
-  /** Point the mocked `useSearchParams` at `query` and re-render. */
+  /**
+   * Point the mocked `useSearchParams` at `query` and re-render, as Next.js
+   * does when it folds the hook's earlier writes in: the address bar,
+   * which the History API updates at once, is already ahead of it.
+   */
+  function catchUp(query: string, rerender: () => void) {
+    mockSearchParams = new URLSearchParams(query);
+    rerender();
+  }
+
+  /**
+   * Navigate to the listing with `query` from outside the hook, such as by a
+   * link or Back: the address bar and `useSearchParams` both move to it.
+   */
   function navigate(query: string, rerender: () => void) {
+    window.history.pushState(
+      null,
+      '',
+      query ? `/admin/github-projects?${query}` : '/admin/github-projects'
+    );
     mockSearchParams = new URLSearchParams(query);
     rerender();
   }
@@ -109,11 +127,11 @@ describe('useRepositoryFilterParam', () => {
     act(() => result.current.setFilter('p'));
     act(() => result.current.setFilter('ph'));
     // The URL reaches the first keystroke only after the second was typed.
-    navigate('q=p', rerender);
+    catchUp('q=p', rerender);
 
     expect(result.current.filter).toBe('ph');
 
-    navigate('q=ph', rerender);
+    catchUp('q=ph', rerender);
 
     expect(result.current.filter).toBe('ph');
   });
@@ -125,9 +143,57 @@ describe('useRepositoryFilterParam', () => {
     const { result, rerender } = renderHook(() => useRepositoryFilterParam());
 
     act(() => result.current.setFilter('phalanx'));
-    navigate('q=phalanx', rerender);
+    catchUp('q=phalanx', rerender);
     navigate('', rerender);
 
     expect(result.current.filter).toBe('');
+  });
+
+  /**
+   * Type `a`, clear the box and type `a` again, with `useSearchParams`
+   * showing only the last of the three writes.
+   */
+  function writeRepeatedValue(
+    result: { current: ReturnType<typeof useRepositoryFilterParam> },
+    rerender: () => void
+  ) {
+    act(() => result.current.setFilter('a'));
+    act(() => result.current.setFilter(''));
+    act(() => result.current.setFilter('a'));
+    catchUp('q=a', rerender);
+  }
+
+  test('keeps the typed filter while the URL steps through writes that repeat a value', () => {
+    const { result, rerender } = renderHook(() => useRepositoryFilterParam());
+
+    act(() => result.current.setFilter('a'));
+    act(() => result.current.setFilter(''));
+    act(() => result.current.setFilter('a'));
+    // `useSearchParams` shows each write in turn, well after it was made.
+    catchUp('q=a', rerender);
+    expect(result.current.filter).toBe('a');
+    catchUp('', rerender);
+    expect(result.current.filter).toBe('a');
+    catchUp('q=a', rerender);
+
+    expect(result.current.filter).toBe('a');
+  });
+
+  test('follows a link to the bare listing after writes that repeat a value', () => {
+    const { result, rerender } = renderHook(() => useRepositoryFilterParam());
+    writeRepeatedValue(result, rerender);
+
+    navigate('', rerender);
+
+    expect(result.current.filter).toBe('');
+  });
+
+  test('follows a link to another filter after writes that repeat a value', () => {
+    const { result, rerender } = renderHook(() => useRepositoryFilterParam());
+    writeRepeatedValue(result, rerender);
+
+    navigate('q=other', rerender);
+
+    expect(result.current.filter).toBe('other');
   });
 });

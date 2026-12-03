@@ -86,8 +86,8 @@ type RowActions = {
   enable: ((template: GitHubProjectTemplate) => void) | null;
   /** Ask to delete a template; `null` when the table has no delete action. */
   requestDelete: ((template: GitHubProjectTemplate) => void) | null;
-  /** The template whose disable or enable is in flight. */
-  changingName: string | null;
+  /** The names of the templates whose disable or enable is in flight. */
+  changingNames: ReadonlySet<string>;
 };
 
 /**
@@ -100,7 +100,7 @@ const RowActionsContext = createContext<RowActions>({
   disable: null,
   enable: null,
   requestDelete: null,
-  changingName: null,
+  changingNames: new Set(),
 });
 
 /** The message of anything a row action's handler rejected with. */
@@ -119,8 +119,9 @@ function TemplateActionsMenu({
 }: {
   template: GitHubProjectTemplate;
 }) {
-  const { disable, enable, requestDelete, changingName } =
+  const { disable, enable, requestDelete, changingNames } =
     useContext(RowActionsContext);
+  const isChanging = changingNames.has(template.name);
 
   return (
     // Not modal, so the menu leaves the page's pointer events and
@@ -143,7 +144,7 @@ function TemplateActionsMenu({
         </DropdownMenu.Item>
         {template.enabled && disable ? (
           <DropdownMenu.Item
-            disabled={changingName === template.name}
+            disabled={isChanging}
             onSelect={() => disable(template)}
           >
             Disable
@@ -151,7 +152,7 @@ function TemplateActionsMenu({
         ) : null}
         {!template.enabled && enable ? (
           <DropdownMenu.Item
-            disabled={changingName === template.name}
+            disabled={isChanging}
             onSelect={() => enable(template)}
           >
             Enable
@@ -406,7 +407,11 @@ export default function GitHubProjectTemplatesTable({
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isConfirmPending, setIsConfirmPending] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const [changingName, setChangingName] = useState<string | null>(null);
+  // Each row's disable or enable is its own request, so any number can be in
+  // flight at once; a row's item stays unavailable until its own settles.
+  const [changingNames, setChangingNames] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const [statusFailure, setStatusFailure] = useState<StatusFailure | null>(
     null
   );
@@ -490,7 +495,7 @@ export default function GitHubProjectTemplatesTable({
         action === 'disable' ? onDisableTemplate : onEnableTemplate;
       if (!handler) return;
       setStatusFailure(null);
-      setChangingName(template.name);
+      setChangingNames((current) => new Set(current).add(template.name));
       try {
         await handler(template);
       } catch (error) {
@@ -500,7 +505,11 @@ export default function GitHubProjectTemplatesTable({
           message: messageOf(error),
         });
       } finally {
-        setChangingName(null);
+        setChangingNames((current) => {
+          const next = new Set(current);
+          next.delete(template.name);
+          return next;
+        });
       }
     },
     [onDisableTemplate, onEnableTemplate]
@@ -563,7 +572,7 @@ export default function GitHubProjectTemplatesTable({
       ? (template) => changeStatus(template, 'enable')
       : null,
     requestDelete: onDeleteTemplate ? requestDelete : null,
-    changingName,
+    changingNames,
   };
 
   return (
