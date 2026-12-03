@@ -13,6 +13,7 @@ import type React from 'react';
 import { useState } from 'react';
 
 import GitHubProjectForm from '../../../../components/GitHubProjectForm';
+import GitHubProjectRefreshFailure from '../../../../components/GitHubProjectRefreshFailure';
 import ScopeList from '../../../../components/ScopeList';
 import { Lede } from '../../../../components/Typography';
 import { useLoginInfo } from '../../../../hooks/useLoginInfo';
@@ -144,7 +145,14 @@ type RegistrationProps = {
  *
  * The template is the link's `template` until the admin picks one, and is
  * resolved against the enabled templates: a name none of them has registers
- * directly, with a note saying so.
+ * directly, with a note saying so. A linked template's form waits for the
+ * templates, and so does the note on the link's dropped scopes, which apply
+ * only to a project registered directly.
+ *
+ * Only a first load of the templates that failed takes the select's place and
+ * registers directly. A later refresh that fails leaves the templates last
+ * loaded, and the choice made from them, with a warning and a reload above the
+ * select ({@link GitHubProjectRefreshFailure}).
  */
 function Registration({
   searchParams,
@@ -161,7 +169,6 @@ function Registration({
     useProvisionGitHubProject(repertoireUrl);
   const {
     templates,
-    isLoading: templatesLoading,
     error: templatesError,
     refetch: refetchTemplates,
   } = useGitHubProjectTemplates(repertoireUrl);
@@ -185,11 +192,27 @@ function Registration({
     requestedName
   );
 
+  // Only a first load that failed leaves the page without templates, and so
+  // registering directly: TanStack Query keeps the loaded templates when a
+  // refetch fails, and the choice made from them stands.
+  const templatesLoadError = templates === undefined ? templatesError : null;
+
+  // Whether the page knows if it registers directly or from a template: it
+  // does unless a template is asked for and the templates are still to come.
+  const isChoiceKnown =
+    requestedName === null ||
+    offered !== undefined ||
+    templatesLoadError !== null;
+
   const scopeOptions = githubProjectScopeOptions(loginInfo.config.scopes);
   const { seed, droppedScopes } = restrictToOfferedScopes(
     parseGitHubProjectFormParams(searchParams),
     scopeOptions
   );
+  // The link's scopes apply only to a project registered directly: a template
+  // sets its own, and the form then has no scopes field.
+  const showDroppedScopes =
+    droppedScopes.length > 0 && isChoiceKnown && template === null;
 
   const handleSubmit = async (values: GitHubProjectFormValues) => {
     let path: string;
@@ -229,9 +252,9 @@ function Registration({
   };
 
   let templateField: React.ReactNode;
-  if (templatesError) {
+  if (templatesLoadError) {
     const { message, retryable } = describeGitHubProjectFailure(
-      templatesError,
+      templatesLoadError,
       { notFound: NOT_CONFIGURED_MESSAGE }
     );
     templateField = (
@@ -258,23 +281,28 @@ function Registration({
     );
   } else {
     templateField = (
-      <TemplateField
-        offered={offered}
-        template={template}
-        onChange={setPickedName}
-        disabled={!hasAccess || isCreating || isProvisioning || isLeaving}
-      />
+      <>
+        {templatesError && (
+          <GitHubProjectRefreshFailure
+            subject="the template list"
+            error={templatesError}
+            onRetry={() => refetchTemplates()}
+            retryLabel="Reload templates"
+          />
+        )}
+        <TemplateField
+          offered={offered}
+          template={template}
+          onChange={setPickedName}
+          disabled={!hasAccess || isCreating || isProvisioning || isLeaving}
+        />
+      </>
     );
   }
 
-  // A link that names a template should open on that template's form, not
-  // flash the full form while the templates load.
-  const awaitingLinkedTemplate =
-    requestedName !== null && templatesLoading && !templatesError;
-
   return (
     <div className={styles.registration}>
-      {droppedScopes.length > 0 && (
+      {showDroppedScopes && (
         <Note type="warning">
           <p>
             This link asked for{' '}
@@ -305,7 +333,9 @@ function Registration({
 
       {templateField}
 
-      {awaitingLinkedTemplate ? (
+      {/* A link that names a template opens on that template's form, not a
+          flash of the full form while the templates load. */}
+      {!isChoiceKnown ? (
         <p>Loading the {requestedName} template…</p>
       ) : (
         <GitHubProjectForm
@@ -342,14 +372,17 @@ function Registration({
  * template applies, and provisions the project from it; the template's owner
  * and repository-pattern rules are Gafaelfawr's to apply. Choosing "None"
  * restores the full form, with what was entered in it. If the templates cannot
- * be loaded, a note says so and the page registers directly.
+ * be loaded, a note says so and the page registers directly; if a later
+ * refresh of them fails, the select keeps the templates last loaded, with a
+ * warning and a reload.
  *
  * A link can seed the form with query parameters named after the API's fields
  * ({@link parseGitHubProjectFormParams}), and preselect a template with
  * `template`; a template that is unknown or disabled falls back to direct
  * registration, with a note. A `requested_by` parameter replaces the prefill.
- * A seeded scope the form does not offer is left out and named above the form,
- * since it would otherwise be sent unseen.
+ * A seeded scope the form does not offer is left out and, when the project is
+ * registered directly, named above the form, since it would otherwise be sent
+ * unseen; a template sets the project's scopes itself.
  *
  * On success the page goes to the project's detail page; when provisioning
  * found the repository already provisioned from the template (Gafaelfawr's
