@@ -24,7 +24,7 @@ import { DeleteGitHubProjectTemplateModal } from '../../../../../components/GitH
 import GitHubProjectRefreshFailure from '../../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectTemplateForm from '../../../../../components/GitHubProjectTemplateForm';
 import { useGitHubProjectTemplateActions } from '../../../../../hooks/useGitHubProjectTemplateActions';
-import { useLoginInfo } from '../../../../../hooks/useLoginInfo';
+import { useLastLoadedLoginInfo } from '../../../../../hooks/useLastLoadedLoginInfo';
 import { useRepertoireUrl } from '../../../../../hooks/useRepertoireUrl';
 import {
   describeGitHubProjectFailure,
@@ -93,6 +93,14 @@ type TemplateEditSectionProps = {
   ) => Promise<GitHubProjectTemplate>;
   /** Whether a save is in flight. */
   isSaving: boolean;
+  /**
+   * Whether the latest refresh of login info came back without it, so the
+   * scopes offered are those last loaded and a save is refused for want of a
+   * CSRF token until login info loads again.
+   */
+  isLoginRefreshFailed: boolean;
+  /** Fetch login info again. */
+  onRetryLogin: () => void;
 };
 
 /**
@@ -106,12 +114,17 @@ type TemplateEditSectionProps = {
  * what was stored and the next save is measured from there. Keyboard focus,
  * which the remounted form drops, moves to the note saying the changes were
  * saved.
+ *
+ * A refresh of login info that came back without it is a warning above the
+ * form, with a retry; the form, and what was typed in it, stays.
  */
 function TemplateEditSection({
   template,
   availableScopes,
   onSave,
   isSaving,
+  isLoginRefreshFailed,
+  onRetryLogin,
 }: TemplateEditSectionProps) {
   const [seed, setSeed] = useState<{
     values: GitHubProjectTemplateFormValues;
@@ -166,6 +179,13 @@ function TemplateEditSection({
         Changes apply only to projects provisioned from the template afterwards.
         Projects already provisioned from it keep the settings they were given.
       </p>
+      {isLoginRefreshFailed && (
+        <GitHubProjectRefreshFailure
+          subject="the sign-in information"
+          onRetry={onRetryLogin}
+          className={styles.loginRefreshFailure}
+        />
+      )}
       <div className={styles.sectionWide} role="status">
         {outcome === 'saved' && (
           <div ref={savedNoteRef} tabIndex={-1} className={styles.savedNote}>
@@ -235,6 +255,13 @@ function TemplateEditSection({
  * warning above them and a retry ({@link GitHubProjectRefreshFailure}), and
  * only a 404, the template gone, still takes the page's place.
  *
+ * The edit form offers the scopes login info says this environment configures
+ * and saves with its CSRF token, so only login info that has loaded shows it.
+ * A first load that fails gives the form's place to a note with a retry; a
+ * later refresh that comes back without login info keeps the form, on the
+ * login info last loaded ({@link useLastLoadedLoginInfo}), under a warning
+ * with a retry. The rest of the page does not depend on login info.
+ *
  * The page sits behind the `githubProjects` page-scope gate applied by
  * `page.tsx`.
  */
@@ -245,7 +272,12 @@ export default function GitHubProjectTemplateDetailPageClient({
   const repertoireUrl = useRepertoireUrl();
   const isValidName = isGitHubProjectTemplateName(templateName);
 
-  const { loginInfo, isLoading: loginLoading } = useLoginInfo();
+  const {
+    loginInfo,
+    isLoading: loginLoading,
+    isRefreshFailed: loginRefreshFailed,
+    refetch: refetchLoginInfo,
+  } = useLastLoadedLoginInfo();
   const { updateGitHubProjectTemplate, isUpdating } =
     useUpdateGitHubProjectTemplate(repertoireUrl);
   const { disableTemplate, enableTemplate, deleteTemplate } =
@@ -508,21 +540,48 @@ export default function GitHubProjectTemplateDetailPageClient({
 
       <KeyValueList className={styles.metadata} items={metadata} />
 
-      {loginLoading ? (
-        <section className={styles.section}>
-          <h2>Edit template</h2>
-          <p>Loading…</p>
-        </section>
-      ) : (
+      {/* Without login info the form would offer none of the configured
+          scopes, describing the template's own as not configured, and its
+          save would be refused. */}
+      {loginInfo ? (
         <TemplateEditSection
           template={template}
           availableScopes={githubProjectScopeOptions(
-            loginInfo?.config.scopes ?? [],
+            loginInfo.config.scopes,
             template.scopes
           )}
           onSave={(patch) => updateGitHubProjectTemplate(template.name, patch)}
           isSaving={isUpdating}
+          isLoginRefreshFailed={loginRefreshFailed}
+          onRetryLogin={() => refetchLoginInfo()}
         />
+      ) : (
+        <section className={styles.section} aria-labelledby="edit-template">
+          <h2 id="edit-template">Edit template</h2>
+          {loginLoading ? (
+            <p>Loading…</p>
+          ) : (
+            <div className={styles.sectionWide}>
+              <Note type="warning">
+                <p>
+                  <strong>The sign-in information could not be loaded.</strong>{' '}
+                  The edit form needs it for the scopes this environment
+                  configures, and to save changes.
+                </p>
+                <div className={styles.noteActions}>
+                  <Button
+                    appearance="outline"
+                    tone="secondary"
+                    size="sm"
+                    onClick={() => refetchLoginInfo()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </Note>
+            </div>
+          )}
+        </section>
       )}
 
       <section className={styles.section} aria-labelledby="template-status">

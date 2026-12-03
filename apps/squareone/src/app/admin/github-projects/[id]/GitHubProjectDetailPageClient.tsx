@@ -27,7 +27,7 @@ import {
 import GitHubProjectRefreshFailure from '../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectWorkflowSnippet from '../../../../components/GitHubProjectWorkflowSnippet';
 import { useGitHubProjectActions } from '../../../../hooks/useGitHubProjectActions';
-import { useLoginInfo } from '../../../../hooks/useLoginInfo';
+import { useLastLoadedLoginInfo } from '../../../../hooks/useLastLoadedLoginInfo';
 import { useRepertoireUrl } from '../../../../hooks/useRepertoireUrl';
 import { useStaticConfig } from '../../../../hooks/useStaticConfig';
 import {
@@ -85,6 +85,14 @@ type ProjectEditSectionProps = {
   onSave: (patch: GitHubProjectUpdate) => Promise<GitHubProject>;
   /** Whether a save is in flight. */
   isSaving: boolean;
+  /**
+   * Whether the latest refresh of login info came back without it, so the
+   * scopes offered are those last loaded and a save is refused for want of a
+   * CSRF token until login info loads again.
+   */
+  isLoginRefreshFailed: boolean;
+  /** Fetch login info again. */
+  onRetryLogin: () => void;
 };
 
 /**
@@ -98,12 +106,17 @@ type ProjectEditSectionProps = {
  * what was stored (such as the bot username derived again for a cleared one)
  * and the next save is measured from there. Keyboard focus, which the
  * remounted form drops, moves to the note saying the changes were saved.
+ *
+ * A refresh of login info that came back without it is a warning above the
+ * form, with a retry; the form, and what was typed in it, stays.
  */
 function ProjectEditSection({
   project,
   availableScopes,
   onSave,
   isSaving,
+  isLoginRefreshFailed,
+  onRetryLogin,
 }: ProjectEditSectionProps) {
   const [seed, setSeed] = useState<{
     values: GitHubProjectFormValues;
@@ -155,6 +168,13 @@ function ProjectEditSection({
         for this project are not affected: they keep their scopes and lifetime
         until they expire. Disable the project to revoke them.
       </p>
+      {isLoginRefreshFailed && (
+        <GitHubProjectRefreshFailure
+          subject="the sign-in information"
+          onRetry={onRetryLogin}
+          className={styles.loginRefreshFailure}
+        />
+      )}
       <div className={styles.sectionWide} role="status">
         {outcome === 'saved' && (
           <div ref={savedNoteRef} tabIndex={-1} className={styles.savedNote}>
@@ -219,6 +239,13 @@ function ProjectEditSection({
  * here with `alreadyProvisioned`, and the page then says that the project
  * already existed.
  *
+ * The edit form offers the scopes login info says this environment configures
+ * and saves with its CSRF token, so only login info that has loaded shows it.
+ * A first load that fails gives the form's place to a note with a retry; a
+ * later refresh that comes back without login info keeps the form, on the
+ * login info last loaded ({@link useLastLoadedLoginInfo}), under a warning
+ * with a retry. The rest of the page does not depend on login info.
+ *
  * The page sits behind the `githubProjects` page-scope gate applied by
  * `page.tsx`.
  */
@@ -231,7 +258,12 @@ export default function GitHubProjectDetailPageClient({
   const { baseUrl } = useStaticConfig();
   const projectId = parseGitHubProjectId(projectIdSegment);
 
-  const { loginInfo, isLoading: loginLoading } = useLoginInfo();
+  const {
+    loginInfo,
+    isLoading: loginLoading,
+    isRefreshFailed: loginRefreshFailed,
+    refetch: refetchLoginInfo,
+  } = useLastLoadedLoginInfo();
   const { updateGitHubProject, isUpdating } =
     useUpdateGitHubProject(repertoireUrl);
   const { disableProject, enableProject, deleteProject } =
@@ -481,21 +513,48 @@ export default function GitHubProjectDetailPageClient({
         className={styles.section}
       />
 
-      {loginLoading ? (
-        <section className={styles.section}>
-          <h2>Edit project</h2>
-          <p>Loading…</p>
-        </section>
-      ) : (
+      {/* Without login info the form would offer none of the configured
+          scopes, describing the project's own as not configured, and its
+          save would be refused. */}
+      {loginInfo ? (
         <ProjectEditSection
           project={project}
           availableScopes={githubProjectScopeOptions(
-            loginInfo?.config.scopes ?? [],
+            loginInfo.config.scopes,
             project.scopes
           )}
           onSave={(patch) => updateGitHubProject(project.id, patch)}
           isSaving={isUpdating}
+          isLoginRefreshFailed={loginRefreshFailed}
+          onRetryLogin={() => refetchLoginInfo()}
         />
+      ) : (
+        <section className={styles.section} aria-labelledby="edit-project">
+          <h2 id="edit-project">Edit project</h2>
+          {loginLoading ? (
+            <p>Loading…</p>
+          ) : (
+            <div className={styles.sectionWide}>
+              <Note type="warning">
+                <p>
+                  <strong>The sign-in information could not be loaded.</strong>{' '}
+                  The edit form needs it for the scopes this environment
+                  configures, and to save changes.
+                </p>
+                <div className={styles.noteActions}>
+                  <Button
+                    appearance="outline"
+                    tone="secondary"
+                    size="sm"
+                    onClick={() => refetchLoginInfo()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </Note>
+            </div>
+          )}
+        </section>
       )}
 
       <section className={styles.section} aria-labelledby="project-status">
