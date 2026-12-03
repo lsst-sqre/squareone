@@ -51,17 +51,24 @@ export function isNavItemExpanded(item: NavItem, currentPath: string): boolean {
 }
 
 /**
- * Yields the items containing `currentPath`, descending into the children of
- * each containing (and so expanded) item.
+ * Yields the items that can be active for `currentPath`: each item containing
+ * the path, except an `exact` item the path only lies beneath. It descends
+ * into the children of every containing (and so expanded) item, `exact` or
+ * not.
  */
-function* containingItems(
+function* candidateItems(
   items: readonly NavItem[],
   currentPath: string
 ): Generator<NavItem> {
   for (const item of items) {
     if (!isPathWithin(currentPath, item.href)) continue;
-    yield item;
-    if (item.children) yield* containingItems(item.children, currentPath);
+    if (
+      !item.exact ||
+      pathSegments(item.href).length === pathSegments(currentPath).length
+    ) {
+      yield item;
+    }
+    if (item.children) yield* candidateItems(item.children, currentPath);
   }
 }
 
@@ -70,11 +77,12 @@ function* containingItems(
  *
  * The active item is the one whose href is the longest whole-segment prefix
  * of the current path, across every section and every shown child. A child
- * therefore wins over its parent, and a section root such as `/admin` is
- * active only on its own page whenever a deeper item covers the path.
- * Children are only considered while their parent is expanded, so the
- * resolved item is always one the sidebar renders. Returns `null` when no
- * item contains the current path.
+ * therefore wins over its parent. An `exact` item, such as the `/admin`
+ * section root, is active only on its own page: it is not the parent of the
+ * pages beside it, so a page beneath its href that no other item owns (one
+ * whose item is hidden, say) highlights nothing. Children are only
+ * considered while their parent is expanded, so the resolved item is always
+ * one the sidebar renders. Returns `null` when no item owns the current path.
  */
 export function resolveActiveNavItem(
   sections: readonly NavSection[],
@@ -84,7 +92,7 @@ export function resolveActiveNavItem(
   let bestDepth = -1;
 
   for (const section of sections) {
-    for (const item of containingItems(section.items, currentPath)) {
+    for (const item of candidateItems(section.items, currentPath)) {
       const depth = pathSegments(item.href).length;
       if (depth > bestDepth) {
         best = item;

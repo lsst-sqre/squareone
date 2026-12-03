@@ -130,7 +130,7 @@ export const SingleItem: Story = {
 
 const mockNestedSection = {
   items: [
-    { href: '/admin', label: 'Overview' },
+    { href: '/admin', label: 'Overview', exact: true },
     { href: '/admin/oidc-clients', label: 'OIDC clients' },
     {
       href: '/admin/github-projects',
@@ -221,6 +221,35 @@ export const NestedSectionCollapsed: Story = {
     await expect(
       canvas.getByRole('link', { name: 'OIDC clients' })
     ).toHaveAttribute('aria-current', 'true');
+  },
+};
+
+/**
+ * "Overview" is the `exact` section root: it is highlighted only on its own
+ * page. Here the "GitHub projects" item is hidden (as for an admin without its
+ * scopes), so on a page beneath it no item owns the path and nothing is
+ * highlighted.
+ */
+export const SectionRootWithHiddenPage: Story = {
+  args: {
+    section: {
+      items: mockNestedSection.items.filter(
+        (item) => item.href !== '/admin/github-projects'
+      ),
+    },
+    sectionIndex: 0,
+    currentPath: '/admin/github-projects/3',
+    onNavigate: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.queryByRole('link', { name: 'GitHub projects' })
+    ).not.toBeInTheDocument();
+    for (const link of canvas.getAllByRole('link')) {
+      await expect(link).not.toHaveAttribute('aria-current');
+    }
   },
 };
 

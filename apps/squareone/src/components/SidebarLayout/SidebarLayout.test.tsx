@@ -80,7 +80,7 @@ test('shows an item’s children in the mobile menu while inside the item’s se
   const sections: NavSection[] = [
     {
       items: [
-        { href: '/admin', label: 'Overview' },
+        { href: '/admin', label: 'Overview', exact: true },
         {
           href: '/admin/github-projects',
           label: 'GitHub projects',
@@ -121,7 +121,7 @@ test('hides an item’s children in the mobile menu outside the item’s section
   const sections: NavSection[] = [
     {
       items: [
-        { href: '/admin', label: 'Overview' },
+        { href: '/admin', label: 'Overview', exact: true },
         {
           href: '/admin/github-projects',
           label: 'GitHub projects',
