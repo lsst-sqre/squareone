@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
+import { GitHubProjectGoneError } from '../../lib/githubProjects/errors';
 import GitHubProjectsTable, {
   type GitHubProjectsTableProps,
 } from './GitHubProjectsTable';
@@ -362,10 +363,69 @@ function deferredEnable() {
   const finish = async (id: number) => {
     await act(async () => calls.get(id)?.resolve());
   };
-  const fail = async (id: number, message: string) => {
-    await act(async () => calls.get(id)?.reject(new Error(message)));
+  const fail = async (id: number, error: string | Error) => {
+    await act(async () =>
+      calls
+        .get(id)
+        ?.reject(typeof error === 'string' ? new Error(error) : error)
+    );
   };
   return { onEnableProject, finish, fail };
+}
+
+/** What the enable handler rejects with for a project deleted elsewhere. */
+const goneError = new GitHubProjectGoneError(
+  'This GitHub project no longer exists. It may have been deleted by another administrator.'
+);
+
+/** The mock projects with lsst-sqre/old-pipeline (id 4) gone. */
+const withoutOldPipeline = twoDisabledProjects.filter(
+  (candidate) => candidate.id !== 4
+);
+
+/**
+ * The table over {@link twoDisabledProjects}, with the enables of both
+ * disabled rows failed: lsst-sqre/old-pipeline (id 4) with `oldPipeline`, and
+ * lsst-sqre/phalanx (id 3) with a 502. `rerender` hands the table new
+ * projects, as the container does when its listing changes.
+ */
+async function renderTwoFailedEnables(
+  oldPipeline: string | Error = 'Constraints overlap GitHub project 9'
+) {
+  const { onEnableProject, fail } = deferredEnable();
+  const props = {
+    filter: '',
+    onFilterChange: vi.fn(),
+    onEnableProject,
+    onDeleteProject: vi.fn(async (_project: GitHubProject) => {}),
+  };
+  const view = render(
+    <GitHubProjectsTable projects={twoDisabledProjects} {...props} />
+  );
+  await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+  await chooseAction('lsst-sqre/phalanx', 'Enable');
+  await fail(4, oldPipeline);
+  await fail(3, 'Gafaelfawr is unavailable');
+  const rerender = (projects: GitHubProject[]) =>
+    view.rerender(<GitHubProjectsTable projects={projects} {...props} />);
+  return { onEnableProject, rerender };
+}
+
+/** The text of the failure shown in `repository`'s row, if any. */
+function rowFailureOf(repository: string): string | null {
+  return (
+    within(detailRowOf(repository)).queryByText(/^Could not enable/)
+      ?.textContent ?? null
+  );
+}
+
+/** The failures shown outside the table's rows, by their text. */
+function failuresAboveTable(): string[] {
+  const table = screen.getByRole('table');
+  return screen
+    .queryAllByText(/^Could not enable/)
+    .filter((failure) => !table.contains(failure))
+    .map((failure) => failure.textContent ?? '');
 }
 
 describe('GitHubProjectsTable row actions', () => {
@@ -566,9 +626,7 @@ describe('GitHubProjectsTable row actions', () => {
     ).not.toHaveAttribute('aria-disabled');
   });
 
-  test('shows only the later of two failed enables', async () => {
-    // One failure is shown at a time, and each action replaces it, so the
-    // second row's failure takes the place of the first's.
+  test('shows each of two failed enables in its own row', async () => {
     const { onEnableProject, fail } = deferredEnable();
     render(
       <GitHubProjectsTable
@@ -584,11 +642,148 @@ describe('GitHubProjectsTable row actions', () => {
     await fail(4, 'Constraints overlap GitHub project 9');
     await fail(3, 'Gafaelfawr is unavailable');
 
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(
+      within(detailRowOf('lsst-sqre/old-pipeline')).getByRole('alert')
+    ).toHaveTextContent(
+      'Could not enable lsst-sqre/old-pipeline: Constraints overlap GitHub project 9'
+    );
     expect(
       within(detailRowOf('lsst-sqre/phalanx')).getByRole('alert')
     ).toHaveTextContent(
       'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('dismissing one row’s failure leaves the other row’s', async () => {
+    await renderTwoFailedEnables();
+
+    await userEvent.click(
+      within(detailRowOf('lsst-sqre/old-pipeline')).getByRole('button', {
+        name: /dismiss/i,
+      })
+    );
+
+    expect(rowFailureOf('lsst-sqre/old-pipeline')).toBeNull();
+    expect(rowFailureOf('lsst-sqre/phalanx')).toBe(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('enabling a row again clears only its own failure', async () => {
+    const { onEnableProject } = await renderTwoFailedEnables();
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+
+    expect(onEnableProject).toHaveBeenCalledTimes(3);
+    expect(rowFailureOf('lsst-sqre/old-pipeline')).toBeNull();
+    expect(rowFailureOf('lsst-sqre/phalanx')).toBe(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('asking to delete a row clears only its own failure', async () => {
+    await renderTwoFailedEnables();
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Delete');
+    // Cancelled, so the rows can be read again; the failure stays cleared.
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+
+    expect(rowFailureOf('lsst-sqre/old-pipeline')).toBeNull();
+    expect(rowFailureOf('lsst-sqre/phalanx')).toBe(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('drops a row’s failure once its project is enabled elsewhere, leaving the other row’s', async () => {
+    const { rerender } = await renderTwoFailedEnables();
+
+    rerender(
+      twoDisabledProjects.map((candidate) =>
+        candidate.id === 4 ? { ...candidate, enabled: true } : candidate
+      )
+    );
+
+    expect(rowFailureOf('lsst-sqre/old-pipeline')).toBeNull();
+    expect(rowFailureOf('lsst-sqre/phalanx')).toBe(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('drops a row’s failure once its project is gone, leaving the other row’s', async () => {
+    const { rerender } = await renderTwoFailedEnables();
+
+    rerender(withoutOldPipeline);
+
+    expect(listedRepositories()).not.toContain('lsst-sqre/old-pipeline');
+    expect(failuresAboveTable()).toEqual([]);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(rowFailureOf('lsst-sqre/phalanx')).toBe(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('keeps a 404’s failure readable above the table once its row is gone', async () => {
+    const { rerender } = await renderTwoFailedEnables(goneError);
+    // Shown in its row while the row is still listed.
+    expect(rowFailureOf('lsst-sqre/old-pipeline')).toBe(
+      `Could not enable lsst-sqre/old-pipeline: ${goneError.message}`
+    );
+
+    // The listing's refetch drops the project.
+    rerender(withoutOldPipeline);
+
+    expect(listedRepositories()).not.toContain('lsst-sqre/old-pipeline');
+    expect(failuresAboveTable()).toEqual([
+      `Could not enable lsst-sqre/old-pipeline: ${goneError.message}`,
+    ]);
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(rowFailureOf('lsst-sqre/phalanx')).toBe(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  });
+
+  test('dismissing a gone row’s failure moves focus to the row now in its place', async () => {
+    const { rerender } = await renderTwoFailedEnables(goneError);
+    rerender(withoutOldPipeline);
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: /dismiss the failure for lsst-sqre\/old-pipeline/i,
+      })
+    );
+
+    expect(failuresAboveTable()).toEqual([]);
+    // lsst-sqre/old-pipeline sorted first, so lsst-sqre/phalanx takes its
+    // place.
+    expect(menuTriggerOf('lsst-sqre/phalanx')).toHaveFocus();
+  });
+
+  test('keeps a 404 on a delete in the confirmation once the row is gone', async () => {
+    const onDeleteProject = vi.fn(async () => {
+      throw goneError;
+    });
+    const props = { filter: '', onFilterChange: vi.fn(), onDeleteProject };
+    const { rerender } = render(
+      <GitHubProjectsTable projects={twoDisabledProjects} {...props} />
+    );
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('alert');
+    rerender(<GitHubProjectsTable projects={withoutOldPipeline} {...props} />);
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      goneError.message
     );
   });
 

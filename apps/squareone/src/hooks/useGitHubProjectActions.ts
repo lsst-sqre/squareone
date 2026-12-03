@@ -7,7 +7,10 @@ import {
 } from '@lsst-sqre/gafaelfawr-client';
 import { useCallback } from 'react';
 
-import { describeGitHubProjectActionFailure } from '../lib/githubProjects/errors';
+import {
+  describeGitHubProjectActionFailure,
+  toGitHubProjectActionError,
+} from '../lib/githubProjects/errors';
 
 export type GitHubProjectActions = {
   /** Disable a project, revoking its outstanding tokens. */
@@ -28,7 +31,11 @@ export type GitHubProjectActions = {
  * listing shows it without waiting for a refetch. A failure rejects with an
  * `Error` whose message is the sentence to show the admin (see
  * {@link describeGitHubProjectActionFailure}), such as Gafaelfawr's 409 for
- * enabling a project that would overlap another enabled one.
+ * enabling a project that would overlap another enabled one. A 404, the
+ * project deleted in the meantime, rejects with a
+ * {@link GitHubProjectGoneError} ({@link toGitHubProjectActionError}), so the
+ * table can keep its message readable once the listing, which the client
+ * hooks refetch on a 404, has dropped the row.
  *
  * Disabling and enabling send only `enabled`, so nothing else about the
  * project changes.
@@ -46,7 +53,10 @@ export function useGitHubProjectActions(
       try {
         await updateGitHubProject(project.id, { enabled });
       } catch (error) {
-        throw new Error(describeGitHubProjectActionFailure(error));
+        throw toGitHubProjectActionError(
+          error,
+          describeGitHubProjectActionFailure(error)
+        );
       }
     },
     [updateGitHubProject]
@@ -67,7 +77,10 @@ export function useGitHubProjectActions(
       try {
         await deleteGitHubProject(project.id);
       } catch (error) {
-        throw new Error(describeGitHubProjectActionFailure(error));
+        throw toGitHubProjectActionError(
+          error,
+          describeGitHubProjectActionFailure(error)
+        );
       }
     },
     [deleteGitHubProject]

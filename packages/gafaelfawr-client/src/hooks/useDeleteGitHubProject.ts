@@ -41,7 +41,10 @@ export type UseDeleteGitHubProjectReturn = {
  * Requires the `admin:token` scope. On success the project is dropped at once
  * from every cached listing of the deployment, which are then invalidated so
  * they refetch, and its detail entry is removed from the cache (refetching it
- * would only 404).
+ * would only 404). A 404, the project already deleted elsewhere, invalidates
+ * the listings and the detail entry instead, so a listing drops the project
+ * and a detail page shows it as not found without waiting for window focus;
+ * any other failure invalidates nothing.
  *
  * @endpoint DELETE /auth/api/v1/github/projects/{project_id}
  *
@@ -102,8 +105,21 @@ export function useDeleteGitHubProject(
       }
       setError(null);
     },
-    onError: (err) => {
-      setError(toGafaelfawrErrorInfo(err));
+    onError: (err, variables) => {
+      const info = toGafaelfawrErrorInfo(err);
+      // A 404 means the project is already gone (or token exchange is not
+      // enabled), so refetch what shows it, as on success, but without
+      // pruning or removing anything: the refetches say what is there. Any
+      // other failure leaves the project as it was.
+      if (info.status === 404) {
+        for (const key of deleteGitHubProjectMutationConfig.getNotFoundInvalidateKeys(
+          variables.baseUrl,
+          variables.projectId
+        )) {
+          queryClient.invalidateQueries({ queryKey: key });
+        }
+      }
+      setError(info);
     },
   });
 

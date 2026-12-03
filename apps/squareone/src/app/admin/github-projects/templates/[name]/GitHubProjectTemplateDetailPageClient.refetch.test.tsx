@@ -75,7 +75,9 @@ type LoginAnswer = 'ok' | 'bad-gateway';
 /**
  * Stand in for Gafaelfawr: answer login info as `login` says, which a test
  * changes between fetches, the template (`technote`, or `template`), and the
- * projects. A PATCH of the template is stored and answered with the result.
+ * projects. A PATCH of the template is stored and answered with the result,
+ * and a DELETE answered 204. Once `gone` is set, as for a template another
+ * administrator deleted, every request for the template answers 404.
  */
 function fakeGafaelfawr({
   template = technote,
@@ -88,6 +90,8 @@ function fakeGafaelfawr({
     template,
     login,
     loginRequests: 0,
+    gone: false,
+    templateRequests: 0,
     /** The bodies of the PATCHes sent, in order. */
     patches: [] as unknown[],
   };
@@ -109,11 +113,30 @@ function fakeGafaelfawr({
                 statusText: 'Bad Gateway',
               });
         }
+        if (url.pathname === TEMPLATE_PATH && method === 'GET') {
+          state.templateRequests += 1;
+        }
+        if (url.pathname === TEMPLATE_PATH && state.gone) {
+          return Response.json(
+            {
+              detail: [
+                {
+                  msg: `GitHub project template ${technote.name} not found`,
+                  type: 'not_found',
+                },
+              ],
+            },
+            { status: 404 }
+          );
+        }
         if (url.pathname === TEMPLATE_PATH && method === 'PATCH') {
           const patch = JSON.parse(String(init?.body));
           state.patches.push(patch);
           state.template = { ...state.template, ...patch };
           return Response.json(state.template);
+        }
+        if (url.pathname === TEMPLATE_PATH && method === 'DELETE') {
+          return new Response(null, { status: 204 });
         }
         if (url.pathname === TEMPLATE_PATH && method === 'GET') {
           return Response.json(state.template);
@@ -332,5 +355,74 @@ describe('GitHubProjectTemplateDetailPageClient without login info', () => {
     expect(
       screen.getByRole('checkbox', { name: /exec:linkcheck/ })
     ).not.toBeChecked();
+  });
+});
+
+describe('GitHubProjectTemplateDetailPageClient acting on a template deleted elsewhere', () => {
+  /**
+   * Load the page, then have another administrator delete the template, so
+   * the page's next change to it answers 404.
+   */
+  async function loadThenDeleteElsewhere() {
+    const gafaelfawr = fakeGafaelfawr();
+    renderPage();
+    await findHeading();
+    gafaelfawr.gone = true;
+    return gafaelfawr;
+  }
+
+  /** The page's not-found state, rather than a load failure. */
+  async function expectNotFound() {
+    expect(await screen.findByText(/template not found/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this github project template no longer exists/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/failed to load this github project template/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  }
+
+  test('shows the template as not found when a save answers 404', async () => {
+    const gafaelfawr = await loadThenDeleteElsewhere();
+    await userEvent.clear(
+      await screen.findByRole('textbox', { name: /^repository pattern/i })
+    );
+    await userEvent.type(patternField(), '^sqr-');
+    const requestsBefore = gafaelfawr.templateRequests;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await expectNotFound();
+    // The 404 refetched the template; nothing focused the window.
+    expect(gafaelfawr.templateRequests).toBe(requestsBefore + 1);
+  });
+
+  test('shows the template as not found when a disable answers 404', async () => {
+    await loadThenDeleteElsewhere();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Disable template' })
+    );
+
+    await expectNotFound();
+  });
+
+  test('shows the template as not found when a delete answers 404', async () => {
+    const gafaelfawr = await loadThenDeleteElsewhere();
+    const requestsBefore = gafaelfawr.templateRequests;
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Delete template' })
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete template' })
+    );
+
+    await expectNotFound();
+    // The query, paused while the delete was in flight, resumed and
+    // refetched the template into its 404.
+    expect(gafaelfawr.templateRequests).toBe(requestsBefore + 1);
   });
 });

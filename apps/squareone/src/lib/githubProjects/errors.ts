@@ -152,6 +152,39 @@ export class GitHubProjectFailureError extends Error {
 }
 
 /**
+ * A failed disable, enable or delete of a GitHub project or template that
+ * Gafaelfawr answered with a 404: the project or template is gone, deleted by
+ * another administrator, say. The client hooks then refetch the listings, so
+ * its row is about to leave them; a listing that shows the failure in that
+ * row keeps the message readable once the row has gone.
+ */
+export class GitHubProjectGoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GitHubProjectGoneError';
+  }
+}
+
+/**
+ * The `Error` a disable, enable or delete of a GitHub project or template
+ * rejects with: `message`, the sentence to show for `error`, as a
+ * {@link GitHubProjectGoneError} when `error` is Gafaelfawr's 404, and as a
+ * plain `Error` otherwise.
+ *
+ * @param error - Anything thrown by a mutation hook
+ * @param message - The sentence to show, such as
+ *   {@link describeGitHubProjectActionFailure}'s
+ */
+export function toGitHubProjectActionError(
+  error: unknown,
+  message: string
+): Error {
+  return toGafaelfawrErrorInfo(error).status === 404
+    ? new GitHubProjectGoneError(message)
+    : new Error(message);
+}
+
+/**
  * Turn a failed disable, enable or delete of a GitHub project into the
  * sentence to show where the admin acted: in the confirmation, or in the
  * project's row.

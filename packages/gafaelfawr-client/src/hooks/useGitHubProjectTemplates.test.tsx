@@ -76,6 +76,85 @@ async function waitForCsrf(queryClient: QueryClient) {
   });
 }
 
+/** Gafaelfawr's answer for a template that does not exist. */
+function templateGone(name: string) {
+  return HttpResponse.json(
+    errorModel(`GitHub project template ${name} not found`, 'not_found'),
+    { status: 404 }
+  );
+}
+
+/**
+ * The failures other than a 404 that a template change can meet: refusals
+ * that leave the template in place, GitHub being unreachable, and a request
+ * that never reached Gafaelfawr.
+ */
+const failuresOtherThanNotFound = [
+  [
+    'a 409',
+    () =>
+      HttpResponse.json(
+        errorModel(
+          '2 GitHub projects were provisioned from template technote',
+          'template_in_use'
+        ),
+        { status: 409 }
+      ),
+  ],
+  [
+    'a 422',
+    () =>
+      HttpResponse.json(
+        errorModel('Unknown owner', 'unknown_owner', ['body', 'owners']),
+        { status: 422 }
+      ),
+  ],
+  [
+    'a 502',
+    () =>
+      HttpResponse.json(
+        errorModel('GitHub is unavailable', 'github_unavailable'),
+        { status: 502 }
+      ),
+  ],
+  ['a network error', () => HttpResponse.error()],
+] as const;
+
+/**
+ * Serve the template listing from `stored`, which a test replaces to change
+ * what Gafaelfawr holds behind the page's back, counting requests.
+ */
+function serveListing(initial = mockGitHubProjectTemplates) {
+  const listing = { stored: initial, requests: 0 };
+  server.use(
+    http.get(TEMPLATES, () => {
+      listing.requests += 1;
+      return HttpResponse.json(listing.stored);
+    })
+  );
+  return listing;
+}
+
+/**
+ * Render `useMutationHook` beside the template listing, as the listing page
+ * does, and wait for both the listing and the CSRF token.
+ */
+async function renderWithListing<T>(useMutationHook: () => T) {
+  const { Wrapper, queryClient } = createWrapper();
+  const rendered = renderHook(
+    () => ({
+      listing: useGitHubProjectTemplates(),
+      mutation: useMutationHook(),
+    }),
+    { wrapper: Wrapper }
+  );
+  await waitFor(() => {
+    expect(rendered.result.current.listing.templates).toBeDefined();
+  });
+  await waitForCsrf(queryClient);
+  return { ...rendered, queryClient };
+}
+
 describe('useGitHubProjectTemplates', () => {
   it('lists the templates under the listing key', async () => {
     server.use(
@@ -509,6 +588,70 @@ describe('useUpdateGitHubProjectTemplate', () => {
       loc: ['body', 'max_lifetime'],
     });
   });
+
+  it('refetches the listing and its detail when the template is gone (404)', async () => {
+    const listing = serveListing();
+    server.use(
+      http.patch(`${TEMPLATES}/technote`, () => templateGone('technote'))
+    );
+    const { result, queryClient } = await renderWithListing(() =>
+      useUpdateGitHubProjectTemplate()
+    );
+    const detailKey = gafaelfawrKeys.githubProjectTemplate(
+      KEY_BASE,
+      'technote'
+    );
+    queryClient.setQueryData(detailKey, mockGitHubProjectTemplates[0]);
+    // Another administrator deletes the template behind the page's back.
+    listing.stored = mockGitHubProjectTemplates.slice(1);
+
+    await act(async () => {
+      await result.current.mutation
+        .updateGitHubProjectTemplate('technote', { enabled: false })
+        .catch(() => undefined);
+    });
+
+    // The listing refetches at once, without waiting for window focus, and
+    // drops the template.
+    await waitFor(() => {
+      expect(
+        result.current.listing.templates?.map((template) => template.name)
+      ).toEqual(['times-square', 'legacy-docs']);
+    });
+    expect(listing.requests).toBe(2);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    expect(result.current.mutation.error?.status).toBe(404);
+  });
+
+  it.each(failuresOtherThanNotFound)(
+    'invalidates nothing on %s',
+    async (_label, respond) => {
+      server.use(http.patch(`${TEMPLATES}/technote`, respond));
+      const { Wrapper, queryClient } = createWrapper();
+      const listKey = gafaelfawrKeys.githubProjectTemplates(KEY_BASE);
+      const detailKey = gafaelfawrKeys.githubProjectTemplate(
+        KEY_BASE,
+        'technote'
+      );
+      queryClient.setQueryData(listKey, mockGitHubProjectTemplates);
+      queryClient.setQueryData(detailKey, mockGitHubProjectTemplates[0]);
+
+      const { result } = renderHook(() => useUpdateGitHubProjectTemplate(), {
+        wrapper: Wrapper,
+      });
+      await waitForCsrf(queryClient);
+
+      await act(async () => {
+        await result.current
+          .updateGitHubProjectTemplate('technote', { enabled: false })
+          .catch(() => undefined);
+      });
+
+      expect(result.current.error).not.toBeNull();
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    }
+  );
 });
 
 describe('useDeleteGitHubProjectTemplate', () => {
@@ -579,6 +722,72 @@ describe('useDeleteGitHubProjectTemplate', () => {
       mockGitHubProjectTemplates
     );
   });
+
+  it('refetches the listing and its detail when the template is gone (404)', async () => {
+    const listing = serveListing();
+    server.use(
+      http.delete(`${TEMPLATES}/legacy-docs`, () => templateGone('legacy-docs'))
+    );
+    const { result, queryClient } = await renderWithListing(() =>
+      useDeleteGitHubProjectTemplate()
+    );
+    const detailKey = gafaelfawrKeys.githubProjectTemplate(
+      KEY_BASE,
+      'legacy-docs'
+    );
+    queryClient.setQueryData(detailKey, mockGitHubProjectTemplates[2]);
+    // Another administrator deletes the template behind the page's back.
+    listing.stored = mockGitHubProjectTemplates.slice(0, 2);
+
+    await act(async () => {
+      await result.current.mutation
+        .deleteGitHubProjectTemplate('legacy-docs')
+        .catch(() => undefined);
+    });
+
+    // The listing refetches at once, without waiting for window focus, and
+    // drops the template.
+    await waitFor(() => {
+      expect(
+        result.current.listing.templates?.map((template) => template.name)
+      ).toEqual(['technote', 'times-square']);
+    });
+    expect(listing.requests).toBe(2);
+    // Invalidated rather than removed, so a detail page showing the template
+    // refetches it into its not-found state.
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    expect(result.current.mutation.error?.status).toBe(404);
+  });
+
+  it.each(failuresOtherThanNotFound)(
+    'invalidates nothing on %s',
+    async (_label, respond) => {
+      server.use(http.delete(`${TEMPLATES}/technote`, respond));
+      const { Wrapper, queryClient } = createWrapper();
+      const listKey = gafaelfawrKeys.githubProjectTemplates(KEY_BASE);
+      const detailKey = gafaelfawrKeys.githubProjectTemplate(
+        KEY_BASE,
+        'technote'
+      );
+      queryClient.setQueryData(listKey, mockGitHubProjectTemplates);
+      queryClient.setQueryData(detailKey, mockGitHubProjectTemplates[0]);
+
+      const { result } = renderHook(() => useDeleteGitHubProjectTemplate(), {
+        wrapper: Wrapper,
+      });
+      await waitForCsrf(queryClient);
+
+      await act(async () => {
+        await result.current
+          .deleteGitHubProjectTemplate('technote')
+          .catch(() => undefined);
+      });
+
+      expect(result.current.error).not.toBeNull();
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    }
+  );
 });
 
 describe('useProvisionGitHubProject', () => {

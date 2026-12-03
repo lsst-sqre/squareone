@@ -7,7 +7,10 @@ import {
 } from '@lsst-sqre/gafaelfawr-client';
 import { useCallback } from 'react';
 
-import { describeGitHubProjectTemplateActionFailure } from '../lib/githubProjects/errors';
+import {
+  describeGitHubProjectTemplateActionFailure,
+  toGitHubProjectActionError,
+} from '../lib/githubProjects/errors';
 
 export type GitHubProjectTemplateActions = {
   /** Disable a template, so no more projects are provisioned from it. */
@@ -29,7 +32,11 @@ export type GitHubProjectTemplateActions = {
  * rejects with an `Error` whose message is the sentence to show the admin
  * (see {@link describeGitHubProjectTemplateActionFailure}), such as
  * Gafaelfawr's 409 refusing to delete a template that projects were
- * provisioned from, with the advice to disable it instead.
+ * provisioned from, with the advice to disable it instead. A 404, the
+ * template deleted in the meantime, rejects with a
+ * {@link GitHubProjectGoneError} ({@link toGitHubProjectActionError}), so the
+ * table can keep its message readable once the listing, which the client
+ * hooks refetch on a 404, has dropped the row.
  *
  * Disabling and enabling send only `enabled`, so nothing else about the
  * template changes; neither touches the projects already provisioned from it.
@@ -49,7 +56,10 @@ export function useGitHubProjectTemplateActions(
       try {
         await updateGitHubProjectTemplate(template.name, { enabled });
       } catch (error) {
-        throw new Error(describeGitHubProjectTemplateActionFailure(error));
+        throw toGitHubProjectActionError(
+          error,
+          describeGitHubProjectTemplateActionFailure(error)
+        );
       }
     },
     [updateGitHubProjectTemplate]
@@ -70,7 +80,10 @@ export function useGitHubProjectTemplateActions(
       try {
         await deleteGitHubProjectTemplate(template.name);
       } catch (error) {
-        throw new Error(describeGitHubProjectTemplateActionFailure(error));
+        throw toGitHubProjectActionError(
+          error,
+          describeGitHubProjectTemplateActionFailure(error)
+        );
       }
     },
     [deleteGitHubProjectTemplate]

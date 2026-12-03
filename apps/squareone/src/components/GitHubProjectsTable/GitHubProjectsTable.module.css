@@ -106,8 +106,17 @@
   padding: 0;
 }
 
+/* The failed enables of projects that are gone, above the table, since
+ * their rows are not there to hold them. */
+.goneFailures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+  font-size: 0.875rem;
+}
+
 /* A failed enable, with its Dismiss button, at the top of the project's
- * detail row. */
+ * detail row, or above the table once the project is gone. */
 .failure {
   display: flex;
   flex-wrap: wrap;

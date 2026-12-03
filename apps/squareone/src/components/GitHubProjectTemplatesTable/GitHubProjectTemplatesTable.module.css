@@ -89,8 +89,17 @@
   min-width: 0;
 }
 
+/* The failed disables and enables of templates that are gone, above the
+ * table, since their rows are not there to hold them. */
+.goneFailures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+  font-size: 0.875rem;
+}
+
 /* A failed disable or enable, with its Dismiss button, at the top of the
- * template's detail row. */
+ * template's detail row, or above the table once the template is gone. */
 .failure {
   display: flex;
   flex-wrap: wrap;

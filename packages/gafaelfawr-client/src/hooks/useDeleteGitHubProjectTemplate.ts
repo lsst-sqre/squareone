@@ -46,7 +46,10 @@ export type UseDeleteGitHubProjectTemplateReturn = {
  * project provisioned from the template exists. On success the template is
  * dropped at once from the cached listing, which is then invalidated so it
  * refetches, and its detail entry is removed from the cache (refetching it
- * would only 404).
+ * would only 404). A 404, the template already deleted elsewhere, invalidates
+ * the listing and the detail entry instead, so the listing drops the template
+ * and a detail page shows it as not found without waiting for window focus;
+ * any other failure invalidates nothing.
  *
  * @endpoint DELETE /auth/api/v1/github/project-templates/{name}
  *
@@ -108,8 +111,22 @@ export function useDeleteGitHubProjectTemplate(
       }
       setError(null);
     },
-    onError: (err) => {
-      setError(toGafaelfawrErrorInfo(err));
+    onError: (err, variables) => {
+      const info = toGafaelfawrErrorInfo(err);
+      // A 404 means the template is already gone (or token exchange is not
+      // enabled), so refetch what shows it, as on success, but without
+      // pruning or removing anything: the refetches say what is there. Any
+      // other failure, such as the 409 for a template in use, leaves the
+      // template as it was.
+      if (info.status === 404) {
+        for (const key of deleteGitHubProjectTemplateMutationConfig.getNotFoundInvalidateKeys(
+          variables.baseUrl,
+          variables.name
+        )) {
+          queryClient.invalidateQueries({ queryKey: key });
+        }
+      }
+      setError(info);
     },
   });
 

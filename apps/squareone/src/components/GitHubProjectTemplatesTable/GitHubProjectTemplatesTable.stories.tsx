@@ -7,6 +7,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { GitHubProjectGoneError } from '../../lib/githubProjects/errors';
 import { countProjectsByTemplate } from '../../lib/githubProjects/projectCounts';
 import GitHubProjectTemplatesTable, {
   type GitHubProjectTemplatesTableProps,
@@ -16,7 +17,9 @@ import GitHubProjectTemplatesTable, {
  * The table with its templates held in local state, standing in for the
  * container that keeps them in the query cache, so a row action that succeeds
  * changes them. The action handlers are still called, so a play function can
- * watch them, and a handler that rejects leaves the templates as they were.
+ * watch them, and a handler that rejects leaves the templates as they were,
+ * unless it rejects with a `GitHubProjectGoneError`: the template is then
+ * dropped, as the container's refetch after Gafaelfawr's 404 would drop it.
  */
 function StatefulTable(args: GitHubProjectTemplatesTableProps) {
   const { onDisableTemplate, onEnableTemplate, onDeleteTemplate } = args;
@@ -29,6 +32,23 @@ function StatefulTable(args: GitHubProjectTemplatesTableProps) {
       )
     );
 
+  /** Call `action`, dropping the template if it says the template is gone. */
+  const dropIfGone = async (
+    template: GitHubProjectTemplate,
+    action: (template: GitHubProjectTemplate) => Promise<void>
+  ) => {
+    try {
+      await action(template);
+    } catch (error) {
+      if (error instanceof GitHubProjectGoneError) {
+        setTemplates((current) =>
+          current.filter((candidate) => candidate.name !== template.name)
+        );
+      }
+      throw error;
+    }
+  };
+
   return (
     <GitHubProjectTemplatesTable
       {...args}
@@ -36,21 +56,21 @@ function StatefulTable(args: GitHubProjectTemplatesTableProps) {
       onDisableTemplate={
         onDisableTemplate &&
         (async (template) => {
-          await onDisableTemplate(template);
+          await dropIfGone(template, onDisableTemplate);
           setEnabled(template.name, false);
         })
       }
       onEnableTemplate={
         onEnableTemplate &&
         (async (template) => {
-          await onEnableTemplate(template);
+          await dropIfGone(template, onEnableTemplate);
           setEnabled(template.name, true);
         })
       }
       onDeleteTemplate={
         onDeleteTemplate &&
         (async (template) => {
-          await onDeleteTemplate(template);
+          await dropIfGone(template, onDeleteTemplate);
           setTemplates((current) =>
             current.filter((candidate) => candidate.name !== template.name)
           );
@@ -323,6 +343,79 @@ export const EnableFailure: Story = {
 
     await userEvent.click(canvas.getByRole('button', { name: /dismiss/i }));
     await expect(canvas.queryByRole('alert')).toBeNull();
+  },
+};
+
+/**
+ * Two rows whose disable and enable both fail each show their own failure,
+ * and dismissing one leaves the other.
+ */
+export const TwoStatusFailures: Story = {
+  name: 'Two status failures',
+  args: {
+    ...rowActionArgs(),
+    onDisableTemplate: fn(async (_template: GitHubProjectTemplate) => {
+      throw new Error('Gafaelfawr is unavailable');
+    }),
+    onEnableTemplate: fn(async (_template: GitHubProjectTemplate) => {
+      throw new Error('Bad Gateway');
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    for (const [name, item] of [
+      ['technote', 'Disable'],
+      ['legacy-docs', 'Enable'],
+    ]) {
+      await userEvent.click(
+        canvas.getByRole('button', { name: `Actions for ${name}` })
+      );
+      await userEvent.click(await body.findByRole('menuitem', { name: item }));
+    }
+
+    await waitFor(() => expect(canvas.getAllByRole('alert')).toHaveLength(2));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Dismiss the failure for technote' })
+    );
+    await expect(canvas.getByRole('alert')).toHaveTextContent(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  },
+};
+
+/**
+ * A disable of a template another administrator deleted gets Gafaelfawr's
+ * 404. The listing's refetch drops the row, and the failure moves above the
+ * table, so the admin can still read why the disable failed, until
+ * dismissed.
+ */
+export const DisableDeletedTemplate: Story = {
+  name: 'Disable a template deleted elsewhere',
+  args: {
+    ...rowActionArgs(),
+    onDisableTemplate: fn(async (_template: GitHubProjectTemplate) => {
+      throw new GitHubProjectGoneError(
+        'This GitHub project template no longer exists. It may have been deleted by another administrator.'
+      );
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Actions for technote' })
+    );
+    await userEvent.click(
+      await body.findByRole('menuitem', { name: 'Disable' })
+    );
+
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not disable technote: This GitHub project template no longer exists.'
+    );
+    await expect(canvas.queryByRole('link', { name: 'technote' })).toBeNull();
   },
 };
 
