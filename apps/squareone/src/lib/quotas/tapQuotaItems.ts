@@ -41,19 +41,19 @@ export function buildConcurrentQueryItems(tap: Quota['tap']): TapQuotaItem[] {
 
 /**
  * Build the "Data scanned" rows from Gafaelfawr's `quota.tap`: one row per TAP
- * service that has a `bytes_billed` quota, sorted by service name, valued by
- * `formatBytes` (e.g. `"10 GiB"`; a quota of `0` is `"0 bytes"`).
+ * service that has a `bytes_processed` quota, sorted by service name, valued
+ * by `formatBytes` (e.g. `"10 GiB"`; a quota of `0` is `"0 bytes"`).
  *
- * A service whose `bytes_billed` is `null` or absent has no such quota and
- * gets no row. The value carries no rate suffix: the section description
- * states the 24-hour window.
+ * A service whose `bytes_processed` is `null` or absent has no such quota and
+ * gets no row, whatever its `bytes_billed` quota. The value carries no rate
+ * suffix: the section description states the 24-hour window.
  *
  * @param tap - Gafaelfawr's TAP quotas, by TAP service name.
  */
 export function buildDataScannedItems(tap: Quota['tap']): TapQuotaItem[] {
-  return sortedTapEntries(tap).flatMap(([service, { bytes_billed }]) =>
-    typeof bytes_billed === 'number'
-      ? [{ key: service, value: formatBytes(bytes_billed) }]
+  return sortedTapEntries(tap).flatMap(([service, { bytes_processed }]) =>
+    typeof bytes_processed === 'number'
+      ? [{ key: service, value: formatBytes(bytes_processed) }]
       : []
   );
 }

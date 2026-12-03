@@ -37,11 +37,11 @@ export const mockUserInfo: UserInfo = {
       spawn: true,
     },
     tap: {
-      // One TAP service with a data-scanned (bytes billed) quota and one
+      // One TAP service with a data-scanned (bytes processed) quota and one
       // without, so the quotas page shows both shapes.
       qserv: {
         concurrent: 5,
-        bytes_billed: 10737418240, // 10 GiB
+        bytes_processed: 10737418240, // 10 GiB
       },
       ssotap: {
         concurrent: 2,

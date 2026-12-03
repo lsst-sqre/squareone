@@ -67,7 +67,7 @@ const fullQuota: Quota = {
   tap: {
     qserv: {
       concurrent: 5,
-      bytes_billed: 10737418240,
+      bytes_processed: 10737418240,
     },
   },
 };
@@ -172,7 +172,7 @@ const noStorageQuota: Quota = {
   },
 };
 
-// TAP services listed out of order, some with a bytes billed quota and some
+// TAP services listed out of order, some with a bytes processed quota and some
 // without (absent or null)
 const dataScannedQuota: Quota = {
   api: {},
@@ -181,18 +181,18 @@ const dataScannedQuota: Quota = {
   tap: {
     'tap-dev': {
       concurrent: 1,
-      bytes_billed: 10485760,
+      bytes_processed: 10485760,
     },
     ssotap: {
       concurrent: 2,
     },
     qserv: {
       concurrent: 5,
-      bytes_billed: 10737418240,
+      bytes_processed: 10737418240,
     },
     tap: {
       concurrent: 3,
-      bytes_billed: null,
+      bytes_processed: null,
     },
   },
 };
@@ -207,7 +207,7 @@ const noDataScannedQuota: Quota = {
   tap: {
     qserv: {
       concurrent: 5,
-      bytes_billed: null,
+      bytes_processed: null,
     },
     ssotap: {
       concurrent: 2,
@@ -348,7 +348,7 @@ export const NoStorage: Story = {
 };
 
 /**
- * The Data scanned section lists the bytes billed quota of each TAP service
+ * The Data scanned section lists the bytes processed quota of each TAP service
  * that has one, sorted by service name. A service with only a concurrent query
  * quota is listed under Concurrent queries but not under Data scanned.
  */
@@ -385,7 +385,7 @@ export const DataScanned: Story = {
 };
 
 /**
- * When no TAP service has a bytes billed quota, the Data scanned section is
+ * When no TAP service has a bytes processed quota, the Data scanned section is
  * not rendered and Concurrent queries is followed by Rate limits.
  */
 export const NoDataScanned: Story = {
