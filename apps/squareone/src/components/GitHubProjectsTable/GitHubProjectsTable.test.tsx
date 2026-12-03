@@ -2,7 +2,7 @@ import {
   type GitHubProject,
   mockGitHubProjects,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
@@ -267,6 +267,21 @@ describe('GitHubProjectsTable', () => {
     ).not.toBeInTheDocument();
   });
 
+  test('gives the empty state with no projects, even with a filter from the URL', () => {
+    // No filter box is shown without projects, so the message must not
+    // blame a filter the admin cannot see or clear.
+    renderTable({
+      projects: [],
+      filter: 'foo',
+      emptyMessage: 'No projects have been provisioned from technote yet.',
+    });
+
+    expect(
+      screen.getByText('No projects have been provisioned from technote yet.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no projects match/i)).not.toBeInTheDocument();
+  });
+
   test('offers no row actions without action handlers', () => {
     renderTable();
 
@@ -313,6 +328,44 @@ function menuTriggerOf(repository: string): HTMLElement {
 async function chooseAction(repository: string, item: string) {
   await userEvent.click(menuTriggerOf(repository));
   await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+/** Open the row actions menu of `repository` and find its `item`. */
+async function menuItemOf(repository: string, item: string) {
+  await userEvent.click(menuTriggerOf(repository));
+  return screen.findByRole('menuitem', { name: item });
+}
+
+/**
+ * The mock projects with lsst-sqre/phalanx (id 3) disabled too, so two rows
+ * offer Enable: it and lsst-sqre/old-pipeline (id 4).
+ */
+const twoDisabledProjects = mockGitHubProjects.map((candidate) =>
+  candidate.id === 3 ? { ...candidate, enabled: false } : candidate
+);
+
+/**
+ * An enable handler whose calls stay in flight until `finish` or `fail`
+ * settles the call for a project id.
+ */
+function deferredEnable() {
+  const calls = new Map<
+    number,
+    { resolve: () => void; reject: (error: Error) => void }
+  >();
+  const onEnableProject = vi.fn(
+    (enabling: GitHubProject) =>
+      new Promise<void>((resolve, reject) => {
+        calls.set(enabling.id, { resolve, reject });
+      })
+  );
+  const finish = async (id: number) => {
+    await act(async () => calls.get(id)?.resolve());
+  };
+  const fail = async (id: number, message: string) => {
+    await act(async () => calls.get(id)?.reject(new Error(message)));
+  };
+  return { onEnableProject, finish, fail };
 }
 
 describe('GitHubProjectsTable row actions', () => {
@@ -467,6 +520,76 @@ describe('GitHubProjectsTable row actions', () => {
     );
     // Still disabled: the row is as it was.
     expect(within(primaryRows()[0]).getByText('Disabled')).toBeInTheDocument();
+  });
+
+  test('keeps a row’s Enable unavailable while its enable is in flight, as another row’s starts', async () => {
+    const { onEnableProject } = deferredEnable();
+    render(
+      <GitHubProjectsTable
+        projects={twoDisabledProjects}
+        filter=""
+        onFilterChange={vi.fn()}
+        onEnableProject={onEnableProject}
+      />
+    );
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+    await chooseAction('lsst-sqre/phalanx', 'Enable');
+
+    expect(
+      await menuItemOf('lsst-sqre/old-pipeline', 'Enable')
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('makes Enable available again only on the row whose enable finished', async () => {
+    const { onEnableProject, finish } = deferredEnable();
+    render(
+      <GitHubProjectsTable
+        projects={twoDisabledProjects}
+        filter=""
+        onFilterChange={vi.fn()}
+        onEnableProject={onEnableProject}
+      />
+    );
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+    await chooseAction('lsst-sqre/phalanx', 'Enable');
+    await finish(4);
+
+    expect(await menuItemOf('lsst-sqre/phalanx', 'Enable')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(
+      await menuItemOf('lsst-sqre/old-pipeline', 'Enable')
+    ).not.toHaveAttribute('aria-disabled');
+  });
+
+  test('shows only the later of two failed enables', async () => {
+    // One failure is shown at a time, and each action replaces it, so the
+    // second row's failure takes the place of the first's.
+    const { onEnableProject, fail } = deferredEnable();
+    render(
+      <GitHubProjectsTable
+        projects={twoDisabledProjects}
+        filter=""
+        onFilterChange={vi.fn()}
+        onEnableProject={onEnableProject}
+      />
+    );
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+    await chooseAction('lsst-sqre/phalanx', 'Enable');
+    await fail(4, 'Constraints overlap GitHub project 9');
+    await fail(3, 'Gafaelfawr is unavailable');
+
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(
+      within(detailRowOf('lsst-sqre/phalanx')).getByRole('alert')
+    ).toHaveTextContent(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
   });
 
   test('dismisses a failed enable, returning focus to its menu', async () => {

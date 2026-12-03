@@ -2,7 +2,7 @@ import {
   type GitHubProjectTemplate,
   mockGitHubProjectTemplates,
 } from '@lsst-sqre/gafaelfawr-client';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
@@ -288,6 +288,32 @@ async function chooseAction(name: string, item: string) {
   await userEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
 
+/** Open the row actions menu of the template named `name` and find `item`. */
+async function menuItemOf(name: string, item: string) {
+  await userEvent.click(menuTriggerOf(name));
+  return screen.findByRole('menuitem', { name: item });
+}
+
+/**
+ * Disable and enable handlers whose calls stay in flight until `finish`
+ * settles the call for a template name.
+ */
+function deferredStatusChanges() {
+  const calls = new Map<string, () => void>();
+  const pending = (changing: GitHubProjectTemplate) =>
+    new Promise<void>((resolve) => {
+      calls.set(changing.name, resolve);
+    });
+  const finish = async (name: string) => {
+    await act(async () => calls.get(name)?.());
+  };
+  return {
+    onDisableTemplate: vi.fn(pending),
+    onEnableTemplate: vi.fn(pending),
+    finish,
+  };
+}
+
 describe('GitHubProjectTemplatesTable row actions', () => {
   test('adds an actions menu to every row', () => {
     renderWithActions();
@@ -348,6 +374,38 @@ describe('GitHubProjectTemplatesTable row actions', () => {
 
     expect(onEnableTemplate).toHaveBeenCalledWith(template('legacy-docs'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('keeps a row’s Disable unavailable while its change is in flight, as another row’s starts', async () => {
+    const { onDisableTemplate, onEnableTemplate } = deferredStatusChanges();
+    renderWithActions({ onDisableTemplate, onEnableTemplate });
+
+    await chooseAction('technote', 'Disable');
+    await chooseAction('legacy-docs', 'Enable');
+
+    expect(await menuItemOf('technote', 'Disable')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+  });
+
+  test('makes Disable or Enable available again only on the row whose change finished', async () => {
+    const { onDisableTemplate, onEnableTemplate, finish } =
+      deferredStatusChanges();
+    renderWithActions({ onDisableTemplate, onEnableTemplate });
+
+    await chooseAction('technote', 'Disable');
+    await chooseAction('legacy-docs', 'Enable');
+    await finish('technote');
+
+    expect(await menuItemOf('legacy-docs', 'Enable')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(await menuItemOf('technote', 'Disable')).not.toHaveAttribute(
+      'aria-disabled'
+    );
   });
 
   test('works from the keyboard', async () => {
