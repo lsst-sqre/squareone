@@ -79,6 +79,35 @@ export const RetryLabel: Story = {
   },
 };
 
+/**
+ * A form page's login info whose refresh came back empty: the fetch gives no
+ * reason, so the warning names none.
+ */
+export const WithoutReason: Story = {
+  args: {
+    subject: 'the sign-in information',
+    error: undefined,
+  },
+  play: async ({ args, canvasElement }) => {
+    const warning = within(canvasElement).getByRole('alert');
+    const lead = within(warning).getByText(
+      'Could not refresh the sign-in information.'
+    );
+    // The lead stands alone in its paragraph.
+    await expect(lead.parentElement).toHaveTextContent(
+      /^Could not refresh the sign-in information\.$/
+    );
+    await expect(warning).toHaveTextContent(
+      'The page shows what was last loaded.'
+    );
+
+    await userEvent.click(
+      within(warning).getByRole('button', { name: 'Retry' })
+    );
+    await expect(args.onRetry).toHaveBeenCalledTimes(1);
+  },
+};
+
 /** A listing's refetch that never reached Gafaelfawr. */
 export const NetworkFailure: Story = {
   args: {

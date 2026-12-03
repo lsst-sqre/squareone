@@ -6,10 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type React from 'react';
 import { useState } from 'react';
 
+import GitHubProjectRefreshFailure from '../../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectTemplateForm from '../../../../../components/GitHubProjectTemplateForm';
 import ScopeList from '../../../../../components/ScopeList';
 import { Lede } from '../../../../../components/Typography';
-import { useLoginInfo } from '../../../../../hooks/useLoginInfo';
+import { useLastLoadedLoginInfo } from '../../../../../hooks/useLastLoadedLoginInfo';
 import { useRepertoireUrl } from '../../../../../hooks/useRepertoireUrl';
 import { useStaticConfig } from '../../../../../hooks/useStaticConfig';
 import {
@@ -34,6 +35,7 @@ import {
   type GitHubProjectTemplateFormValues,
   toGitHubProjectTemplateCreate,
 } from '../../../../../lib/githubProjects/templateFormValues';
+import styles from './NewGitHubProjectTemplatePageClient.module.css';
 
 /**
  * What a 404 means on the collection route this page posts to: not a missing
@@ -68,6 +70,12 @@ const NOT_CONFIGURED_MESSAGE =
  * The page gates itself on the `githubProjects` page scopes (see `page.tsx`),
  * and the form re-checks the same configured scopes against login info's
  * scopes, so it never mounts in a state whose submit would 403.
+ *
+ * Only the first load of login info gates the form. A later refresh that
+ * comes back without it keeps the form, and what was typed in it, on the
+ * login info last loaded ({@link useLastLoadedLoginInfo}), under a warning
+ * with a retry; a submit made meanwhile is refused for want of a CSRF token,
+ * with the input kept.
  */
 export default function NewGitHubProjectTemplatePageClient() {
   const router = useRouter();
@@ -75,11 +83,15 @@ export default function NewGitHubProjectTemplatePageClient() {
   const repertoireUrl = useRepertoireUrl();
   const config = useStaticConfig();
 
+  // Only the first load of login info gates the form: a later refresh that
+  // comes back empty leaves the form, on the login info last loaded, under a
+  // warning.
   const {
     loginInfo,
-    error: loginError,
     isLoading: loginLoading,
-  } = useLoginInfo();
+    isRefreshFailed: loginRefreshFailed,
+    refetch: refetchLoginInfo,
+  } = useLastLoadedLoginInfo();
 
   const { createGitHubProjectTemplate, isCreating } =
     useCreateGitHubProjectTemplate(repertoireUrl);
@@ -114,7 +126,7 @@ export default function NewGitHubProjectTemplatePageClient() {
   let content: React.ReactNode;
   if (loginLoading) {
     content = <p>Loading…</p>;
-  } else if (loginError || !loginInfo) {
+  } else if (!loginInfo) {
     content = (
       <p>
         Failed to load authentication information. Please refresh the page or
@@ -140,6 +152,13 @@ export default function NewGitHubProjectTemplatePageClient() {
 
     content = (
       <>
+        {loginRefreshFailed && (
+          <GitHubProjectRefreshFailure
+            subject="the sign-in information"
+            onRetry={() => refetchLoginInfo()}
+            className={styles.loginRefreshFailure}
+          />
+        )}
         {droppedScopes.length > 0 && (
           <Note type="warning">
             <p>
