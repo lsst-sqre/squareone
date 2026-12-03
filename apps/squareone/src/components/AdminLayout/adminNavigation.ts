@@ -24,9 +24,14 @@ type AdminNavItem = NavItem & { pageId?: AdminPageId };
  * both are ungated, so every admin user has somewhere to land. Adding a gated
  * page means adding its id to `ADMIN_PAGE_IDS` (and the config schema) as well
  * as an entry here; an ungated page needs only the entry.
+ *
+ * The overview is the section root, not the parent of the pages beside it, so
+ * it is `exact`: a page beneath `/admin` whose item is filtered out (or that
+ * has no item) highlights nothing rather than "Overview". Every other item
+ * stays highlighted, as an ancestor, on the pages beneath it.
  */
 const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  { href: '/admin', label: 'Overview' },
+  { href: '/admin', label: 'Overview', exact: true },
   {
     pageId: 'notifications',
     href: '/admin/notifications',
@@ -55,8 +60,13 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 ];
 
 /** `item` as the sidebar takes it, without its page id. */
-function toNavItem({ href, label, children }: AdminNavItem): NavItem {
-  return children ? { href, label, children } : { href, label };
+function toNavItem({ href, label, exact, children }: AdminNavItem): NavItem {
+  return {
+    href,
+    label,
+    ...(exact ? { exact } : {}),
+    ...(children ? { children } : {}),
+  };
 }
 
 /**

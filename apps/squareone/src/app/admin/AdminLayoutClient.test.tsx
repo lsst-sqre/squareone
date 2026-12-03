@@ -141,6 +141,35 @@ describe('AdminLayoutClient', () => {
     expect(currentSidebarLinks()).toEqual([['GitHub projects', 'true']]);
   });
 
+  test.each([
+    '/admin/github-projects/new',
+    '/admin/github-projects/3',
+    '/admin/github-projects/templates/new',
+    '/admin/github-projects/templates/technote',
+    '/admin/github-projects/templates/technote/projects',
+  ])('keeps GitHub projects or Templates highlighted on %s', (pathname) => {
+    navigation.pathname = pathname;
+    renderWithScopes(['admin:token']);
+
+    const expected = pathname.startsWith('/admin/github-projects/templates/')
+      ? 'Templates'
+      : 'GitHub projects';
+    expect(currentSidebarLinks()).toEqual([[expected, 'true']]);
+  });
+
+  test.each([
+    '/admin/github-projects',
+    '/admin/github-projects/3',
+    '/admin/github-projects/templates',
+  ])('highlights no item on %s while GitHub projects is hidden', (pathname) => {
+    // Overview is the section root, not the parent of the pages beside it, so
+    // it must not claim a page whose own item the user cannot see.
+    navigation.pathname = pathname;
+    renderWithScopes(['admin:oidc']);
+
+    expect(currentSidebarLinks()).toEqual([]);
+  });
+
   test('shows Templates beneath GitHub projects while on a GitHub projects page', () => {
     navigation.pathname = '/admin/github-projects';
     renderWithScopes(['admin:token']);

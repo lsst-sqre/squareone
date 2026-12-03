@@ -510,7 +510,7 @@ export const MobileNavigationVisualStates: Story = {
 const mockNestedNavSections: NavSection[] = [
   {
     items: [
-      { href: '/admin', label: 'Overview' },
+      { href: '/admin', label: 'Overview', exact: true },
       { href: '/admin/oidc-clients', label: 'OIDC clients' },
       {
         href: '/admin/github-projects',
@@ -555,6 +555,40 @@ export const NestedNavigation: Story = {
     await expect(
       within(nav).getByRole('link', { name: 'GitHub projects' })
     ).not.toHaveAttribute('aria-current');
+  },
+};
+
+export const SectionRootWithHiddenPage: Story = {
+  args: {
+    ...NestedNavigation.args,
+    navSections: [
+      {
+        items: mockNestedNavSections[0].items.filter(
+          (item) => item.href !== '/admin/github-projects'
+        ),
+      },
+    ],
+    currentPath: '/admin/github-projects/3',
+    children: (
+      <div>
+        <h1>Section Root With a Hidden Page</h1>
+        <p>
+          "Overview" is the section root and is marked <code>exact</code>, so it
+          is highlighted only on its own page. "GitHub projects" is hidden here
+          (as for an admin without its scopes), so on a page beneath it no item
+          owns the path and nothing is highlighted.
+        </p>
+      </div>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation', {
+      name: 'Admin',
+    });
+
+    for (const link of within(nav).getAllByRole('link')) {
+      await expect(link).not.toHaveAttribute('aria-current');
+    }
   },
 };
 

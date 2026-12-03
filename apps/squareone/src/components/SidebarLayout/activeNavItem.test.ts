@@ -9,7 +9,7 @@ import type { NavSection } from './SidebarLayout';
 const adminSections: NavSection[] = [
   {
     items: [
-      { href: '/admin', label: 'Overview' },
+      { href: '/admin', label: 'Overview', exact: true },
       { href: '/admin/notifications', label: 'User notifications' },
       { href: '/admin/oidc-clients', label: 'OIDC clients' },
       {
@@ -103,6 +103,53 @@ describe('resolveActiveNavItem', () => {
     expect(resolveActiveNavItem(adminSections, '/admin/discovery')?.href).toBe(
       '/admin/discovery'
     );
+  });
+
+  test('does not resolve an exact section root on a page beneath it whose item is hidden', () => {
+    // The admin sidebar of a user without the GitHub projects scopes: that
+    // item is filtered out, so no item owns its pages.
+    const sections: NavSection[] = [
+      {
+        items: [
+          { href: '/admin', label: 'Overview', exact: true },
+          { href: '/admin/oidc-clients', label: 'OIDC clients' },
+          { href: '/admin/discovery', label: 'Service discovery' },
+        ],
+      },
+    ];
+
+    expect(resolveActiveNavItem(sections, '/admin/github-projects')).toBeNull();
+    expect(
+      resolveActiveNavItem(sections, '/admin/github-projects/3')
+    ).toBeNull();
+    expect(
+      resolveActiveNavItem(sections, '/admin/github-projects/templates')
+    ).toBeNull();
+    expect(resolveActiveNavItem(sections, '/admin')).toEqual({
+      href: '/admin',
+      exact: true,
+    });
+  });
+
+  test('still resolves the children of an exact item beneath it', () => {
+    const sections: NavSection[] = [
+      {
+        items: [
+          {
+            href: '/a',
+            label: 'A',
+            exact: true,
+            children: [{ href: '/a/b', label: 'B' }],
+          },
+        ],
+      },
+    ];
+
+    expect(resolveActiveNavItem(sections, '/a/b/1')).toEqual({
+      href: '/a/b',
+      exact: false,
+    });
+    expect(resolveActiveNavItem(sections, '/a/c')).toBeNull();
   });
 
   test('picks the longest prefix, so a child wins over its parent', () => {

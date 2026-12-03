@@ -146,7 +146,7 @@ test('passes onNavigate handler to all navigation items', () => {
 
 const nestedSection: NavSection = {
   items: [
-    { href: '/admin', label: 'Overview' },
+    { href: '/admin', label: 'Overview', exact: true },
     {
       href: '/admin/github-projects',
       label: 'GitHub projects',
@@ -210,6 +210,51 @@ test('highlights the section root only on an exact match', () => {
   expect(
     screen.getByRole('link', { name: 'Service discovery' })
   ).toHaveAttribute('aria-current', 'page');
+});
+
+test('highlights nothing on a page beneath an exact section root that no item owns', () => {
+  // The GitHub projects item is hidden (as for an admin without its scopes),
+  // so only the Overview section root contains the path.
+  const section: NavSection = {
+    items: [
+      { href: '/admin', label: 'Overview', exact: true },
+      { href: '/admin/discovery', label: 'Service discovery' },
+    ],
+  };
+
+  render(
+    <SidebarNavSection
+      {...defaultProps}
+      section={section}
+      currentPath="/admin/github-projects/3"
+    />
+  );
+
+  for (const link of screen.getAllByRole('link')) {
+    expect(link).not.toHaveAttribute('aria-current');
+  }
+});
+
+test('highlights a section root without `exact` as the ancestor of a page no other item owns', () => {
+  const section: NavSection = {
+    items: [
+      { href: '/admin', label: 'Overview' },
+      { href: '/admin/discovery', label: 'Service discovery' },
+    ],
+  };
+
+  render(
+    <SidebarNavSection
+      {...defaultProps}
+      section={section}
+      currentPath="/admin/github-projects/3"
+    />
+  );
+
+  expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  );
 });
 
 test('hides an item’s children while the current path is outside it', () => {

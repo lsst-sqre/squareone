@@ -31,8 +31,11 @@ const ALL_ADMIN_SCOPES = [
   'exec:admin',
 ];
 
-/** The ungated Overview item that leads every admin user's sidebar. */
-const OVERVIEW = { href: '/admin', label: 'Overview' };
+/**
+ * The ungated Overview item that leads every admin user's sidebar. It is the
+ * section root, highlighted only on its own page.
+ */
+const OVERVIEW = { href: '/admin', label: 'Overview', exact: true };
 
 /**
  * The GitHub projects item, gated on the `githubProjects` page scopes, with
@@ -98,6 +101,17 @@ test('shows Overview, OIDC clients, and Service discovery for a user holding adm
         SERVICE_DISCOVERY,
       ],
     },
+  ]);
+});
+
+test('highlights Overview only on its own page', () => {
+  // Overview is not the parent of the admin pages beside it, so a page whose
+  // item the user cannot see must not highlight it.
+  const items = getAdminNavigation(baseConfig, ['admin:oidc'])[0].items;
+
+  expect(items[0]).toHaveProperty('exact', true);
+  expect(items.filter((item) => item.exact).map((item) => item.href)).toEqual([
+    '/admin',
   ]);
 });
 

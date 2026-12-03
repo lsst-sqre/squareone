@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { AppConfigContextValue } from '../../hooks/useStaticConfig';
+import { resolveActiveNavItem } from '../SidebarLayout/activeNavItem';
 import { getSettingsNavigation } from './settingsNavigation';
 
 // Mock AppConfig configurations for testing
@@ -29,12 +30,36 @@ test('generates navigation with Account, Access Tokens, Quotas, and Sessions', (
   // Only section: Account, Access Tokens, Quotas, and Sessions (no label)
   expect(navigation[0]).toEqual({
     items: [
-      { href: '/settings', label: 'Account' },
+      { href: '/settings', label: 'Account', exact: true },
       { href: '/settings/tokens', label: 'Access tokens' },
       { href: '/settings/quotas', label: 'Quotas' },
       { href: '/settings/sessions', label: 'Sessions' },
     ],
   });
+});
+
+test.each([
+  ['/settings', '/settings', true],
+  ['/settings/tokens', '/settings/tokens', true],
+  ['/settings/tokens/new', '/settings/tokens', false],
+  ['/settings/tokens/abc123', '/settings/tokens', false],
+  ['/settings/tokens/history', '/settings/tokens', false],
+  ['/settings/quotas', '/settings/quotas', true],
+  ['/settings/sessions', '/settings/sessions', true],
+  ['/settings/sessions/abc123', '/settings/sessions', false],
+  ['/settings/sessions/history', '/settings/sessions', false],
+])('highlights the item owning %s', (currentPath, href, exact) => {
+  expect(
+    resolveActiveNavItem(getSettingsNavigation(baseConfig), currentPath)
+  ).toEqual({ href, exact });
+});
+
+test('highlights Account, the section root, only on its own page', () => {
+  // Account is not the parent of the settings pages beside it, so a page
+  // beneath /settings that no item owns highlights nothing.
+  expect(
+    resolveActiveNavItem(getSettingsNavigation(baseConfig), '/settings/other')
+  ).toBeNull();
 });
 
 test('all navigation items have required href and label properties', () => {

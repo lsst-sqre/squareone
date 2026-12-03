@@ -9,6 +9,15 @@ export type NavItem = {
   href: string;
   label: string;
   /**
+   * Whether the item is highlighted only on its own page. Set it on a
+   * section's landing page (such as `/admin` or `/settings`) whose sibling
+   * items own the pages beneath its href: without it, a page beneath the
+   * href that no other item owns (because that item is hidden, say)
+   * highlights the landing page as its ancestor. By default an item is also
+   * highlighted, as an ancestor, on every page beneath its href.
+   */
+  exact?: boolean;
+  /**
    * Sub-pages of this item. They render indented beneath it only while the
    * current path is the item's `href` or lies beneath it.
    */
