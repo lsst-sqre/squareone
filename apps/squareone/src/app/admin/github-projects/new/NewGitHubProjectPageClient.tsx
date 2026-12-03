@@ -16,7 +16,7 @@ import GitHubProjectForm from '../../../../components/GitHubProjectForm';
 import GitHubProjectRefreshFailure from '../../../../components/GitHubProjectRefreshFailure';
 import ScopeList from '../../../../components/ScopeList';
 import { Lede } from '../../../../components/Typography';
-import { useLoginInfo } from '../../../../hooks/useLoginInfo';
+import { useLastLoadedLoginInfo } from '../../../../hooks/useLastLoadedLoginInfo';
 import { useRepertoireUrl } from '../../../../hooks/useRepertoireUrl';
 import { useStaticConfig } from '../../../../hooks/useStaticConfig';
 import {
@@ -153,6 +153,11 @@ type RegistrationProps = {
  * registers directly. A later refresh that fails leaves the templates last
  * loaded, and the choice made from them, with a warning and a reload above the
  * select ({@link GitHubProjectRefreshFailure}).
+ *
+ * Once the form is shown it stays mounted, keeping what was typed in it, even
+ * through a reload of templates whose first load failed: the select shows them
+ * loading meanwhile, and a linked template that then loads is taken up as if
+ * it were picked.
  */
 function Registration({
   searchParams,
@@ -204,6 +209,17 @@ function Registration({
     offered !== undefined ||
     templatesLoadError !== null;
 
+  // Once shown, the form stays, with what was typed in it. A reload of
+  // templates whose first load failed has none and, while it runs, no error
+  // either (TanStack Query clears it), so the choice reads as unknown again;
+  // the form registers directly meanwhile, as it did under the failure note,
+  // and takes up a template that loads as if it were picked from the select.
+  const [hasShownForm, setHasShownForm] = useState(isChoiceKnown);
+  if (isChoiceKnown && !hasShownForm) {
+    setHasShownForm(true);
+  }
+  const showForm = isChoiceKnown || hasShownForm;
+
   const scopeOptions = githubProjectScopeOptions(loginInfo.config.scopes);
   const { seed, droppedScopes } = restrictToOfferedScopes(
     parseGitHubProjectFormParams(searchParams),
@@ -212,7 +228,7 @@ function Registration({
   // The link's scopes apply only to a project registered directly: a template
   // sets its own, and the form then has no scopes field.
   const showDroppedScopes =
-    droppedScopes.length > 0 && isChoiceKnown && template === null;
+    droppedScopes.length > 0 && showForm && template === null;
 
   const handleSubmit = async (values: GitHubProjectFormValues) => {
     let path: string;
@@ -335,7 +351,7 @@ function Registration({
 
       {/* A link that names a template opens on that template's form, not a
           flash of the full form while the templates load. */}
-      {!isChoiceKnown ? (
+      {!showForm ? (
         <p>Loading the {requestedName} template…</p>
       ) : (
         <GitHubProjectForm
@@ -397,21 +413,31 @@ function Registration({
  * The page gates itself on the `githubProjects` page scopes (see `page.tsx`),
  * and the form re-checks the same configured scopes against login info's
  * scopes, so it never mounts in a state whose submit would 403.
+ *
+ * Only the first load of login info gates the form. A later refresh that
+ * comes back without it keeps the form, and what was typed in it, on the
+ * login info last loaded ({@link useLastLoadedLoginInfo}), under a warning
+ * with a retry; a submit made meanwhile is refused for want of a CSRF token,
+ * with the input kept.
  */
 export default function NewGitHubProjectPageClient() {
   const searchParams = useSearchParams();
   const config = useStaticConfig();
 
+  // Only the first load of login info gates the form: a later refresh that
+  // comes back empty leaves the form, on the login info last loaded, under a
+  // warning.
   const {
     loginInfo,
-    error: loginError,
     isLoading: loginLoading,
-  } = useLoginInfo();
+    isRefreshFailed: loginRefreshFailed,
+    refetch: refetchLoginInfo,
+  } = useLastLoadedLoginInfo();
 
   let content: React.ReactNode;
   if (loginLoading) {
     content = <p>Loading…</p>;
-  } else if (loginError || !loginInfo) {
+  } else if (!loginInfo) {
     content = (
       <p>
         Failed to load authentication information. Please refresh the page or
@@ -423,20 +449,29 @@ export default function NewGitHubProjectPageClient() {
     // (`adminPageScopes.githubProjects`), so the form asks the question the
     // page's gate does rather than hard-coding `admin:token`.
     content = (
-      <Registration
-        // The form reads its default values once, and the template choice
-        // starts from the link, so a link to this page with other parameters
-        // starts afresh.
-        key={searchParams.toString()}
-        searchParams={searchParams}
-        loginInfo={loginInfo}
-        hasAccess={hasAdminPageAccess(
-          config,
-          loginInfo.scopes,
-          'githubProjects'
+      <>
+        {loginRefreshFailed && (
+          <GitHubProjectRefreshFailure
+            subject="the sign-in information"
+            onRetry={() => refetchLoginInfo()}
+            className={styles.loginRefreshFailure}
+          />
         )}
-        requiredScopes={getRequiredAdminScopes(config, 'githubProjects')}
-      />
+        <Registration
+          // The form reads its default values once, and the template choice
+          // starts from the link, so a link to this page with other
+          // parameters starts afresh.
+          key={searchParams.toString()}
+          searchParams={searchParams}
+          loginInfo={loginInfo}
+          hasAccess={hasAdminPageAccess(
+            config,
+            loginInfo.scopes,
+            'githubProjects'
+          )}
+          requiredScopes={getRequiredAdminScopes(config, 'githubProjects')}
+        />
+      </>
     );
   }
 
