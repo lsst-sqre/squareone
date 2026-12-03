@@ -3,9 +3,894 @@
   "info": {
     "title": "Gafaelfawr",
     "description": "Gafaelfawr is a FastAPI application for the authorization and management of tokens, including their issuance and revocation.",
-    "version": "0.1.dev1+g15b55f810"
+    "version": "16.2.0"
   },
   "paths": {
+    "/auth/api/v1/github/projects": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List GitHub projects",
+        "description": "List the registered GitHub projects, optionally limited to those matching every given filter. Projects are the trust configuration of the GitHub Actions token exchange and say which GitHub workflows may obtain Gafaelfawr tokens, as which bot user, with which scopes, and for how long.",
+        "operationId": "get_github_projects_auth_api_v1_github_projects_get",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 140,
+                  "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*/[a-zA-Z0-9._-]+$"
+                },
+                { "type": "null" }
+              ],
+              "title": "Repository",
+              "description": "Limit the results to projects for this GitHub repository, given as owner/name and compared case-insensitively",
+              "examples": ["lsst-sqre/sqr-062"]
+            },
+            "description": "Limit the results to projects for this GitHub repository, given as owner/name and compared case-insensitively"
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^bot-gh-[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$"
+                },
+                { "type": "null" }
+              ],
+              "title": "Bot username",
+              "description": "Limit the results to projects that mint tokens for this bot username",
+              "examples": ["bot-gh-lsst-sqre-sqr-062"]
+            },
+            "description": "Limit the results to projects that mint tokens for this bot username"
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$"
+                },
+                { "type": "null" }
+              ],
+              "title": "Template",
+              "description": "Limit the results to projects provisioned from this project template",
+              "examples": ["technote"]
+            },
+            "description": "Limit the results to projects provisioned from this project template"
+          },
+          {
+            "name": "requested_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "type": "string", "minLength": 1, "maxLength": 256 },
+                { "type": "null" }
+              ],
+              "title": "Requested by",
+              "description": "Limit the results to projects created on behalf of this identifier, as <source>:<identifier>",
+              "examples": ["slack:U024BE7LH"]
+            },
+            "description": "Limit the results to projects created on behalf of this identifier, as <source>:<identifier>"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/GitHubProject" },
+                  "title": "Response Get Github Projects Auth Api V1 Github Projects Get"
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HTTPValidationError" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["admin"],
+        "summary": "Create a GitHub project",
+        "description": "Register a new GitHub project. The repository must be a public GitHub repository; its numeric GitHub IDs are looked up and pinned so that the project keeps trusting the original repository if the name is later reused. If no username is given, one is derived from the repository as bot-gh-<owner>-<repo>. The project is refused if it is enabled and its constraints overlap those of an existing enabled project for the same repository, since at most one project may match a token. The response is the stored project, including the resolved username and pinned IDs, which the caller should check against the intended repository.",
+        "operationId": "post_github_projects_auth_api_v1_github_projects_post",
+        "parameters": [
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/GitHubProjectCreate" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GitHubProject" }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new project",
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "409": {
+            "description": "Constraints overlap an existing project, or the derived username is already used by a project for another repository. The error message names the conflicting project.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "The repository was not found on GitHub or is not public (`unknown_repository`), the username derived from the repository is not a valid username (`invalid_username`), the scopes are unknown or not allowed (`invalid_scopes`), or the maximum lifetime exceeds the configured limit (`invalid_max_lifetime`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub could not be contacted or returned an error while looking up the repository (`github_unavailable`). Nothing was changed, so retry the request later.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/api/v1/github/projects/{project_id}": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Get a GitHub project",
+        "description": "Get details about a GitHub project",
+        "operationId": "get_github_project_auth_api_v1_github_projects__project_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Project ID",
+              "description": "Unique identifier of the GitHub project",
+              "examples": [42]
+            },
+            "description": "Unique identifier of the GitHub project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GitHubProject" }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or project not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HTTPValidationError" }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Delete a GitHub project",
+        "description": "Delete a GitHub project and revoke every token minted for it that is still outstanding",
+        "operationId": "delete_github_project_auth_api_v1_github_projects__project_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Project ID",
+              "description": "Unique identifier of the GitHub project",
+              "examples": [42]
+            },
+            "description": "Unique identifier of the GitHub project"
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Successful Response" },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or project not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HTTPValidationError" }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Update a GitHub project",
+        "description": "Modify a GitHub project. Only the fields present in the request are changed, and setting an optional field to null clears it. Changing the repository looks up its numeric IDs again but keeps the username unless it is also changed. Setting the username to null derives it from the repository again. Changes to the constraints are checked for overlap with other enabled projects as on creation. Setting enabled to false revokes every outstanding token minted for the project; other changes do not affect tokens already minted.",
+        "operationId": "patch_github_project_auth_api_v1_github_projects__project_id__patch",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Project ID",
+              "description": "Unique identifier of the GitHub project",
+              "examples": [42]
+            },
+            "description": "Unique identifier of the GitHub project"
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/GitHubProjectUpdate" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GitHubProject" }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or project not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "409": {
+            "description": "Constraints would overlap an existing project, or the derived username is already used by a project for another repository. The error message names the conflicting project.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "The repository was not found on GitHub or is not public (`unknown_repository`), the username derived from the repository is not a valid username (`invalid_username`), the scopes are unknown or not allowed (`invalid_scopes`), or the maximum lifetime exceeds the configured limit (`invalid_max_lifetime`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub could not be contacted or returned an error while looking up the repository (`github_unavailable`). Nothing was changed, so retry the request later.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/api/v1/github/project-templates": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List GitHub project templates",
+        "description": "List the GitHub project templates. A template fixes every field of a GitHub project except the repository and restricts the repositories that may be provisioned from it to a set of GitHub owners and an optional pattern on the repository name, so that a provisioner holding only the admin:github-oidc-provision scope can create projects of a shape an administrator defined.",
+        "operationId": "get_github_project_templates_auth_api_v1_github_project_templates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GitHubProjectTemplate"
+                  },
+                  "title": "Response Get Github Project Templates Auth Api V1 Github Project Templates Get"
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["admin"],
+        "summary": "Create a GitHub project template",
+        "description": "Create a GitHub project template. Each owner must be a GitHub organization or user; its numeric GitHub ID is looked up and pinned alongside its name, so that the template keeps trusting the original owner if the name is later reused. The name of a template cannot be changed after it is created.",
+        "operationId": "post_github_project_templates_auth_api_v1_github_project_templates_post",
+        "parameters": [
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubProjectTemplateCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubProjectTemplate"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new template",
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "409": {
+            "description": "A template with that name already exists",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "An owner was not found on GitHub (`unknown_owner`), the scopes are unknown or not allowed (`invalid_scopes`), or the maximum lifetime exceeds the configured limit (`invalid_max_lifetime`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub could not be contacted or returned an error while looking up an owner (`github_unavailable`). Nothing was changed, so retry the request later.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/api/v1/github/project-templates/{name}": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Get a GitHub project template",
+        "description": "Get details about a GitHub project template",
+        "operationId": "get_github_project_template_auth_api_v1_github_project_templates__name__get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+              "title": "Template name",
+              "description": "Name of the GitHub project template",
+              "examples": ["technote"]
+            },
+            "description": "Name of the GitHub project template"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubProjectTemplate"
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or template not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HTTPValidationError" }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Delete a GitHub project template",
+        "description": "Delete a GitHub project template. A template from which any project was provisioned cannot be deleted, so that the template a project records always exists; disable it instead. Projects provisioned from the template are not affected by its deletion.",
+        "operationId": "delete_github_project_template_auth_api_v1_github_project_templates__name__delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+              "title": "Template name",
+              "description": "Name of the GitHub project template",
+              "examples": ["technote"]
+            },
+            "description": "Name of the GitHub project template"
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Successful Response" },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or template not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "409": {
+            "description": "Projects were provisioned from the template. The error message gives their number.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HTTPValidationError" }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Update a GitHub project template",
+        "description": "Modify a GitHub project template. Only the fields present in the request are changed, and setting an optional field to null clears it. Changing the owners looks up the IDs of owners that were not already in the list and keeps the pinned IDs of those that remain. Changes affect only projects provisioned afterwards; projects already provisioned from the template are not changed.",
+        "operationId": "patch_github_project_template_auth_api_v1_github_project_templates__name__patch",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+              "title": "Template name",
+              "description": "Name of the GitHub project template",
+              "examples": ["technote"]
+            },
+            "description": "Name of the GitHub project template"
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubProjectTemplateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubProjectTemplate"
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or template not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "An owner was not found on GitHub (`unknown_owner`), the scopes are unknown or not allowed (`invalid_scopes`), or the maximum lifetime exceeds the configured limit (`invalid_max_lifetime`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub could not be contacted or returned an error while looking up an owner (`github_unavailable`). Nothing was changed, so retry the request later.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/api/v1/github/project-templates/{name}/projects": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Provision a GitHub project from a template",
+        "description": "Provision a GitHub project from a template. The template must be enabled, the owner of the repository must be one of the owners allowed by the template (by name and by pinned ID), and the repository name must match the template's repository pattern if it has one. The project is then created as the project creation route would create it from the template's fields and the given repository, with the username derived from the repository, and records the template. Unlike the other routes under /auth/api/v1/github, this one may be used with the admin:github-oidc-provision scope as well as admin:token. It is idempotent: if a project for the same repository that records the same template already exists, it is returned with status 200 instead of creating another. A project for the same repository created directly or from another template conflicts as usual.",
+        "operationId": "post_github_project_template_projects_auth_api_v1_github_project_templates__name__projects_post",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+              "title": "Template name",
+              "description": "Name of the GitHub project template",
+              "examples": ["technote"]
+            },
+            "description": "Name of the GitHub project template"
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "CSRF token",
+              "description": "Only required when authenticating with a cookie, such as via the Squareone UI",
+              "examples": ["OmNdVTtKKuK_VuJsGFdrqg"]
+            },
+            "description": "Only required when authenticating with a cookie, such as via the Squareone UI"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubProjectProvision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GitHubProject" }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new project",
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "200": {
+            "description": "A project for this repository was already provisioned from this template, and is returned unchanged",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GitHubProject" }
+              }
+            }
+          },
+          "409": {
+            "description": "The template is disabled (`template_disabled`), the constraints of the new project overlap an existing project (`github_project_overlap`), or the derived username is already used by a project for another repository (`duplicate_username`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured or template not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "The repository was not found on GitHub or is not public (`unknown_repository`), its owner is not allowed by the template or its name does not match the template's repository pattern (`repository_not_allowed`), or the username derived from the repository is not a valid username (`invalid_username`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub could not be contacted or returned an error while looking up the repository (`github_unavailable`). Nothing was changed, so retry the request later.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/api/v1/groups": {
       "get": {
         "tags": ["admin"],
@@ -1480,6 +2365,67 @@
         }
       }
     },
+    "/auth/api/v1/github/token": {
+      "post": {
+        "tags": ["github"],
+        "summary": "Exchange GitHub Actions ID token",
+        "description": "Exchange the OpenID Connect ID token that GitHub issues to a GitHub Actions job for a Gafaelfawr token, following the OAuth 2.0 token exchange grammar of [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693). The ID token must carry the audience configured for this environment and satisfy the constraints of an enabled GitHub project, which determines the bot user, scopes, and lifetime of the minted token. No Gafaelfawr authentication is required; the ID token is the credential. Errors use the OAuth 2.0 error document: `invalid_request` for a malformed request, `unsupported_grant_type` for a grant type other than token exchange, `invalid_grant` for an ID token that fails verification or matches no enabled project, and `invalid_scope` for a requested scope the project does not allow.",
+        "operationId": "post_github_token_auth_api_v1_github_token_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_post_github_token_auth_api_v1_github_token_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubTokenExchangeReply"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub Actions token exchange not configured",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "400": {
+            "description": "Request was invalid",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OIDCErrorReply" }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub's signing keys could not be retrieved (`temporarily_unavailable`), so the ID token could not be verified. Retry the request later.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OIDCErrorReply" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HTTPValidationError" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/gms": {
       "get": {
         "tags": ["user"],
@@ -2384,6 +3330,61 @@
         "title": "AuthType",
         "description": "Authentication types for the WWW-Authenticate header."
       },
+      "Body_post_github_token_auth_api_v1_github_token_post": {
+        "properties": {
+          "grant_type": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Grant type",
+            "description": "Must be `urn:ietf:params:oauth:grant-type:token-exchange`, the only supported grant type",
+            "examples": ["urn:ietf:params:oauth:grant-type:token-exchange"]
+          },
+          "subject_token": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "GitHub Actions ID token",
+            "description": "ID token obtained from GitHub by the workflow job, with the audience configured for this environment",
+            "examples": ["eyJhbGciOiJSUzI1NiIsImtpZCI6..."]
+          },
+          "subject_token_type": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Subject token type",
+            "description": "Must be `urn:ietf:params:oauth:token-type:id_token`, the only supported subject token type",
+            "examples": ["urn:ietf:params:oauth:token-type:id_token"]
+          },
+          "scope": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Requested scopes",
+            "description": "Space-separated scopes for the minted token, which must be a subset of the scopes of the matching GitHub project. If omitted, the token receives every scope of the project. An empty value is treated as omitted, but a value containing only whitespace is rejected.",
+            "examples": ["write:docverse", "exec:linkcheck write:docverse"]
+          },
+          "resource": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Resource",
+            "description": "Not supported by this endpoint and rejected if present, so that a client cannot believe it has asked for something the endpoint silently ignored"
+          },
+          "audience": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Audience",
+            "description": "Not supported by this endpoint and rejected if present, so that a client cannot believe it has asked for something the endpoint silently ignored"
+          },
+          "requested_token_type": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Requested token type",
+            "description": "Not supported by this endpoint and rejected if present, so that a client cannot believe it has asked for something the endpoint silently ignored. The issued token type is always `urn:ietf:params:oauth:token-type:access_token`"
+          },
+          "actor_token": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Actor token",
+            "description": "Not supported by this endpoint and rejected if present, so that a client cannot believe it has asked for something the endpoint silently ignored"
+          },
+          "actor_token_type": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Actor token type",
+            "description": "Not supported by this endpoint and rejected if present, so that a client cannot believe it has asked for something the endpoint silently ignored"
+          }
+        },
+        "type": "object",
+        "title": "Body_post_github_token_auth_api_v1_github_token_post"
+      },
       "Body_post_token_auth_openid_token_post": {
         "properties": {
           "grant_type": {
@@ -2456,6 +3457,895 @@
         "required": ["detail"],
         "title": "ErrorModel",
         "description": "A structured API error message."
+      },
+      "GitHubOwner": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Owner name",
+            "description": "Login of the owner, as GitHub reports it",
+            "examples": ["lsst-sqre"]
+          },
+          "id": {
+            "type": "integer",
+            "title": "Owner ID",
+            "description": "Numeric GitHub ID of the owner",
+            "examples": [654321]
+          }
+        },
+        "type": "object",
+        "required": ["name", "id"],
+        "title": "GitHubOwner",
+        "description": "A GitHub owner (organization or user) with its pinned numeric ID.\n\nOwners are stored on project templates by name and ID so that the\ntemplate keeps trusting the original owner if the name is later\nreused, as the pinned repository IDs do for projects."
+      },
+      "GitHubProject": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Project ID",
+            "description": "Unique identifier of the project",
+            "examples": [42]
+          },
+          "template": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$"
+              },
+              { "type": "null" }
+            ],
+            "title": "Template",
+            "description": "Name of the project template this project was provisioned from, or null if it was created directly",
+            "examples": ["technote"]
+          },
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this project for administrators",
+            "examples": ["Documentation builds for SQR-062"]
+          },
+          "requested_by": {
+            "anyOf": [
+              { "type": "string", "maxLength": 256, "minLength": 1 },
+              { "type": "null" }
+            ],
+            "title": "Requested by",
+            "description": "Opaque identifier of the person on whose behalf the project was created, as <source>:<identifier>. Recorded and filterable but never interpreted.",
+            "examples": ["slack:U024BE7LH", "gafaelfawr:someuser"]
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^bot-gh-[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+            "title": "Bot username",
+            "description": "Username for which tokens are minted. Must start with bot-gh- and otherwise be a valid username. Several projects may share one.",
+            "examples": ["bot-gh-lsst-sqre-sqr-062"]
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 140,
+            "minLength": 3,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*/[a-zA-Z0-9._-]+$",
+            "title": "Repository",
+            "description": "GitHub repository as owner/name, matched case-insensitively against the repository claim. Must be a public repository.",
+            "examples": ["lsst-sqre/sqr-062"]
+          },
+          "repository_id": {
+            "type": "integer",
+            "title": "Repository ID",
+            "description": "Numeric GitHub ID of the repository, looked up when the project is created or its repository is changed and compared against the repository_id claim",
+            "examples": [123456]
+          },
+          "repository_owner_id": {
+            "type": "integer",
+            "title": "Repository owner ID",
+            "description": "Numeric GitHub ID of the repository owner, looked up when the project is created or its repository is changed and compared against the repository_owner_id claim",
+            "examples": [654321]
+          },
+          "workflow": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Workflow",
+            "description": "Workflow file, compared against the path part of the job_workflow_ref claim. Either .github/workflows/<file> for a workflow in the project repository or <owner>/<repo>/.github/workflows/<file> for a reusable workflow in another repository. No other forms are accepted, and a ref suffix such as @refs/heads/main is not allowed. Matches any workflow if unset.",
+            "examples": [
+              ".github/workflows/docs.yaml",
+              "lsst-sqre/shared/.github/workflows/docs.yaml"
+            ]
+          },
+          "environment": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Environment",
+            "description": "GitHub Actions environment name, compared against the environment claim. Tokens without that claim never match if this is set. Matches any environment if unset.",
+            "examples": ["production"]
+          },
+          "ref": {
+            "anyOf": [
+              { "type": "string", "minLength": 6, "pattern": "^refs/" },
+              { "type": "null" }
+            ],
+            "title": "Git ref",
+            "description": "Git ref, compared against the ref claim. Either an exact value such as refs/heads/main or a prefix ending in / such as refs/tags/. Matches any ref if unset.",
+            "examples": ["refs/heads/main", "refs/tags/"]
+          },
+          "scopes": {
+            "$ref": "#/components/schemas/Scopes-Output",
+            "title": "Scopes",
+            "description": "Maximum scopes a minted token may carry. Each must be a known scope and may not be an admin: scope.",
+            "examples": [["write:docverse", "exec:linkcheck"]]
+          },
+          "max_lifetime": {
+            "type": "string",
+            "format": "duration",
+            "title": "Maximum lifetime",
+            "description": "Maximum lifetime of a minted token, as a number of seconds or an ISO 8601 duration. Capped by the Gafaelfawr configuration.",
+            "examples": ["PT1H", 3600]
+          },
+          "uid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "UID number",
+            "description": "UID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "gid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "Primary GID",
+            "description": "Primary GID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": { "$ref": "#/components/schemas/Group" },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Groups",
+            "description": "Groups to store with minted tokens, if any"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Disabled projects are kept but never match and do not take part in overlap checks, so a disabled project may overlap other projects. Disabling a project revokes its outstanding tokens. Re-enabling one is refused if it would overlap an enabled project."
+          },
+          "created": {
+            "$ref": "#/components/schemas/UtcDatetime",
+            "title": "Created",
+            "description": "When the project was created"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created by",
+            "description": "Username of the person who created the project",
+            "examples": ["someadmin"]
+          },
+          "modified": {
+            "$ref": "#/components/schemas/UtcDatetime",
+            "title": "Modified",
+            "description": "When the project was last modified"
+          },
+          "modified_by": {
+            "type": "string",
+            "title": "Modified by",
+            "description": "Username of the person who last modified the project",
+            "examples": ["someadmin"]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "repository",
+          "repository_id",
+          "repository_owner_id",
+          "scopes",
+          "max_lifetime",
+          "enabled",
+          "created",
+          "created_by",
+          "modified",
+          "modified_by"
+        ],
+        "title": "GitHubProject",
+        "description": "A registered GitHub project."
+      },
+      "GitHubProjectCreate": {
+        "properties": {
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this project for administrators",
+            "examples": ["Documentation builds for SQR-062"]
+          },
+          "requested_by": {
+            "anyOf": [
+              { "type": "string", "maxLength": 256, "minLength": 1 },
+              { "type": "null" }
+            ],
+            "title": "Requested by",
+            "description": "Opaque identifier of the person on whose behalf the project was created, as <source>:<identifier>. Recorded and filterable but never interpreted.",
+            "examples": ["slack:U024BE7LH", "gafaelfawr:someuser"]
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^bot-gh-[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$"
+              },
+              { "type": "null" }
+            ],
+            "title": "Bot username",
+            "description": "Username for which tokens are minted. Must start with bot-gh- and otherwise be a valid username. Derived from the repository as bot-gh-<owner>-<repo> if omitted.",
+            "examples": ["bot-gh-lsst-sqre-sqr-062"]
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 140,
+            "minLength": 3,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*/[a-zA-Z0-9._-]+$",
+            "title": "Repository",
+            "description": "GitHub repository as owner/name, matched case-insensitively against the repository claim. Must be a public repository.",
+            "examples": ["lsst-sqre/sqr-062"]
+          },
+          "workflow": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Workflow",
+            "description": "Workflow file, compared against the path part of the job_workflow_ref claim. Either .github/workflows/<file> for a workflow in the project repository or <owner>/<repo>/.github/workflows/<file> for a reusable workflow in another repository. No other forms are accepted, and a ref suffix such as @refs/heads/main is not allowed. Matches any workflow if unset.",
+            "examples": [
+              ".github/workflows/docs.yaml",
+              "lsst-sqre/shared/.github/workflows/docs.yaml"
+            ]
+          },
+          "environment": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Environment",
+            "description": "GitHub Actions environment name, compared against the environment claim. Tokens without that claim never match if this is set. Matches any environment if unset.",
+            "examples": ["production"]
+          },
+          "ref": {
+            "anyOf": [
+              { "type": "string", "minLength": 6, "pattern": "^refs/" },
+              { "type": "null" }
+            ],
+            "title": "Git ref",
+            "description": "Git ref, compared against the ref claim. Either an exact value such as refs/heads/main or a prefix ending in / such as refs/tags/. Matches any ref if unset.",
+            "examples": ["refs/heads/main", "refs/tags/"]
+          },
+          "scopes": {
+            "$ref": "#/components/schemas/Scopes-Input",
+            "title": "Scopes",
+            "description": "Maximum scopes a minted token may carry. Each must be a known scope and may not be an admin: scope.",
+            "examples": [["write:docverse", "exec:linkcheck"]]
+          },
+          "max_lifetime": {
+            "anyOf": [
+              { "type": "string", "format": "duration" },
+              { "type": "null" }
+            ],
+            "title": "Maximum lifetime",
+            "description": "Maximum lifetime of a minted token, as a number of seconds or an ISO 8601 duration. Capped by the Gafaelfawr configuration. If omitted, defaults to one hour or the configured maximum, whichever is shorter.",
+            "examples": ["PT1H", 3600]
+          },
+          "uid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "UID number",
+            "description": "UID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "gid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "Primary GID",
+            "description": "Primary GID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": { "$ref": "#/components/schemas/Group" },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Groups",
+            "description": "Groups to store with minted tokens, if any"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Disabled projects are kept but never match and do not take part in overlap checks, so a disabled project may overlap other projects. Disabling a project revokes its outstanding tokens. Re-enabling one is refused if it would overlap an enabled project.",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": ["repository", "scopes"],
+        "title": "GitHubProjectCreate",
+        "description": "Fields needed to create a new GitHub project."
+      },
+      "GitHubProjectProvision": {
+        "properties": {
+          "repository": {
+            "type": "string",
+            "maxLength": 140,
+            "minLength": 3,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*/[a-zA-Z0-9._-]+$",
+            "title": "Repository",
+            "description": "GitHub repository as owner/name, matched case-insensitively against the repository claim. Must be a public repository.",
+            "examples": ["lsst-sqre/sqr-062"]
+          },
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this project for administrators",
+            "examples": ["Documentation builds for SQR-062"]
+          },
+          "requested_by": {
+            "anyOf": [
+              { "type": "string", "maxLength": 256, "minLength": 1 },
+              { "type": "null" }
+            ],
+            "title": "Requested by",
+            "description": "Opaque identifier of the person on whose behalf the project was created, as <source>:<identifier>. Recorded and filterable but never interpreted.",
+            "examples": ["slack:U024BE7LH", "gafaelfawr:someuser"]
+          }
+        },
+        "type": "object",
+        "required": ["repository"],
+        "title": "GitHubProjectProvision",
+        "description": "Request to provision a GitHub project from a template.\n\nOnly the repository and the descriptive fields can be chosen. Every\nother field of the project comes from the template, and the username is\nalways derived from the repository."
+      },
+      "GitHubProjectTemplate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+            "title": "Name",
+            "description": "Identifier of the template, used in URLs and by provisioners. Cannot be changed once the template is created.",
+            "examples": ["technote"]
+          },
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this template for administrators",
+            "examples": [
+              "Documentation builds for technotes created by Templatebot"
+            ]
+          },
+          "owners": {
+            "items": { "$ref": "#/components/schemas/GitHubOwner" },
+            "type": "array",
+            "minItems": 1,
+            "title": "Owners",
+            "description": "GitHub owners (organizations or users) whose repositories may be provisioned from this template, with the numeric ID of each pinned alongside its name",
+            "examples": [[{ "id": 654321, "name": "lsst-sqre" }]]
+          },
+          "repository_pattern": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Repository pattern",
+            "description": "Regular expression that the name of a repository, without its owner, must match in full (case-insensitively) to be provisioned from this template. Any name is allowed if unset.",
+            "examples": ["^[a-z]+-[0-9]{3,}$"]
+          },
+          "workflow": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Workflow",
+            "description": "Workflow constraint copied into every project provisioned from this template, in the same forms as for a project. The .github/workflows/<file> form is relative to the provisioned repository.",
+            "examples": [
+              "lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml"
+            ]
+          },
+          "environment": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Environment",
+            "description": "Environment constraint copied into every project provisioned from this template",
+            "examples": ["production"]
+          },
+          "ref": {
+            "anyOf": [
+              { "type": "string", "minLength": 6, "pattern": "^refs/" },
+              { "type": "null" }
+            ],
+            "title": "Git ref",
+            "description": "Ref constraint copied into every project provisioned from this template, either an exact ref or a prefix ending in /",
+            "examples": ["refs/heads/main", "refs/tags/"]
+          },
+          "scopes": {
+            "$ref": "#/components/schemas/Scopes-Output",
+            "title": "Scopes",
+            "description": "Maximum scopes of tokens minted for projects provisioned from this template. Each must be a known scope and may not be an admin: scope.",
+            "examples": [["write:docverse", "exec:linkcheck"]]
+          },
+          "max_lifetime": {
+            "type": "string",
+            "format": "duration",
+            "title": "Maximum lifetime",
+            "description": "Maximum lifetime of tokens minted for projects provisioned from this template, as a number of seconds or an ISO 8601 duration. Capped by the Gafaelfawr configuration.",
+            "examples": ["PT1H", 3600]
+          },
+          "uid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "UID number",
+            "description": "UID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "gid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "Primary GID",
+            "description": "Primary GID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": { "$ref": "#/components/schemas/Group" },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Groups",
+            "description": "Groups to store with minted tokens, if any"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Disabled templates cannot be used to provision projects. Projects already provisioned from a disabled template are unaffected."
+          },
+          "created": {
+            "$ref": "#/components/schemas/UtcDatetime",
+            "title": "Created",
+            "description": "When the template was created"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created by",
+            "description": "Username of the person who created the template",
+            "examples": ["someadmin"]
+          },
+          "modified": {
+            "$ref": "#/components/schemas/UtcDatetime",
+            "title": "Modified",
+            "description": "When the template was last modified"
+          },
+          "modified_by": {
+            "type": "string",
+            "title": "Modified by",
+            "description": "Username of the person who last modified the template",
+            "examples": ["someadmin"]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "owners",
+          "scopes",
+          "max_lifetime",
+          "enabled",
+          "created",
+          "created_by",
+          "modified",
+          "modified_by"
+        ],
+        "title": "GitHubProjectTemplate",
+        "description": "A template from which GitHub projects can be provisioned.\n\nA template fixes every field of a project except the repository, its\ndescription, and its requester, and restricts the repositories that may\nbe provisioned from it to a set of GitHub owners and an optional pattern\non the repository name. The fields of the template are copied into each\nprovisioned project, so later changes to the template do not affect\nprojects already provisioned from it."
+      },
+      "GitHubProjectTemplateCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$",
+            "title": "Name",
+            "description": "Identifier of the template, used in URLs and by provisioners. Cannot be changed once the template is created.",
+            "examples": ["technote"]
+          },
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this template for administrators",
+            "examples": [
+              "Documentation builds for technotes created by Templatebot"
+            ]
+          },
+          "owners": {
+            "items": {
+              "type": "string",
+              "maxLength": 39,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*$"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Owners",
+            "description": "GitHub owners (organizations or users) whose repositories may be provisioned from this template. Each is looked up on GitHub when the template is created or the list is changed, and its numeric ID is pinned alongside its name.",
+            "examples": [["lsst-sqre", "lsst-dm"]]
+          },
+          "repository_pattern": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Repository pattern",
+            "description": "Regular expression that the name of a repository, without its owner, must match in full (case-insensitively) to be provisioned from this template. Any name is allowed if unset.",
+            "examples": ["^[a-z]+-[0-9]{3,}$"]
+          },
+          "workflow": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Workflow",
+            "description": "Workflow constraint copied into every project provisioned from this template, in the same forms as for a project. The .github/workflows/<file> form is relative to the provisioned repository.",
+            "examples": [
+              "lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml"
+            ]
+          },
+          "environment": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Environment",
+            "description": "Environment constraint copied into every project provisioned from this template",
+            "examples": ["production"]
+          },
+          "ref": {
+            "anyOf": [
+              { "type": "string", "minLength": 6, "pattern": "^refs/" },
+              { "type": "null" }
+            ],
+            "title": "Git ref",
+            "description": "Ref constraint copied into every project provisioned from this template, either an exact ref or a prefix ending in /",
+            "examples": ["refs/heads/main", "refs/tags/"]
+          },
+          "scopes": {
+            "$ref": "#/components/schemas/Scopes-Input",
+            "title": "Scopes",
+            "description": "Maximum scopes of tokens minted for projects provisioned from this template. Each must be a known scope and may not be an admin: scope.",
+            "examples": [["write:docverse", "exec:linkcheck"]]
+          },
+          "max_lifetime": {
+            "anyOf": [
+              { "type": "string", "format": "duration" },
+              { "type": "null" }
+            ],
+            "title": "Maximum lifetime",
+            "description": "Maximum lifetime of tokens minted for projects provisioned from this template, as a number of seconds or an ISO 8601 duration. Capped by the Gafaelfawr configuration. If omitted, defaults to one hour or the configured maximum, whichever is shorter.",
+            "examples": ["PT1H", 3600]
+          },
+          "uid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "UID number",
+            "description": "UID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "gid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "Primary GID",
+            "description": "Primary GID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": { "$ref": "#/components/schemas/Group" },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Groups",
+            "description": "Groups to store with minted tokens, if any"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Disabled templates cannot be used to provision projects. Projects already provisioned from a disabled template are unaffected.",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": ["name", "owners", "scopes"],
+        "title": "GitHubProjectTemplateCreate",
+        "description": "Fields needed to create a new GitHub project template."
+      },
+      "GitHubProjectTemplateUpdate": {
+        "properties": {
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this template for administrators",
+            "examples": [
+              "Documentation builds for technotes created by Templatebot"
+            ]
+          },
+          "owners": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 39,
+                  "minLength": 1,
+                  "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*$"
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              { "type": "null" }
+            ],
+            "title": "Owners",
+            "description": "GitHub owners (organizations or users) whose repositories may be provisioned from this template. Each is looked up on GitHub when the template is created or the list is changed, and its numeric ID is pinned alongside its name.",
+            "examples": [["lsst-sqre", "lsst-dm"]]
+          },
+          "repository_pattern": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Repository pattern",
+            "description": "Regular expression that the name of a repository, without its owner, must match in full (case-insensitively) to be provisioned from this template. Any name is allowed if unset.",
+            "examples": ["^[a-z]+-[0-9]{3,}$"]
+          },
+          "workflow": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Workflow",
+            "description": "Workflow constraint copied into every project provisioned from this template, in the same forms as for a project. The .github/workflows/<file> form is relative to the provisioned repository.",
+            "examples": [
+              "lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml"
+            ]
+          },
+          "environment": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Environment",
+            "description": "Environment constraint copied into every project provisioned from this template",
+            "examples": ["production"]
+          },
+          "ref": {
+            "anyOf": [
+              { "type": "string", "minLength": 6, "pattern": "^refs/" },
+              { "type": "null" }
+            ],
+            "title": "Git ref",
+            "description": "Ref constraint copied into every project provisioned from this template, either an exact ref or a prefix ending in /",
+            "examples": ["refs/heads/main", "refs/tags/"]
+          },
+          "scopes": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/Scopes-Input" },
+              { "type": "null" }
+            ],
+            "title": "Scopes",
+            "description": "Maximum scopes of tokens minted for projects provisioned from this template. Each must be a known scope and may not be an admin: scope.",
+            "examples": [["write:docverse", "exec:linkcheck"]]
+          },
+          "max_lifetime": {
+            "anyOf": [
+              { "type": "string", "format": "duration" },
+              { "type": "null" }
+            ],
+            "title": "Maximum lifetime",
+            "description": "Maximum lifetime of tokens minted for projects provisioned from this template, as a number of seconds or an ISO 8601 duration. Capped by the Gafaelfawr configuration.",
+            "examples": ["PT1H", 3600]
+          },
+          "uid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "UID number",
+            "description": "UID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "gid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "Primary GID",
+            "description": "Primary GID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": { "$ref": "#/components/schemas/Group" },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Groups",
+            "description": "Groups to store with minted tokens, if any"
+          },
+          "enabled": {
+            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "title": "Enabled",
+            "description": "Disabled templates cannot be used to provision projects. Projects already provisioned from a disabled template are unaffected."
+          }
+        },
+        "type": "object",
+        "title": "GitHubProjectTemplateUpdate",
+        "description": "Changes to a GitHub project template.\n\nFields that are not set are left unchanged. Setting an optional field to\nnull clears it. The name of a template cannot be changed. Changing the\nowners looks up the IDs of owners that were not already in the list.\nChanges to a template affect only projects provisioned afterwards."
+      },
+      "GitHubProjectUpdate": {
+        "properties": {
+          "description": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Description",
+            "description": "Free text about this project for administrators",
+            "examples": ["Documentation builds for SQR-062"]
+          },
+          "requested_by": {
+            "anyOf": [
+              { "type": "string", "maxLength": 256, "minLength": 1 },
+              { "type": "null" }
+            ],
+            "title": "Requested by",
+            "description": "Opaque identifier of the person on whose behalf the project was created, as <source>:<identifier>. Recorded and filterable but never interpreted.",
+            "examples": ["slack:U024BE7LH", "gafaelfawr:someuser"]
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^bot-gh-[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$"
+              },
+              { "type": "null" }
+            ],
+            "title": "Bot username",
+            "description": "Username for which tokens are minted. Must start with bot-gh- and otherwise be a valid username. If omitted, the username is left unchanged, even if the repository changes. If set to null, the username is derived again as bot-gh-<owner>-<repo> from the repository, using the new repository if the update also changes it.",
+            "examples": ["bot-gh-lsst-sqre-sqr-062"]
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140,
+                "minLength": 3,
+                "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*/[a-zA-Z0-9._-]+$"
+              },
+              { "type": "null" }
+            ],
+            "title": "Repository",
+            "description": "GitHub repository as owner/name, matched case-insensitively against the repository claim. Must be a public repository.",
+            "examples": ["lsst-sqre/sqr-062"]
+          },
+          "workflow": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Workflow",
+            "description": "Workflow file, compared against the path part of the job_workflow_ref claim. Either .github/workflows/<file> for a workflow in the project repository or <owner>/<repo>/.github/workflows/<file> for a reusable workflow in another repository. No other forms are accepted, and a ref suffix such as @refs/heads/main is not allowed. Matches any workflow if unset.",
+            "examples": [
+              ".github/workflows/docs.yaml",
+              "lsst-sqre/shared/.github/workflows/docs.yaml"
+            ]
+          },
+          "environment": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "title": "Environment",
+            "description": "GitHub Actions environment name, compared against the environment claim. Tokens without that claim never match if this is set. Matches any environment if unset.",
+            "examples": ["production"]
+          },
+          "ref": {
+            "anyOf": [
+              { "type": "string", "minLength": 6, "pattern": "^refs/" },
+              { "type": "null" }
+            ],
+            "title": "Git ref",
+            "description": "Git ref, compared against the ref claim. Either an exact value such as refs/heads/main or a prefix ending in / such as refs/tags/. Matches any ref if unset.",
+            "examples": ["refs/heads/main", "refs/tags/"]
+          },
+          "scopes": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/Scopes-Input" },
+              { "type": "null" }
+            ],
+            "title": "Scopes",
+            "description": "Maximum scopes a minted token may carry. Each must be a known scope and may not be an admin: scope.",
+            "examples": [["write:docverse", "exec:linkcheck"]]
+          },
+          "max_lifetime": {
+            "anyOf": [
+              { "type": "string", "format": "duration" },
+              { "type": "null" }
+            ],
+            "title": "Maximum lifetime",
+            "description": "Maximum lifetime of a minted token, as a number of seconds or an ISO 8601 duration. Capped by the Gafaelfawr configuration.",
+            "examples": ["PT1H", 3600]
+          },
+          "uid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "UID number",
+            "description": "UID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "gid": {
+            "anyOf": [
+              { "type": "integer", "minimum": 1.0 },
+              { "type": "null" }
+            ],
+            "title": "Primary GID",
+            "description": "Primary GID to store with minted tokens, if any",
+            "examples": [100000]
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": { "$ref": "#/components/schemas/Group" },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Groups",
+            "description": "Groups to store with minted tokens, if any"
+          },
+          "enabled": {
+            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "title": "Enabled",
+            "description": "Disabled projects are kept but never match and do not take part in overlap checks, so a disabled project may overlap other projects. Disabling a project revokes its outstanding tokens. Re-enabling one is refused if it would overlap an enabled project."
+          }
+        },
+        "type": "object",
+        "title": "GitHubProjectUpdate",
+        "description": "Changes to a GitHub project.\n\nFields that are not set are left unchanged. Setting an optional field to\nnull clears it. Changing ``repository`` looks up its IDs again but leaves\nthe username unchanged. Setting ``username`` to null derives it again\nfrom the repository, using the new repository if that is also changed."
+      },
+      "GitHubTokenExchangeReply": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Gafaelfawr token",
+            "description": "The minted Gafaelfawr token, of type github",
+            "examples": ["gt-vHj2M0OdtGVmwq3vz0u4iw.vk_fmBhUSsFndqRgvSi9ow"]
+          },
+          "issued_token_type": {
+            "type": "string",
+            "title": "Issued token type",
+            "description": "Will always be urn:ietf:params:oauth:token-type:access_token",
+            "default": "urn:ietf:params:oauth:token-type:access_token",
+            "examples": ["urn:ietf:params:oauth:token-type:access_token"]
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Type of token",
+            "description": "Will always be Bearer",
+            "default": "Bearer",
+            "examples": ["Bearer"]
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expiration in seconds",
+            "description": "Remaining lifetime of the token in seconds",
+            "examples": [3600]
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scopes of token",
+            "description": "Space-separated scopes of the minted token",
+            "examples": ["exec:linkcheck write:docverse"]
+          }
+        },
+        "type": "object",
+        "required": ["access_token", "expires_in", "scope"],
+        "title": "GitHubTokenExchangeReply",
+        "description": "A reply to a successful GitHub Actions token exchange.\n\nThe fields are those of a successful token response in RFC 6749 and RFC\n8693. The reply deliberately carries nothing Gafaelfawr-specific, such as\nthe bot username or the matched project: a workflow does not need them,\nand the audit trail records both."
       },
       "Group": {
         "properties": {
@@ -3138,6 +5028,11 @@
             "anyOf": [{ "type": "integer" }, { "type": "null" }],
             "title": "Bytes billed",
             "examples": [10737418240]
+          },
+          "bytesProcessed": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "Bytes processed",
+            "examples": [107374182400]
           }
         },
         "additionalProperties": false,
@@ -3157,6 +5052,11 @@
             "anyOf": [{ "type": "integer" }, { "type": "null" }],
             "title": "Bytes billed",
             "examples": [10737418240]
+          },
+          "bytes_processed": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "Bytes processed",
+            "examples": [107374182400]
           }
         },
         "additionalProperties": false,
@@ -3273,6 +5173,12 @@
             "$ref": "#/components/schemas/Timestamp",
             "title": "Whent he change was made",
             "examples": [1614985631]
+          },
+          "github_project_id": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "GitHub project ID",
+            "description": "ID of the GitHub project that authorized the token. Only set for tokens of type github.",
+            "examples": [42]
           }
         },
         "type": "object",
@@ -3363,6 +5269,12 @@
             ],
             "title": "Parent token",
             "examples": ["DGO1OnPohl0r3C7wqhzRgQ"]
+          },
+          "github_project_id": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "GitHub project ID",
+            "description": "ID of the GitHub project that authorized the token. Only set for tokens of type github.",
+            "examples": [42]
           }
         },
         "type": "object",
@@ -3372,7 +5284,15 @@
       },
       "TokenType": {
         "type": "string",
-        "enum": ["session", "user", "notebook", "internal", "service", "oidc"],
+        "enum": [
+          "session",
+          "user",
+          "notebook",
+          "internal",
+          "service",
+          "oidc",
+          "github"
+        ],
         "title": "TokenType",
         "description": "The class of token."
       },
@@ -3533,6 +5453,10 @@
     {
       "name": "oidc",
       "description": "OpenID Connect routes used by protected services."
+    },
+    {
+      "name": "github",
+      "description": "GitHub Actions token exchange routes used by workflows."
     },
     {
       "name": "browser",

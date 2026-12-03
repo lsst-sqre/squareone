@@ -50,11 +50,16 @@ export const TapQuotaSchema = z.object({
   /** Maximum number of concurrent queries. */
   concurrent: z.number(),
   /**
-   * Maximum number of bytes the service may scan to produce the user's query
-   * results within a 24-hour window. `null` or absent when the service has no
-   * such quota.
+   * Maximum number of bytes the service may bill for the user's queries within
+   * a 24-hour window. `null` or absent when the service has no such quota.
    */
   bytes_billed: z.number().nullable().optional(),
+  /**
+   * Maximum number of bytes the service may process (scan) to produce the
+   * user's query results within a 24-hour window. `null` or absent when the
+   * service has no such quota.
+   */
+  bytes_processed: z.number().nullable().optional(),
 });
 
 /** User quota schema */

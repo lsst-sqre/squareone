@@ -124,6 +124,16 @@ describe('UserInfoSchema quota', () => {
     expect(quota?.tap.qserv).not.toHaveProperty('bytes_billed');
   });
 
+  it('keeps a TAP bytes_processed quota', () => {
+    const quota = parseQuota({
+      tap: { qserv: { concurrent: 5, bytes_processed: 107374182400 } },
+    });
+    expect(quota?.tap.qserv).toEqual({
+      concurrent: 5,
+      bytes_processed: 107374182400,
+    });
+  });
+
   it('still requires a TAP concurrent quota', () => {
     expect(() =>
       parseQuota({ tap: { qserv: { bytes_billed: 10737418240 } } })
@@ -145,14 +155,14 @@ describe('UserInfoSchema quota', () => {
     expect(quota?.disk).toEqual({});
   });
 
-  it('parses the mock user with TAP quotas with and without bytes_billed', () => {
+  it('parses the mock user with TAP quotas with and without bytes_processed', () => {
     // The dev server and stories show the mock user's quotas, so it carries
     // every TAP quota shape the quotas page renders.
     const tap = Object.values(
       UserInfoSchema.parse(mockUserInfo).quota?.tap ?? {}
     );
-    expect(tap.some((t) => typeof t.bytes_billed === 'number')).toBe(true);
-    expect(tap.some((t) => typeof t.bytes_billed !== 'number')).toBe(true);
+    expect(tap.some((t) => typeof t.bytes_processed === 'number')).toBe(true);
+    expect(tap.some((t) => typeof t.bytes_processed !== 'number')).toBe(true);
   });
 
   it('parses the mock user with a disk quota', () => {
