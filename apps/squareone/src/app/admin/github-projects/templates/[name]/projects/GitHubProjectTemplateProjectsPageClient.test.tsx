@@ -379,6 +379,40 @@ describe('GitHubProjectTemplateProjectsPageClient', () => {
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
     });
 
+    test.each([
+      ['the template', mockTemplateQuery, { template: undefined }],
+      ['the projects', mockProjectsQuery, { projects: undefined }],
+    ] as const)(
+      'shows the loading state, not a failure or an empty list, while the first load of %s is paused offline',
+      (_label, mockPaused, noData) => {
+        mockPaused({ ...noData, isLoading: false, isPending: true });
+        renderPage();
+
+        expect(screen.getByText(/loading/i)).toBeInTheDocument();
+        expect(screen.queryByRole('table')).not.toBeInTheDocument();
+        expect(screen.queryByText(/failed to load/i)).not.toBeInTheDocument();
+      }
+    );
+
+    test('waits for the projects before saying the template is not found', () => {
+      // Without token exchange the template 404s too; the collection's answer
+      // says why, so the page waits for it.
+      mockTemplateQuery({
+        template: undefined,
+        isNotFound: true,
+        error: new GafaelfawrError('Not Found', 404),
+      });
+      mockProjectsQuery({
+        projects: undefined,
+        isLoading: true,
+        isPending: true,
+      });
+      renderPage();
+
+      expect(screen.getByText(/loading/i)).toBeInTheDocument();
+      expect(screen.queryByText(/template not found/i)).not.toBeInTheDocument();
+    });
+
     test('renders a not-found note with a way back for an unknown template', () => {
       mockTemplateQuery({
         template: undefined,
@@ -493,6 +527,21 @@ describe('GitHubProjectTemplateProjectsPageClient', () => {
       expect(refetch).toHaveBeenCalled();
     });
 
+    test('shows the template as not found when a refetch answers 404', () => {
+      // The template was loaded, and then deleted.
+      mockTemplateQuery({
+        isNotFound: true,
+        error: new GafaelfawrError(
+          'GitHub project template technote not found',
+          404
+        ),
+      });
+      renderPage();
+
+      expect(screen.getByText(/template not found/i)).toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    });
+
     test('offers a retry when the template fails to load', async () => {
       const refetch = mockTemplateQuery({
         template: undefined,
@@ -504,6 +553,79 @@ describe('GitHubProjectTemplateProjectsPageClient', () => {
 
       await userEvent.click(screen.getByRole('button', { name: /retry/i }));
       expect(refetch).toHaveBeenCalled();
+    });
+  });
+
+  describe('a failed refetch over a loaded listing', () => {
+    test.each([
+      ['a server error', new GafaelfawrError('Bad Gateway', 502)],
+      ['a 403', new GafaelfawrError('Permission denied', 403)],
+      ['a network failure', new TypeError('Failed to fetch')],
+    ])(
+      'keeps the table when the projects refetch fails with %s, with a warning above it',
+      async (_label, error) => {
+        // TanStack Query keeps the loaded projects when the refetch fails.
+        const projectsRefetch = mockProjectsQuery({ error });
+        const templateRefetch = mockTemplateQuery();
+        renderPage();
+
+        const warning = screen.getByRole('alert');
+        expect(warning).toHaveTextContent(
+          /could not refresh the projects of this template/i
+        );
+        expect(warning).toHaveTextContent(error.message);
+        expect(listedRepositories()).toHaveLength(technoteProjects.length);
+        expect(
+          warning.compareDocumentPosition(screen.getByRole('table')) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        // Not the full-page states for a listing that never loaded.
+        expect(
+          screen.queryByText(/failed to load the projects of this template/i)
+        ).not.toBeInTheDocument();
+        expect(screen.queryByText('admin:token')).not.toBeInTheDocument();
+        expect(
+          screen.getByRole('link', { name: 'Provision a project' })
+        ).toBeInTheDocument();
+
+        await userEvent.click(
+          within(warning).getByRole('button', { name: 'Retry' })
+        );
+        expect(projectsRefetch).toHaveBeenCalledTimes(1);
+        expect(templateRefetch).not.toHaveBeenCalled();
+      }
+    );
+
+    test('keeps the table when the template refetch fails, retrying the template', async () => {
+      const projectsRefetch = mockProjectsQuery();
+      const templateRefetch = mockTemplateQuery({
+        error: new GafaelfawrError('Bad Gateway', 502),
+      });
+      renderPage();
+
+      const warning = screen.getByRole('alert');
+      expect(warning).toHaveTextContent('Bad Gateway');
+      expect(listedRepositories()).toHaveLength(technoteProjects.length);
+
+      await userEvent.click(
+        within(warning).getByRole('button', { name: 'Retry' })
+      );
+      expect(templateRefetch).toHaveBeenCalledTimes(1);
+      expect(projectsRefetch).not.toHaveBeenCalled();
+    });
+
+    test('drops the warning once a later fetch succeeds', () => {
+      mockProjectsQuery({ error: new GafaelfawrError('Bad Gateway', 502) });
+      const { rerender } = renderPage();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      mockProjectsQuery();
+      rerender(
+        <GitHubProjectTemplateProjectsPageClient templateName={technote.name} />
+      );
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(listedRepositories()).toHaveLength(technoteProjects.length);
     });
   });
 });

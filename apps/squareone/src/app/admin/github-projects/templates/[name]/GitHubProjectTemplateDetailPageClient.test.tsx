@@ -206,13 +206,33 @@ describe('GitHubProjectTemplateDetailPageClient', () => {
 
   describe('loading', () => {
     test('shows a loading state while the template loads', () => {
-      mockQuery(technote, { isLoading: true });
+      mockQuery(technote, {
+        template: undefined,
+        isLoading: true,
+        isPending: true,
+      });
       renderPage();
 
       expect(
         screen.getByText(/loading github project template/i)
       ).toBeInTheDocument();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    test('shows the loading state, not a failure, while the first load is paused offline', () => {
+      mockQuery(technote, {
+        template: undefined,
+        isLoading: false,
+        isPending: true,
+      });
+      renderPage();
+
+      expect(
+        screen.getByText(/loading github project template/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/failed to load this github project template/i)
+      ).not.toBeInTheDocument();
     });
 
     test('names the template and shows its metadata', () => {
@@ -334,10 +354,15 @@ describe('GitHubProjectTemplateDetailPageClient', () => {
 
   describe('load failures', () => {
     test('treats a name no template can have as not found, without asking', () => {
+      // Without a name the query never runs, so it stays pending.
+      mockQuery(technote, { isPending: true });
       renderPage('Not A Template');
 
       expect(lastQueriedName()).toBeUndefined();
       expect(screen.getByText(/template not found/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/loading github project template/i)
+      ).not.toBeInTheDocument();
       expect(
         screen.getByRole('link', { name: /back to github project templates/i })
       ).toHaveAttribute('href', '/admin/github-projects/templates');
@@ -388,6 +413,88 @@ describe('GitHubProjectTemplateDetailPageClient', () => {
       await userEvent.click(screen.getByRole('button', { name: /retry/i }));
 
       expect(mockRefetch).toHaveBeenCalled();
+    });
+  });
+
+  describe('refetch failures over a loaded template', () => {
+    test.each([
+      ['a server error', new GafaelfawrError('Bad Gateway', 502)],
+      ['a network failure', new TypeError('Failed to fetch')],
+    ])(
+      'keeps the edit form and its typed value when a refetch fails with %s',
+      async (_label, error) => {
+        const { rerender } = renderPage();
+        await userEvent.clear(field(/^repository pattern/i));
+        await userEvent.type(field(/^repository pattern/i), '^sqr-');
+
+        // TanStack Query keeps the loaded template when the refetch fails.
+        mockQuery(technote, { error });
+        rerender(
+          <GitHubProjectTemplateDetailPageClient templateName={technote.name} />
+        );
+
+        const warning = screen.getByRole('alert');
+        expect(warning).toHaveTextContent(
+          /could not refresh this github project template/i
+        );
+        expect(warning).toHaveTextContent(error.message);
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'technote' })
+        ).toBeInTheDocument();
+        expect(field(/^repository pattern/i)).toHaveValue('^sqr-');
+        expect(
+          screen.queryByText(/failed to load this github project template/i)
+        ).not.toBeInTheDocument();
+
+        await userEvent.click(
+          within(warning).getByRole('button', { name: 'Retry' })
+        );
+        expect(mockRefetch).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    test('keeps the page, not the scope note, when a refetch is refused', () => {
+      mockQuery(technote, {
+        error: new GafaelfawrError('Permission denied', 403),
+      });
+      renderPage();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Permission denied');
+      expect(
+        screen.getByRole('button', { name: 'Save changes' })
+      ).toBeInTheDocument();
+    });
+
+    test('drops the warning once a later fetch succeeds', () => {
+      mockQuery(technote, { error: new GafaelfawrError('Bad Gateway', 502) });
+      const { rerender } = renderPage();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      mockQuery(technote);
+      rerender(
+        <GitHubProjectTemplateDetailPageClient templateName={technote.name} />
+      );
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'technote' })
+      ).toBeInTheDocument();
+    });
+
+    test('shows the template as not found when a refetch answers 404', () => {
+      mockQuery(technote, {
+        isNotFound: true,
+        error: new GafaelfawrError(
+          'GitHub project template technote not found',
+          404
+        ),
+      });
+      renderPage();
+
+      expect(screen.getByText(/template not found/i)).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Save changes' })
+      ).not.toBeInTheDocument();
     });
   });
 

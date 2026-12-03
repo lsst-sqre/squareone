@@ -221,6 +221,20 @@ describe('GitHubProjectsPageClient', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  test('shows the loading state, not an empty list, while the first load is paused offline', () => {
+    vi.mocked(useGitHubProjects).mockReturnValue(
+      mockQuery({ projects: undefined, isLoading: false, isPending: true })
+    );
+
+    render(<GitHubProjectsPageClient />);
+
+    expect(screen.getByText(/loading github projects/i)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/no github projects are registered/i)
+    ).not.toBeInTheDocument();
+  });
+
   test('shows the empty state when no projects are registered', () => {
     vi.mocked(useGitHubProjects).mockReturnValue(mockQuery({ projects: [] }));
 
@@ -310,6 +324,99 @@ describe('GitHubProjectsPageClient', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  describe('a failed refetch over loaded projects', () => {
+    test.each([
+      ['a server error', new GafaelfawrError('Bad Gateway', 502)],
+      ['a 403', new GafaelfawrError('Permission denied', 403)],
+      ['a network failure', new TypeError('Failed to fetch')],
+    ])(
+      'keeps the table when a refetch fails with %s, with a warning above it',
+      (_label, error) => {
+        // TanStack Query keeps the loaded projects when the refetch fails.
+        vi.mocked(useGitHubProjects).mockReturnValue(
+          mockQuery({ projects: mockGitHubProjects, error })
+        );
+
+        render(<GitHubProjectsPageClient />);
+
+        const warning = screen.getByRole('alert');
+        expect(warning).toHaveTextContent(
+          /could not refresh the github projects/i
+        );
+        expect(warning).toHaveTextContent(error.message);
+        expect(listedRepositories()).toHaveLength(mockGitHubProjects.length);
+        expect(
+          warning.compareDocumentPosition(screen.getByRole('table')) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        // Not the full-page states for a listing that never loaded.
+        expect(
+          screen.queryByText(/failed to load github projects/i)
+        ).not.toBeInTheDocument();
+        expect(screen.queryByText('admin:token')).not.toBeInTheDocument();
+        expect(
+          screen.getByRole('link', { name: 'Register a GitHub project' })
+        ).toBeInTheDocument();
+      }
+    );
+
+    test('retries by refetching the listing', async () => {
+      const refetch = vi.fn();
+      vi.mocked(useGitHubProjects).mockReturnValue(
+        mockQuery({
+          projects: mockGitHubProjects,
+          error: new GafaelfawrError('Bad Gateway', 502),
+          refetch,
+        })
+      );
+
+      render(<GitHubProjectsPageClient />);
+      await userEvent.click(
+        within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
+      );
+
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('drops the warning once a later fetch succeeds', () => {
+      vi.mocked(useGitHubProjects).mockReturnValue(
+        mockQuery({
+          projects: mockGitHubProjects,
+          error: new GafaelfawrError('Bad Gateway', 502),
+        })
+      );
+      const { rerender } = render(<GitHubProjectsPageClient />);
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      vi.mocked(useGitHubProjects).mockReturnValue(
+        mockQuery({ projects: mockGitHubProjects })
+      );
+      rerender(<GitHubProjectsPageClient />);
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(listedRepositories()).toHaveLength(mockGitHubProjects.length);
+    });
+
+    test('still says token exchange is not enabled when a refetch answers 404', () => {
+      vi.mocked(useGitHubProjects).mockReturnValue(
+        mockQuery({
+          projects: mockGitHubProjects,
+          error: new GafaelfawrError('Not Found', 404),
+          isNotConfigured: true,
+        })
+      );
+
+      render(<GitHubProjectsPageClient />);
+
+      expect(
+        screen.getByText(
+          /github actions token exchange is not enabled in this environment/i
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    });
   });
 
   test('applies the repository filter from the q parameter', () => {

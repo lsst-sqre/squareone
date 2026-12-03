@@ -4,6 +4,11 @@
   margin-bottom: var(--sqo-space-lg);
 }
 
+/* A failed refresh above the table it kept. */
+.refreshFailure {
+  margin-bottom: var(--sqo-space-md);
+}
+
 .state {
   display: flex;
   flex-direction: column;

@@ -24,6 +24,7 @@ import {
   DeleteGitHubProjectModal,
   DisableGitHubProjectModal,
 } from '../../../../components/GitHubProjectModals';
+import GitHubProjectRefreshFailure from '../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectWorkflowSnippet from '../../../../components/GitHubProjectWorkflowSnippet';
 import { useGitHubProjectActions } from '../../../../hooks/useGitHubProjectActions';
 import { useLoginInfo } from '../../../../hooks/useLoginInfo';
@@ -207,7 +208,12 @@ function ProjectEditSection({
  * (or an id that cannot be a project's) is a stale link, shown as not found
  * with a way back and no retry; a 403 is Gafaelfawr disagreeing with the page
  * gate, so it names the scope the API wants; anything else may succeed on a
- * second try, so it offers a retry.
+ * second try, so it offers a retry. Only a project that never loaded gives the
+ * page over to a failure, though. Once one has, a failed refetch (the tab
+ * regaining focus while Gafaelfawr is down, say) keeps the page, the edit form
+ * and what was typed in it, with a warning above them and a retry
+ * ({@link GitHubProjectRefreshFailure}); only a 404, the project gone, still
+ * takes the page's place.
  *
  * Provisioning a repository already provisioned from the same template lands
  * here with `alreadyProvisioned`, and the page then says that the project
@@ -253,7 +259,7 @@ export default function GitHubProjectDetailPageClient({
   // Pausing through `enabled` from the moment the request starts closes that
   // window while keeping the id, and so the query key and the cached project
   // behind the confirmation; a failed delete resumes the query.
-  const { project, isLoading, error, isNotFound, refetch } = useGitHubProject(
+  const { project, isPending, error, isNotFound, refetch } = useGitHubProject(
     projectId ?? undefined,
     repertoireUrl,
     { enabled: !isDeleting && !isDeleted }
@@ -335,16 +341,9 @@ export default function GitHubProjectDetailPageClient({
     );
   }
 
-  if (isLoading) {
-    return (
-      <div>
-        <h1>GitHub project</h1>
-        {backLink}
-        <p className={styles.state}>Loading GitHub project…</p>
-      </div>
-    );
-  }
-
+  // Ahead of the loading state: an id that cannot be a project's never
+  // enables the query, which so stays pending. A 404 says the project is gone
+  // even when an earlier fetch had loaded it.
   if (projectId === null || isNotFound) {
     return (
       <div>
@@ -358,7 +357,21 @@ export default function GitHubProjectDetailPageClient({
     );
   }
 
-  if (error || !project) {
+  // `isPending`, not `isLoading`: a first load paused for want of a network
+  // connection is not loading, but has no project to show either.
+  if (isPending) {
+    return (
+      <div>
+        <h1>GitHub project</h1>
+        {backLink}
+        <p className={styles.state}>Loading GitHub project…</p>
+      </div>
+    );
+  }
+
+  // A failure takes the page's place only when no project has loaded: a
+  // failed refetch leaves TanStack Query's cached project in place.
+  if (!project) {
     const isForbidden = !!error && toGafaelfawrErrorInfo(error).status === 403;
 
     return (
@@ -442,6 +455,13 @@ export default function GitHubProjectDetailPageClient({
     <div className={styles.container}>
       {backLink}
       <h1 className={styles.heading}>{project.repository}</h1>
+      {error ? (
+        <GitHubProjectRefreshFailure
+          subject="this GitHub project"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      ) : null}
       {alreadyProvisioned && project.template ? (
         <Note type="info">
           <p>
