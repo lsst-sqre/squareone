@@ -63,6 +63,22 @@
   outline: none;
 }
 
+/* A failed refresh of login info, as wide as the form beneath it; its
+ * paragraphs keep apart, unlike the section's own. */
+.loginRefreshFailure {
+  align-self: stretch;
+}
+
+.loginRefreshFailure p + p {
+  margin-top: var(--sqo-space-xs);
+}
+
+/* Below a note's text, clear of its floated type badge. */
+.noteActions {
+  clear: both;
+  margin-top: var(--sqo-space-xs);
+}
+
 .state {
   display: flex;
   flex-direction: column;
