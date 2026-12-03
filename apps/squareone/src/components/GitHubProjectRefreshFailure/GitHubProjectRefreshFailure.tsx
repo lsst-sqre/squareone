@@ -12,6 +12,8 @@ export type GitHubProjectRefreshFailureProps = {
   error: Error;
   /** Fetch again. */
   onRetry: () => void;
+  /** The retry button's label, "Retry" by default. */
+  retryLabel?: string;
   /** Class name for the warning, such as the page's spacing. */
   className?: string;
 };
@@ -32,6 +34,7 @@ export default function GitHubProjectRefreshFailure({
   subject,
   error,
   onRetry,
+  retryLabel = 'Retry',
   className,
 }: GitHubProjectRefreshFailureProps) {
   const rootClassName = [styles.root, className].filter(Boolean).join(' ');
@@ -49,7 +52,7 @@ export default function GitHubProjectRefreshFailure({
             size="sm"
             onClick={onRetry}
           >
-            Retry
+            {retryLabel}
           </Button>
         </div>
       </Note>

@@ -56,6 +56,29 @@ export const Default: Story = {
   },
 };
 
+/**
+ * The registration page's template list, whose retry says what it fetches
+ * again.
+ */
+export const RetryLabel: Story = {
+  args: {
+    subject: 'the template list',
+    error: new GafaelfawrError('Service unavailable', 503),
+    retryLabel: 'Reload templates',
+  },
+  play: async ({ args, canvasElement }) => {
+    const warning = within(canvasElement).getByRole('alert');
+    await expect(warning).toHaveTextContent(
+      'Could not refresh the template list.'
+    );
+
+    await userEvent.click(
+      within(warning).getByRole('button', { name: 'Reload templates' })
+    );
+    await expect(args.onRetry).toHaveBeenCalledTimes(1);
+  },
+};
+
 /** A listing's refetch that never reached Gafaelfawr. */
 export const NetworkFailure: Story = {
   args: {

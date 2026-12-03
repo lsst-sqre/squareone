@@ -879,6 +879,22 @@ describe('NewGitHubProjectPageClient', () => {
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
+    test('waits for a linked template while the first load is paused', () => {
+      seed('template=technote');
+      // A first load waiting for a network connection is pending, not loading.
+      mockTemplates({
+        templates: undefined,
+        isLoading: false,
+        isPending: true,
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      expect(
+        screen.getByText('Loading the technote template…')
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
     test('offers the direct form while the templates load', () => {
       mockTemplates({ templates: undefined, isLoading: true, isPending: true });
       render(<NewGitHubProjectPageClient />);
@@ -911,6 +927,48 @@ describe('NewGitHubProjectPageClient', () => {
       expect(refetch).toHaveBeenCalled();
     });
 
+    test('keeps the chosen template when a refetch of the templates fails', async () => {
+      const provisionGitHubProject = mockProvision();
+      const { rerender } = render(<NewGitHubProjectPageClient />);
+
+      await chooseTemplate('technote');
+      // TanStack Query keeps the loaded templates when a refetch fails.
+      mockTemplates({ error: new GafaelfawrError('Service unavailable', 503) });
+      rerender(<NewGitHubProjectPageClient />);
+
+      expect(templateSelect()).toHaveTextContent('technote');
+      expect(templateSelect()).toBeEnabled();
+      await userEvent.type(field(/^repository/i), 'lsst-sqre/sqr-120');
+      await provision();
+
+      await waitFor(() =>
+        expect(provisionGitHubProject).toHaveBeenCalledWith('technote', {
+          repository: 'lsst-sqre/sqr-120',
+          requested_by: 'gafaelfawr:vera',
+        })
+      );
+    });
+
+    test('says the template list could not be refreshed, and reloads it', async () => {
+      const refetch = mockTemplates({
+        error: new GafaelfawrError('Service unavailable', 503),
+      });
+      render(<NewGitHubProjectPageClient />);
+
+      const warning = screen.getByRole('alert');
+      expect(warning).toHaveTextContent(
+        /could not refresh the template list\. service unavailable/i
+      );
+      expect(
+        screen.queryByText(/can only be registered directly/i)
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(
+        within(warning).getByRole('button', { name: 'Reload templates' })
+      );
+      expect(refetch).toHaveBeenCalled();
+    });
+
     test('offers no retry when Gafaelfawr refuses the templates', () => {
       mockTemplates({
         templates: undefined,
@@ -924,6 +982,67 @@ describe('NewGitHubProjectPageClient', () => {
       expect(
         screen.queryByRole('button', { name: /reload templates/i })
       ).not.toBeInTheDocument();
+    });
+
+    describe('with scopes the form does not offer', () => {
+      function droppedScopesWarning() {
+        return screen.queryByText(/this link asked for/i);
+      }
+
+      test('says nothing about them when the linked template sets the scopes', () => {
+        seed('template=technote&scopes=admin:token');
+        render(<NewGitHubProjectPageClient />);
+
+        expect(templateSelect()).toHaveTextContent('technote');
+        expect(droppedScopesWarning()).not.toBeInTheDocument();
+      });
+
+      test('says nothing about them while the linked template loads', () => {
+        seed('template=technote&scopes=admin:token');
+        mockTemplates({
+          templates: undefined,
+          isLoading: true,
+          isPending: true,
+        });
+        render(<NewGitHubProjectPageClient />);
+
+        expect(
+          screen.getByText('Loading the technote template…')
+        ).toBeInTheDocument();
+        expect(droppedScopesWarning()).not.toBeInTheDocument();
+      });
+
+      test('names them once "None" is chosen, and not for a template', async () => {
+        seed('template=technote&scopes=admin:token');
+        render(<NewGitHubProjectPageClient />);
+
+        await chooseTemplate(/none/i);
+        expect(droppedScopesWarning()).toHaveTextContent(/admin:token/);
+
+        await chooseTemplate('times-square');
+        expect(droppedScopesWarning()).not.toBeInTheDocument();
+      });
+
+      test.each([['legacy-docs'], ['no-such-template']])(
+        'names them when the link names %s, which is not on offer',
+        (name) => {
+          seed(`template=${name}&scopes=admin:token`);
+          render(<NewGitHubProjectPageClient />);
+
+          expect(droppedScopesWarning()).toHaveTextContent(/admin:token/);
+        }
+      );
+
+      test('names them when the templates fail to load', () => {
+        seed('template=technote&scopes=admin:token');
+        mockTemplates({
+          templates: undefined,
+          error: new GafaelfawrError('Service unavailable', 503),
+        });
+        render(<NewGitHubProjectPageClient />);
+
+        expect(droppedScopesWarning()).toHaveTextContent(/admin:token/);
+      });
     });
 
     test('says when no template is enabled', () => {
