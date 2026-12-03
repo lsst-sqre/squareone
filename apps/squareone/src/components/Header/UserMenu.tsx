@@ -94,6 +94,13 @@ export default function UserMenu({ pageUrl }: UserMenuProps) {
             </PrimaryNavigation.Link>
           </PrimaryNavigation.ContentItem>
         )}
+        {/* A shortcut: the page's home is still the settings section, whose
+            sidebar lists it too. */}
+        <PrimaryNavigation.ContentItem>
+          <PrimaryNavigation.Link asChild>
+            <NextLink href="/settings/quotas">Quotas</NextLink>
+          </PrimaryNavigation.Link>
+        </PrimaryNavigation.ContentItem>
         {isAdmin && (
           <PrimaryNavigation.ContentItem>
             <PrimaryNavigation.Link asChild>

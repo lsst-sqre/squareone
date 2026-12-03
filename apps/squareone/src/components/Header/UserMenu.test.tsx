@@ -159,6 +159,37 @@ describe('UserMenu', () => {
     ).not.toBeInTheDocument();
   });
 
+  test('shows a Quotas link to the quotas settings page', async () => {
+    const user = userEvent.setup();
+    mockUser();
+
+    renderMenu();
+    await user.click(screen.getByRole('button', { name: /testuser/i }));
+
+    // The page keeps its home in the settings section; the menu is a
+    // shortcut to it.
+    expect(screen.getByRole('link', { name: 'Quotas' })).toHaveAttribute(
+      'href',
+      '/settings/quotas'
+    );
+  });
+
+  test('lists Quotas after Settings and Notifications, before Admin and Log out', async () => {
+    const user = userEvent.setup();
+    mockUser();
+    // Every optional item present, so the full order is observable.
+    mockConfig({ enableUserNotifications: true });
+    mockUnreadCount(0);
+    vi.mocked(useUserScopes).mockReturnValue(mockUserScopes(['admin:oidc']));
+
+    renderMenu();
+    await user.click(screen.getByRole('button', { name: /testuser/i }));
+
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(
+      ['Settings', 'Notifications', 'Quotas', 'Admin', 'Log out']
+    );
+  });
+
   describe('user notifications', () => {
     test('shows a count badge and "{n} unread messages" item when the flag is on and unread > 0', async () => {
       const user = userEvent.setup();
