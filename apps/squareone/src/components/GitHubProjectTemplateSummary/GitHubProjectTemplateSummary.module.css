@@ -5,10 +5,10 @@
 .summary {
   display: flex;
   flex-direction: column;
-  gap: var(--rsd-space-2x, 0.75rem);
-  padding: var(--rsd-space-2x, 0.75rem);
+  gap: var(--sqo-space-sm-fixed);
+  padding: var(--sqo-space-sm-fixed);
   border: 1px solid var(--rsd-color-gray-300, #d1d5db);
-  border-radius: var(--rsd-radius-1, 0.25rem);
+  border-radius: var(--sqo-border-radius-1);
 }
 
 .heading {
