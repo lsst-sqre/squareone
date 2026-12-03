@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
+import { GitHubProjectGoneError } from '../../lib/githubProjects/errors';
 import GitHubProjectTemplatesTable, {
   type GitHubProjectTemplatesTableProps,
 } from './GitHubProjectTemplatesTable';
@@ -295,23 +296,92 @@ async function menuItemOf(name: string, item: string) {
 }
 
 /**
- * Disable and enable handlers whose calls stay in flight until `finish`
- * settles the call for a template name.
+ * Disable and enable handlers whose calls stay in flight until `finish` or
+ * `fail` settles the call for a template name.
  */
 function deferredStatusChanges() {
-  const calls = new Map<string, () => void>();
+  const calls = new Map<
+    string,
+    { resolve: () => void; reject: (error: Error) => void }
+  >();
   const pending = (changing: GitHubProjectTemplate) =>
-    new Promise<void>((resolve) => {
-      calls.set(changing.name, resolve);
+    new Promise<void>((resolve, reject) => {
+      calls.set(changing.name, { resolve, reject });
     });
   const finish = async (name: string) => {
-    await act(async () => calls.get(name)?.());
+    await act(async () => calls.get(name)?.resolve());
+  };
+  const fail = async (name: string, error: string | Error) => {
+    await act(async () =>
+      calls
+        .get(name)
+        ?.reject(typeof error === 'string' ? new Error(error) : error)
+    );
   };
   return {
     onDisableTemplate: vi.fn(pending),
     onEnableTemplate: vi.fn(pending),
     finish,
+    fail,
   };
+}
+
+/** What a status change rejects with for a template deleted elsewhere. */
+const goneError = new GitHubProjectGoneError(
+  'This GitHub project template no longer exists. It may have been deleted by another administrator.'
+);
+
+/** The mock templates with technote gone. */
+const withoutTechnote = mockGitHubProjectTemplates.filter(
+  (candidate) => candidate.name !== 'technote'
+);
+
+/**
+ * The table with the status changes of two rows failed: technote's disable
+ * with `technote`, and legacy-docs' enable with a 502. `rerender` hands the
+ * table new templates, as the container does when its listing changes.
+ */
+async function renderTwoFailedStatusChanges(
+  technote: string | Error = 'Gafaelfawr is unavailable'
+) {
+  const { onDisableTemplate, onEnableTemplate, fail } = deferredStatusChanges();
+  const props = {
+    onDisableTemplate,
+    onEnableTemplate,
+    onDeleteTemplate: vi.fn(async (_template: GitHubProjectTemplate) => {}),
+  };
+  const view = render(
+    <GitHubProjectTemplatesTable
+      templates={mockGitHubProjectTemplates}
+      {...props}
+    />
+  );
+  await chooseAction('technote', 'Disable');
+  await chooseAction('legacy-docs', 'Enable');
+  await fail('technote', technote);
+  await fail('legacy-docs', 'Bad Gateway');
+  const rerender = (templates: GitHubProjectTemplate[]) =>
+    view.rerender(
+      <GitHubProjectTemplatesTable templates={templates} {...props} />
+    );
+  return { onDisableTemplate, rerender };
+}
+
+/** The text of the failure shown in the row of the template `name`, if any. */
+function rowFailureOf(name: string): string | null {
+  return (
+    within(detailRowOf(name)).queryByText(/^Could not (disable|enable)/)
+      ?.textContent ?? null
+  );
+}
+
+/** The failures shown outside the table's rows, by their text. */
+function failuresAboveTable(): string[] {
+  const table = screen.getByRole('table');
+  return screen
+    .queryAllByText(/^Could not (disable|enable)/)
+    .filter((failure) => !table.contains(failure))
+    .map((failure) => failure.textContent ?? '');
 }
 
 describe('GitHubProjectTemplatesTable row actions', () => {
@@ -439,6 +509,159 @@ describe('GitHubProjectTemplatesTable row actions', () => {
     expect(
       within(rowOf('technote')).queryByText('Disabled')
     ).not.toBeInTheDocument();
+  });
+
+  test('shows each of two failed status changes in its own row', async () => {
+    await renderTwoFailedStatusChanges();
+
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(rowFailureOf('technote')).toBe(
+      'Could not disable technote: Gafaelfawr is unavailable'
+    );
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('dismissing one row’s failure leaves the other row’s', async () => {
+    await renderTwoFailedStatusChanges();
+
+    await userEvent.click(
+      within(detailRowOf('technote')).getByRole('button', {
+        name: /dismiss/i,
+      })
+    );
+
+    expect(rowFailureOf('technote')).toBeNull();
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('changing a row’s status again clears only its own failure', async () => {
+    const { onDisableTemplate } = await renderTwoFailedStatusChanges();
+
+    await chooseAction('technote', 'Disable');
+
+    expect(onDisableTemplate).toHaveBeenCalledTimes(2);
+    expect(rowFailureOf('technote')).toBeNull();
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('asking to delete a row clears only its own failure', async () => {
+    await renderTwoFailedStatusChanges();
+
+    await chooseAction('technote', 'Delete');
+    // Cancelled, so the rows can be read again; the failure stays cleared.
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel/i })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+
+    expect(rowFailureOf('technote')).toBeNull();
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('drops a row’s failure once its template changes status elsewhere, leaving the other row’s', async () => {
+    const { rerender } = await renderTwoFailedStatusChanges();
+
+    rerender(
+      mockGitHubProjectTemplates.map((candidate) =>
+        candidate.name === 'technote'
+          ? { ...candidate, enabled: false }
+          : candidate
+      )
+    );
+
+    expect(rowFailureOf('technote')).toBeNull();
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('drops a row’s failure once its template is gone, leaving the other row’s', async () => {
+    const { rerender } = await renderTwoFailedStatusChanges();
+
+    rerender(withoutTechnote);
+
+    expect(listedNames()).not.toContain('technote');
+    expect(failuresAboveTable()).toEqual([]);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('keeps a 404’s failure readable above the table once its row is gone', async () => {
+    const { rerender } = await renderTwoFailedStatusChanges(goneError);
+    // Shown in its row while the row is still listed.
+    expect(rowFailureOf('technote')).toBe(
+      `Could not disable technote: ${goneError.message}`
+    );
+
+    // The listing's refetch drops the template.
+    rerender(withoutTechnote);
+
+    expect(listedNames()).not.toContain('technote');
+    expect(failuresAboveTable()).toEqual([
+      `Could not disable technote: ${goneError.message}`,
+    ]);
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(rowFailureOf('legacy-docs')).toBe(
+      'Could not enable legacy-docs: Bad Gateway'
+    );
+  });
+
+  test('dismissing a gone row’s failure moves focus to the row now in its place', async () => {
+    const { rerender } = await renderTwoFailedStatusChanges(goneError);
+    rerender(withoutTechnote);
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: /dismiss the failure for technote/i,
+      })
+    );
+
+    expect(failuresAboveTable()).toEqual([]);
+    // technote sorted between legacy-docs and times-square, so times-square
+    // takes its place.
+    expect(menuTriggerOf('times-square')).toHaveFocus();
+  });
+
+  test('keeps a 404 on a delete in the confirmation once the row is gone', async () => {
+    const onDeleteTemplate = vi.fn(async () => {
+      throw goneError;
+    });
+    const { rerender } = render(
+      <GitHubProjectTemplatesTable
+        templates={mockGitHubProjectTemplates}
+        onDeleteTemplate={onDeleteTemplate}
+      />
+    );
+
+    await chooseAction('technote', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete template' })
+    );
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('alert');
+    rerender(
+      <GitHubProjectTemplatesTable
+        templates={withoutTechnote}
+        onDeleteTemplate={onDeleteTemplate}
+      />
+    );
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      goneError.message
+    );
   });
 
   test('dismisses a failed enable, returning focus to its menu', async () => {

@@ -52,7 +52,10 @@ export type UseUpdateGitHubProjectTemplateReturn = {
  * Requires the `admin:token` scope. On success the updated template replaces
  * its entry in the cached listing and its own detail entry at once, and both
  * are then invalidated, so they refetch. Projects already provisioned from
- * the template are not changed, so their queries are left alone.
+ * the template are not changed, so their queries are left alone. A 404, the
+ * template deleted elsewhere, invalidates the same listing and detail entry,
+ * so the listing drops the template and a detail page shows it as not found
+ * without waiting for window focus; any other failure invalidates nothing.
  *
  * @endpoint PATCH /auth/api/v1/github/project-templates/{name}
  *
@@ -111,8 +114,21 @@ export function useUpdateGitHubProjectTemplate(
       }
       setError(null);
     },
-    onError: (err) => {
-      setError(toGafaelfawrErrorInfo(err));
+    onError: (err, variables) => {
+      const info = toGafaelfawrErrorInfo(err);
+      // A 404 means the template is gone (or token exchange is not enabled),
+      // so refetch what shows it: the listing then drops its row, and a
+      // detail page shows it as not found. Any other failure leaves the
+      // template as it was, so nothing is refetched.
+      if (info.status === 404) {
+        for (const key of updateGitHubProjectTemplateMutationConfig.getInvalidateKeys(
+          variables.baseUrl,
+          variables.name
+        )) {
+          queryClient.invalidateQueries({ queryKey: key });
+        }
+      }
+      setError(info);
     },
   });
 

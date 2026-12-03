@@ -386,7 +386,10 @@ export const createGitHubProjectMutationConfig = {
  * enabling it).
  *
  * Invalidates every project listing and the project's detail entry, which is
- * a sibling of the listing keys rather than a child.
+ * a sibling of the listing keys rather than a child. The same keys are
+ * invalidated when Gafaelfawr answers 404, which means the project is gone
+ * (or token exchange is not enabled): the refetches then drop it from the
+ * listings and show a detail page as not found.
  */
 export const updateGitHubProjectMutationConfig = {
   mutationFn: async (
@@ -453,6 +456,19 @@ export const deleteGitHubProjectMutationConfig = {
 
   /** Query keys to drop from the cache on success. */
   getRemoveKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+
+  /**
+   * Query keys to invalidate when Gafaelfawr answers 404: the listings and
+   * the project's detail entry. The project is gone (deleted elsewhere), or
+   * token exchange is not enabled, so the listings are refetched rather than
+   * pruned: the refetch drops the project or shows why there is none. The
+   * detail entry is invalidated rather than removed, so a detail page still
+   * showing the project refetches it into its not-found state.
+   */
+  getNotFoundInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
     gafaelfawrKeys.githubProject(baseUrl, projectId),
   ],
 };
@@ -532,7 +548,10 @@ export const createGitHubProjectTemplateMutationConfig = {
  *
  * Invalidates the template listing and the template's detail entry. Projects
  * already provisioned from the template are unaffected by the change, so the
- * project queries are left alone.
+ * project queries are left alone. The same keys are invalidated when
+ * Gafaelfawr answers 404, which means the template is gone (or token exchange
+ * is not enabled): the refetches then drop it from the listing and show a
+ * detail page as not found.
  */
 export const updateGitHubProjectTemplateMutationConfig = {
   mutationFn: async (
@@ -600,6 +619,16 @@ export const deleteGitHubProjectTemplateMutationConfig = {
 
   /** Query keys to drop from the cache on success. */
   getRemoveKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+
+  /**
+   * Query keys to invalidate when Gafaelfawr answers 404: the listing and the
+   * template's detail entry, refetched rather than pruned or removed, as for
+   * {@link deleteGitHubProjectMutationConfig}'s.
+   */
+  getNotFoundInvalidateKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
     gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
   ],
 };

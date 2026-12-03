@@ -6,6 +6,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { GitHubProjectGoneError } from '../../lib/githubProjects/errors';
 import GitHubProjectsTable, {
   type GitHubProjectsTableProps,
 } from './GitHubProjectsTable';
@@ -16,7 +17,9 @@ import GitHubProjectsTable, {
  * query cache, so typing in the box filters the rows and a row action that
  * succeeds changes them. `onFilterChange` and the action handlers are still
  * called, so a play function can watch them, and a handler that rejects
- * leaves the projects as they were.
+ * leaves the projects as they were, unless it rejects with a
+ * `GitHubProjectGoneError`: the project is then dropped, as the container's
+ * refetch after Gafaelfawr's 404 would drop it.
  */
 function StatefulTable(args: GitHubProjectsTableProps) {
   const { onDisableProject, onEnableProject, onDeleteProject } = args;
@@ -30,6 +33,23 @@ function StatefulTable(args: GitHubProjectsTableProps) {
       )
     );
 
+  /** Call `action`, dropping the project if it says the project is gone. */
+  const dropIfGone = async (
+    project: GitHubProject,
+    action: (project: GitHubProject) => Promise<void>
+  ) => {
+    try {
+      await action(project);
+    } catch (error) {
+      if (error instanceof GitHubProjectGoneError) {
+        setProjects((current) =>
+          current.filter((candidate) => candidate.id !== project.id)
+        );
+      }
+      throw error;
+    }
+  };
+
   return (
     <GitHubProjectsTable
       {...args}
@@ -42,21 +62,21 @@ function StatefulTable(args: GitHubProjectsTableProps) {
       onDisableProject={
         onDisableProject &&
         (async (project) => {
-          await onDisableProject(project);
+          await dropIfGone(project, onDisableProject);
           setEnabled(project.id, false);
         })
       }
       onEnableProject={
         onEnableProject &&
         (async (project) => {
-          await onEnableProject(project);
+          await dropIfGone(project, onEnableProject);
           setEnabled(project.id, true);
         })
       }
       onDeleteProject={
         onDeleteProject &&
         (async (project) => {
-          await onDeleteProject(project);
+          await dropIfGone(project, onDeleteProject);
           setProjects((current) =>
             current.filter((candidate) => candidate.id !== project.id)
           );
@@ -423,6 +443,86 @@ export const EnableConflict: Story = {
 
     await userEvent.click(canvas.getByRole('button', { name: /dismiss/i }));
     await expect(canvas.queryByRole('alert')).toBeNull();
+  },
+};
+
+/**
+ * Two rows whose enables both fail each show their own failure, and
+ * dismissing one leaves the other.
+ */
+export const TwoEnableFailures: Story = {
+  name: 'Two enable failures',
+  args: {
+    ...rowActionArgs(),
+    projects: mockGitHubProjects.map((project) =>
+      project.id === 3 ? { ...project, enabled: false } : project
+    ),
+    onEnableProject: fn(async (project: GitHubProject) => {
+      throw new Error(
+        project.id === 4
+          ? 'Constraints overlap GitHub project 9 for lsst-sqre/old-pipeline'
+          : 'Gafaelfawr is unavailable'
+      );
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    for (const repository of ['lsst-sqre/old-pipeline', 'lsst-sqre/phalanx']) {
+      await userEvent.click(
+        canvas.getByRole('button', { name: `Actions for ${repository}` })
+      );
+      await userEvent.click(
+        await body.findByRole('menuitem', { name: 'Enable' })
+      );
+    }
+
+    await waitFor(() => expect(canvas.getAllByRole('alert')).toHaveLength(2));
+    await userEvent.click(
+      canvas.getByRole('button', {
+        name: 'Dismiss the failure for lsst-sqre/old-pipeline',
+      })
+    );
+    await expect(canvas.getByRole('alert')).toHaveTextContent(
+      'Could not enable lsst-sqre/phalanx: Gafaelfawr is unavailable'
+    );
+  },
+};
+
+/**
+ * An enable of a project another administrator deleted gets Gafaelfawr's
+ * 404. The listing's refetch drops the row, and the failure moves above the
+ * table, so the admin can still read why the enable failed, until dismissed.
+ */
+export const EnableDeletedProject: Story = {
+  name: 'Enable a project deleted elsewhere',
+  args: {
+    ...rowActionArgs(),
+    onEnableProject: fn(async (_project: GitHubProject) => {
+      throw new GitHubProjectGoneError(
+        'This GitHub project no longer exists. It may have been deleted by another administrator.'
+      );
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Actions for lsst-sqre/old-pipeline' })
+    );
+    await userEvent.click(
+      await body.findByRole('menuitem', { name: 'Enable' })
+    );
+
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not enable lsst-sqre/old-pipeline: This GitHub project no longer exists.'
+    );
+    await expect(listedRepositories(canvasElement)).not.toContain(
+      'lsst-sqre/old-pipeline'
+    );
+    await expect(canvas.getByText('4 projects')).toBeInTheDocument();
   },
 };
 

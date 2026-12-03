@@ -9,6 +9,8 @@ import {
   GITHUB_OWNERS_UNAVAILABLE_MESSAGE,
   GITHUB_PROJECTS_API_SCOPE,
   GitHubProjectFailureError,
+  GitHubProjectGoneError,
+  toGitHubProjectActionError,
 } from './errors';
 
 const NOT_CONFIGURED = 'Token exchange is not enabled here.';
@@ -191,6 +193,30 @@ describe('GitHubProjectFailureError', () => {
     expect(error.message).toBe('Repository not found');
     expect(error.field).toBe('repository');
     expect(error.retryable).toBe(false);
+  });
+});
+
+describe('toGitHubProjectActionError', () => {
+  test('gives a 404 as a GitHubProjectGoneError with the message to show', () => {
+    const error = toGitHubProjectActionError(
+      new GafaelfawrError('GitHub project 4 not found', 404),
+      'This GitHub project no longer exists.'
+    );
+
+    expect(error).toBeInstanceOf(GitHubProjectGoneError);
+    expect(error.message).toBe('This GitHub project no longer exists.');
+  });
+
+  test.each([
+    ['a 409', new GafaelfawrError('Constraints overlap', 409)],
+    ['a 502', new GafaelfawrError('Bad Gateway', 502)],
+    ['a network error', new TypeError('Failed to fetch')],
+  ])('gives %s as a plain Error with the message to show', (_label, cause) => {
+    const error = toGitHubProjectActionError(cause, 'Could not do it.');
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(GitHubProjectGoneError);
+    expect(error.message).toBe('Could not do it.');
   });
 });
 

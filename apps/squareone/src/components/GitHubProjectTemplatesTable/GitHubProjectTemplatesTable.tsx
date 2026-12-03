@@ -20,6 +20,7 @@ import {
   useState,
 } from 'react';
 
+import { GitHubProjectGoneError } from '../../lib/githubProjects/errors';
 import {
   githubProjectTemplatePath,
   githubProjectTemplateProjectsPath,
@@ -44,13 +45,16 @@ export type GitHubProjectTemplatesTableProps = {
    * Disable a template, straight from its row's "Disable" action: disabling
    * only stops new provisioning, so it asks for no confirmation. Resolve once
    * Gafaelfawr has disabled it, or reject with an `Error` whose message the
-   * row shows. The row shows the template disabled once `templates` says so.
+   * row shows. Reject with a {@link GitHubProjectGoneError} for a template
+   * that is gone (Gafaelfawr's 404), and the message stays above the table
+   * once the template leaves `templates`. The row shows the template disabled
+   * once `templates` says so.
    */
   onDisableTemplate?: (template: GitHubProjectTemplate) => Promise<void>;
   /**
    * Enable a disabled template, straight from its row's "Enable" action.
    * Resolve once Gafaelfawr has enabled it, or reject with an `Error` whose
-   * message the row shows.
+   * message the row shows, as for `onDisableTemplate`.
    */
   onEnableTemplate?: (template: GitHubProjectTemplate) => Promise<void>;
   /**
@@ -106,6 +110,23 @@ const RowActionsContext = createContext<RowActions>({
 /** The message of anything a row action's handler rejected with. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** `map` with `value` at `key`. */
+function withEntry<K, V>(
+  map: ReadonlyMap<K, V>,
+  key: K,
+  value: V
+): ReadonlyMap<K, V> {
+  return new Map(map).set(key, value);
+}
+
+/** `map` without `key`, or `map` itself when it has no such entry. */
+function withoutEntry<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
 }
 
 /**
@@ -267,10 +288,79 @@ const columnsWithActions: DataTableColumnDef<TemplateRow>[] = [
 
 /** A failed disable or enable, shown in the template's row until dismissed. */
 type StatusFailure = {
-  name: string;
+  /**
+   * The template as it was when its change was chosen, and its row's place
+   * then, to name it and move focus once its row is gone.
+   */
+  target: ActionTarget;
   action: 'disable' | 'enable';
   message: string;
+  /**
+   * Whether the failure says the template is gone (Gafaelfawr's 404, as a
+   * {@link GitHubProjectGoneError}), so it outlives the template's row.
+   */
+  isGone: boolean;
 };
+
+/**
+ * `failures` without those that no longer apply, or `failures` itself when
+ * every one still does. A failed disable or enable is about one template in
+ * one state, so it goes once that template has changed state (from another
+ * tab, say) or is gone, except that a failure saying the template is gone
+ * stays: its row going is what it said would happen.
+ */
+function currentFailures(
+  failures: ReadonlyMap<string, StatusFailure>,
+  templates: GitHubProjectTemplate[]
+): ReadonlyMap<string, StatusFailure> {
+  const current = new Map<string, StatusFailure>();
+  for (const [name, failure] of failures) {
+    const template = templates.find((candidate) => candidate.name === name);
+    if (
+      template
+        ? template.enabled === (failure.action === 'disable')
+        : failure.isGone
+    ) {
+      current.set(name, failure);
+    }
+  }
+  return current.size === failures.size ? failures : current;
+}
+
+/**
+ * A failed disable or enable of a template and its Dismiss button, whose name
+ * says which failure it dismisses, since several can be on screen at once.
+ */
+function StatusFailureMessage({
+  name,
+  failure,
+  onDismiss,
+}: {
+  name: string;
+  failure: StatusFailure;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className={styles.failure}>
+      <ErrorMessage
+        strategy="dynamic"
+        role="alert"
+        message={`Could not ${failure.action} ${name}: ${failure.message}`}
+      />
+      <Button
+        type="button"
+        appearance="text"
+        tone="secondary"
+        size="sm"
+        leadingIcon={X}
+        aria-label={`Dismiss the failure for ${name}`}
+        onClick={onDismiss}
+      >
+        Dismiss
+      </Button>
+    </div>
+  );
+}
 
 /**
  * The detail row beneath a template: a failed disable or enable, if any,
@@ -289,23 +379,11 @@ function TemplateDetail({
   return (
     <div className={styles.detail}>
       {statusFailure !== null ? (
-        <div className={styles.failure}>
-          <ErrorMessage
-            strategy="dynamic"
-            role="alert"
-            message={`Could not ${statusFailure.action} ${template.name}: ${statusFailure.message}`}
-          />
-          <Button
-            type="button"
-            appearance="text"
-            tone="secondary"
-            size="sm"
-            leadingIcon={X}
-            onClick={onDismissFailure}
-          >
-            Dismiss
-          </Button>
-        </div>
+        <StatusFailureMessage
+          name={template.name}
+          failure={statusFailure}
+          onDismiss={onDismissFailure}
+        />
       ) : null}
       {template.description ? (
         <p className={styles.description}>{template.description}</p>
@@ -367,8 +445,10 @@ function TemplateDetail({
  * Disable or Enable, whichever applies, and Delete, for the handlers given.
  * Disabling a template only stops new provisioning and revokes nothing, so
  * Disable and Enable act at once, and a failure is shown in the template's
- * row until dismissed, the next action, or the template changing or going
- * away. Delete cannot be undone, so it opens a confirmation naming the
+ * row until dismissed, the next action on that row, or the template changing
+ * or going away. Each row's change is its own request, so each row shows its
+ * own failure, and none of these touches another row's. Delete cannot be
+ * undone, so it opens a confirmation naming the
  * template (`DeleteGitHubProjectTemplateModal`), and only confirming calls the
  * handler; the dialog stays open, its buttons disabled, until that settles,
  * and a failure (such as Gafaelfawr's refusal for a template that projects
@@ -377,6 +457,12 @@ function TemplateDetail({
  * Once the confirmation closes, keyboard focus returns to the row's menu or,
  * when a delete removed the row, moves to the menu of the row now in its
  * place.
+ *
+ * A failure that says the template is gone (a {@link GitHubProjectGoneError},
+ * for Gafaelfawr's 404) does not go with the row, which the container's
+ * refetch drops: a failed disable or enable moves above the table until
+ * dismissed, and a failed delete stays in its confirmation until it is
+ * closed.
  *
  * Like the other admin tables, the component knows nothing about loading or
  * failure of the listing itself, which the container renders in its place.
@@ -412,22 +498,17 @@ export default function GitHubProjectTemplatesTable({
   const [changingNames, setChangingNames] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const [statusFailure, setStatusFailure] = useState<StatusFailure | null>(
-    null
-  );
+  // Likewise each row's failed disable or enable, by template name, so two
+  // rows whose changes both fail each show their own.
+  const [statusFailures, setStatusFailures] = useState<
+    ReadonlyMap<string, StatusFailure>
+  >(() => new Map());
 
-  // A failed disable or enable is about one template in one state, so drop
-  // it, adjusting state during render, once that template has changed state
-  // (from another tab, say) or is gone.
-  if (
-    statusFailure &&
-    !templates.some(
-      (template) =>
-        template.name === statusFailure.name &&
-        template.enabled === (statusFailure.action === 'disable')
-    )
-  ) {
-    setStatusFailure(null);
+  // Drop the failures that no longer apply, adjusting state during render,
+  // and leave every other row's alone.
+  const keptFailures = currentFailures(statusFailures, templates);
+  if (keptFailures !== statusFailures) {
+    setStatusFailures(keptFailures);
   }
 
   // Where focus can be moved: the rows' menu triggers, found under the
@@ -481,7 +562,7 @@ export default function GitHubProjectTemplatesTable({
 
   const requestDelete = useCallback(
     (template: GitHubProjectTemplate) => {
-      setStatusFailure(null);
+      setStatusFailures((current) => withoutEntry(current, template.name));
       setConfirmError(null);
       setConfirmation(targetOf(template));
       setIsConfirmOpen(true);
@@ -494,16 +575,20 @@ export default function GitHubProjectTemplatesTable({
       const handler =
         action === 'disable' ? onDisableTemplate : onEnableTemplate;
       if (!handler) return;
-      setStatusFailure(null);
+      const target = targetOf(template);
+      setStatusFailures((current) => withoutEntry(current, template.name));
       setChangingNames((current) => new Set(current).add(template.name));
       try {
         await handler(template);
       } catch (error) {
-        setStatusFailure({
-          name: template.name,
-          action,
-          message: messageOf(error),
-        });
+        setStatusFailures((current) =>
+          withEntry(current, template.name, {
+            target,
+            action,
+            message: messageOf(error),
+            isGone: error instanceof GitHubProjectGoneError,
+          })
+        );
       } finally {
         setChangingNames((current) => {
           const next = new Set(current);
@@ -512,7 +597,7 @@ export default function GitHubProjectTemplatesTable({
         });
       }
     },
-    [onDisableTemplate, onEnableTemplate]
+    [onDisableTemplate, onEnableTemplate, targetOf]
   );
 
   const closeConfirm = () => {
@@ -551,14 +636,20 @@ export default function GitHubProjectTemplatesTable({
   };
 
   // The dismiss button goes away with the failure, so focus moves to the
-  // row's menu rather than dropping to the page body.
-  const dismissStatusFailure = () => {
-    const failed = templates.find(
-      (template) => template.name === statusFailure?.name
-    );
-    if (failed) focusRowMenu(targetOf(failed));
-    setStatusFailure(null);
+  // row's menu, or, for a template that is gone, to the row now in its place,
+  // rather than dropping to the page body.
+  const dismissStatusFailure = (target: ActionTarget) => {
+    focusRowMenu(target);
+    setStatusFailures((current) => withoutEntry(current, target.template.name));
   };
+
+  // The failures whose templates are gone, which have no row to be shown in.
+  const goneFailures = Array.from(keptFailures.values()).filter(
+    (failure) =>
+      !templates.some(
+        (template) => template.name === failure.target.template.name
+      )
+  );
 
   const hasActions =
     onDisableTemplate !== undefined ||
@@ -577,6 +668,22 @@ export default function GitHubProjectTemplatesTable({
 
   return (
     <div ref={containerRef} className={styles.container}>
+      {/* A failure saying its template is gone outlives the row, which the
+          listing's refetch drops, so the admin can still read why the
+          change failed. */}
+      {goneFailures.length > 0 ? (
+        <div className={styles.goneFailures}>
+          {goneFailures.map((failure) => (
+            <StatusFailureMessage
+              key={failure.target.template.name}
+              name={failure.target.template.name}
+              failure={failure}
+              onDismiss={() => dismissStatusFailure(failure.target)}
+            />
+          ))}
+        </div>
+      ) : null}
+
       <RowActionsContext.Provider value={rowActions}>
         <DataTable
           columns={hasActions ? columnsWithActions : columns}
@@ -594,10 +701,10 @@ export default function GitHubProjectTemplatesTable({
           renderDetailRow={(row) => (
             <TemplateDetail
               template={row.template}
-              statusFailure={
-                statusFailure?.name === row.template.name ? statusFailure : null
+              statusFailure={keptFailures.get(row.template.name) ?? null}
+              onDismissFailure={() =>
+                dismissStatusFailure(targetOf(row.template))
               }
-              onDismissFailure={dismissStatusFailure}
             />
           )}
         />

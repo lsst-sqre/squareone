@@ -20,6 +20,7 @@ import {
   useState,
 } from 'react';
 
+import { GitHubProjectGoneError } from '../../lib/githubProjects/errors';
 import {
   githubProjectPath,
   githubProjectTemplatePath,
@@ -65,7 +66,9 @@ export type GitHubProjectsTableProps = {
    * enabling revokes nothing, so it asks for no confirmation. Resolve once
    * Gafaelfawr has enabled it, or reject with an `Error` (such as the 409 for
    * a project that would overlap another enabled one) whose message the row
-   * shows.
+   * shows. Reject with a {@link GitHubProjectGoneError} for a project that is
+   * gone (Gafaelfawr's 404), and the message stays above the table once the
+   * project leaves `projects`.
    */
   onEnableProject?: (project: GitHubProject) => Promise<void>;
   /**
@@ -119,6 +122,23 @@ const RowActionsContext = createContext<RowActions>({
 /** The message of anything a row action's handler rejected with. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** `map` with `value` at `key`. */
+function withEntry<K, V>(
+  map: ReadonlyMap<K, V>,
+  key: K,
+  value: V
+): ReadonlyMap<K, V> {
+  return new Map(map).set(key, value);
+}
+
+/** `map` without `key`, or `map` itself when it has no such entry. */
+function withoutEntry<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
 }
 
 /**
@@ -238,7 +258,75 @@ const columnsWithActions: DataTableColumnDef<GitHubProject>[] = [
 ];
 
 /** A failed enable, shown in the project's row until dismissed. */
-type EnableFailure = { projectId: number; message: string };
+type EnableFailure = {
+  /**
+   * The project as it was when its enable was chosen, and its row's place
+   * then, to name it and move focus once its row is gone.
+   */
+  target: ActionTarget;
+  message: string;
+  /**
+   * Whether the failure says the project is gone (Gafaelfawr's 404, as a
+   * {@link GitHubProjectGoneError}), so it outlives the project's row.
+   */
+  isGone: boolean;
+};
+
+/**
+ * `failures` without those that no longer apply, or `failures` itself when
+ * every one still does. A failed enable is about one disabled project, so it
+ * goes once that project is enabled (from another tab, say) or gone, except
+ * that a failure saying the project is gone stays: its row going is what it
+ * said would happen.
+ */
+function currentFailures(
+  failures: ReadonlyMap<number, EnableFailure>,
+  projects: GitHubProject[]
+): ReadonlyMap<number, EnableFailure> {
+  const current = new Map<number, EnableFailure>();
+  for (const [projectId, failure] of failures) {
+    const project = projects.find((candidate) => candidate.id === projectId);
+    if (project ? !project.enabled : failure.isGone) {
+      current.set(projectId, failure);
+    }
+  }
+  return current.size === failures.size ? failures : current;
+}
+
+/**
+ * A failed enable of `repository` and its Dismiss button, whose name says
+ * which failure it dismisses, since several can be on screen at once.
+ */
+function EnableFailureMessage({
+  repository,
+  message,
+  onDismiss,
+}: {
+  repository: string;
+  message: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className={styles.failure}>
+      <ErrorMessage
+        strategy="dynamic"
+        role="alert"
+        message={`Could not enable ${repository}: ${message}`}
+      />
+      <Button
+        type="button"
+        appearance="text"
+        tone="secondary"
+        size="sm"
+        leadingIcon={X}
+        aria-label={`Dismiss the failure for ${repository}`}
+        onClick={onDismiss}
+      >
+        Dismiss
+      </Button>
+    </div>
+  );
+}
 
 /**
  * The detail row beneath a project: a failed enable, if any, then its
@@ -257,23 +345,11 @@ function ProjectDetail({
   return (
     <div className={styles.detail}>
       {enableFailure !== null ? (
-        <div className={styles.failure}>
-          <ErrorMessage
-            strategy="dynamic"
-            role="alert"
-            message={`Could not enable ${project.repository}: ${enableFailure}`}
-          />
-          <Button
-            type="button"
-            appearance="text"
-            tone="secondary"
-            size="sm"
-            leadingIcon={X}
-            onClick={onDismissFailure}
-          >
-            Dismiss
-          </Button>
-        </div>
+        <EnableFailureMessage
+          repository={project.repository}
+          message={enableFailure}
+          onDismiss={onDismissFailure}
+        />
       ) : null}
       {project.description ? (
         <p className={styles.description}>{project.description}</p>
@@ -360,11 +436,17 @@ function formatCount(shown: number, total: number, filtered: boolean): string {
  * disabled, until that settles, and a failure is shown in it so the admin can
  * retry or cancel. Enable acts at once, and a failure (such as an overlap with
  * another enabled project) is shown in the project's row until dismissed, the
- * next action, or the project being enabled or gone. Either way a failure
- * leaves the row as it was: the rows only change when the container passes
- * new `projects`. Once a confirmation closes, keyboard focus returns to the
- * row's menu or, when a delete removed the row, moves to the menu of the row
- * now in its place.
+ * next action on that row, or the project being enabled or gone. Each row's
+ * enable is its own request, so each row shows its own failure, and none of
+ * these touches another row's. Either way a failure leaves the row as it was:
+ * the rows only change when the container passes new `projects`. Once a
+ * confirmation closes, keyboard focus returns to the row's menu or, when a
+ * delete removed the row, moves to the menu of the row now in its place.
+ *
+ * A failure that says the project is gone (a {@link GitHubProjectGoneError},
+ * for Gafaelfawr's 404) does not go with the row, which the container's
+ * refetch drops: a failed enable moves above the table until dismissed, and a
+ * failed disable or delete stays in its confirmation until it is closed.
  *
  * Like the other admin tables, the component knows nothing about loading or
  * failure of the listing itself, which the container renders in its place.
@@ -399,20 +481,17 @@ export default function GitHubProjectsTable({
   const [enablingIds, setEnablingIds] = useState<ReadonlySet<number>>(
     () => new Set()
   );
-  const [enableFailure, setEnableFailure] = useState<EnableFailure | null>(
-    null
-  );
+  // Likewise each row's failed enable, by project id, so two rows whose
+  // enables both fail each show their own.
+  const [enableFailures, setEnableFailures] = useState<
+    ReadonlyMap<number, EnableFailure>
+  >(() => new Map());
 
-  // A failed enable is about one disabled project, so drop it, adjusting
-  // state during render, once that project is enabled (from another tab, say)
-  // or gone.
-  if (
-    enableFailure &&
-    !projects.some(
-      (project) => project.id === enableFailure.projectId && !project.enabled
-    )
-  ) {
-    setEnableFailure(null);
+  // Drop the failures that no longer apply, adjusting state during render,
+  // and leave every other row's alone.
+  const keptFailures = currentFailures(enableFailures, projects);
+  if (keptFailures !== enableFailures) {
+    setEnableFailures(keptFailures);
   }
 
   // Where focus can be moved: the rows' menu triggers, found under the
@@ -466,7 +545,7 @@ export default function GitHubProjectsTable({
 
   const requestConfirmation = useCallback(
     (action: ConfirmedAction, project: GitHubProject) => {
-      setEnableFailure(null);
+      setEnableFailures((current) => withoutEntry(current, project.id));
       setConfirmError(null);
       setConfirmation({ action, ...targetOf(project) });
       setIsConfirmOpen(true);
@@ -477,12 +556,19 @@ export default function GitHubProjectsTable({
   const enable = useCallback(
     async (project: GitHubProject) => {
       if (!onEnableProject) return;
-      setEnableFailure(null);
+      const target = targetOf(project);
+      setEnableFailures((current) => withoutEntry(current, project.id));
       setEnablingIds((current) => new Set(current).add(project.id));
       try {
         await onEnableProject(project);
       } catch (error) {
-        setEnableFailure({ projectId: project.id, message: messageOf(error) });
+        setEnableFailures((current) =>
+          withEntry(current, project.id, {
+            target,
+            message: messageOf(error),
+            isGone: error instanceof GitHubProjectGoneError,
+          })
+        );
       } finally {
         setEnablingIds((current) => {
           const next = new Set(current);
@@ -491,7 +577,7 @@ export default function GitHubProjectsTable({
         });
       }
     },
-    [onEnableProject]
+    [onEnableProject, targetOf]
   );
 
   const closeConfirm = () => {
@@ -533,14 +619,18 @@ export default function GitHubProjectsTable({
   };
 
   // The dismiss button goes away with the failure, so focus moves to the
-  // row's menu rather than dropping to the page body.
-  const dismissEnableFailure = () => {
-    const failed = projects.find(
-      (project) => project.id === enableFailure?.projectId
-    );
-    if (failed) focusRowMenu(targetOf(failed));
-    setEnableFailure(null);
+  // row's menu, or, for a project that is gone, to the row now in its place,
+  // rather than dropping to the page body.
+  const dismissEnableFailure = (target: ActionTarget) => {
+    focusRowMenu(target);
+    setEnableFailures((current) => withoutEntry(current, target.project.id));
   };
+
+  // The failures whose projects are gone, which have no row to be shown in.
+  const goneFailures = Array.from(keptFailures.values()).filter(
+    (failure) =>
+      !projects.some((project) => project.id === failure.target.project.id)
+  );
 
   const hasActions =
     onDisableProject !== undefined ||
@@ -577,6 +667,22 @@ export default function GitHubProjectsTable({
         </div>
       ) : null}
 
+      {/* A failure saying its project is gone outlives the row, which the
+          listing's refetch drops, so the admin can still read why the
+          enable failed. */}
+      {goneFailures.length > 0 ? (
+        <div className={styles.goneFailures}>
+          {goneFailures.map((failure) => (
+            <EnableFailureMessage
+              key={failure.target.project.id}
+              repository={failure.target.project.repository}
+              message={failure.message}
+              onDismiss={() => dismissEnableFailure(failure.target)}
+            />
+          ))}
+        </div>
+      ) : null}
+
       <RowActionsContext.Provider value={rowActions}>
         <DataTable
           columns={hasActions ? columnsWithActions : columns}
@@ -596,12 +702,8 @@ export default function GitHubProjectsTable({
           renderDetailRow={(project) => (
             <ProjectDetail
               project={project}
-              enableFailure={
-                enableFailure?.projectId === project.id
-                  ? enableFailure.message
-                  : null
-              }
-              onDismissFailure={dismissEnableFailure}
+              enableFailure={keptFailures.get(project.id)?.message ?? null}
+              onDismissFailure={() => dismissEnableFailure(targetOf(project))}
             />
           )}
         />

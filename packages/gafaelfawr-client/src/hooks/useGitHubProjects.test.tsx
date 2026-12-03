@@ -69,6 +69,82 @@ async function waitForCsrf(queryClient: QueryClient) {
   });
 }
 
+/** Gafaelfawr's answer for a project that does not exist. */
+function projectGone(projectId: number) {
+  return HttpResponse.json(
+    errorModel(`GitHub project ${projectId} not found`, 'not_found'),
+    { status: 404 }
+  );
+}
+
+/**
+ * The failures other than a 404 that a project change can meet: refusals
+ * that leave the project in place, GitHub being unreachable, and a request
+ * that never reached Gafaelfawr.
+ */
+const failuresOtherThanNotFound = [
+  [
+    'a 409',
+    () =>
+      HttpResponse.json(
+        errorModel('Overlaps GitHub project 2', 'github_project_overlap'),
+        { status: 409 }
+      ),
+  ],
+  [
+    'a 422',
+    () =>
+      HttpResponse.json(
+        errorModel('Unknown repository', 'unknown_repository', [
+          'body',
+          'repository',
+        ]),
+        { status: 422 }
+      ),
+  ],
+  [
+    'a 502',
+    () =>
+      HttpResponse.json(
+        errorModel('GitHub is unavailable', 'github_unavailable'),
+        { status: 502 }
+      ),
+  ],
+  ['a network error', () => HttpResponse.error()],
+] as const;
+
+/**
+ * Serve the unfiltered project listing from `stored`, which a test replaces
+ * to change what Gafaelfawr holds behind the page's back, counting requests.
+ */
+function serveListing(initial = mockGitHubProjects) {
+  const listing = { stored: initial, requests: 0 };
+  server.use(
+    http.get(`${BASE}/github/projects`, () => {
+      listing.requests += 1;
+      return HttpResponse.json(listing.stored);
+    })
+  );
+  return listing;
+}
+
+/**
+ * Render `useMutationHook` beside the unfiltered project listing, as a
+ * listing page does, and wait for both the listing and the CSRF token.
+ */
+async function renderWithListing<T>(useMutationHook: () => T) {
+  const { Wrapper, queryClient } = createWrapper();
+  const rendered = renderHook(
+    () => ({ listing: useGitHubProjects(), mutation: useMutationHook() }),
+    { wrapper: Wrapper }
+  );
+  await waitFor(() => {
+    expect(rendered.result.current.listing.projects).toBeDefined();
+  });
+  await waitForCsrf(queryClient);
+  return { ...rendered, queryClient };
+}
+
 describe('useGitHubProjects', () => {
   it('lists the projects under the unfiltered listing key', async () => {
     server.use(
@@ -477,6 +553,62 @@ describe('useUpdateGitHubProject', () => {
       loc: ['body', 'max_lifetime'],
     });
   });
+
+  it('refetches the listings and its detail when the project is gone (404)', async () => {
+    const listing = serveListing();
+    server.use(http.patch(`${BASE}/github/projects/4`, () => projectGone(4)));
+    const { result, queryClient } = await renderWithListing(() =>
+      useUpdateGitHubProject()
+    );
+    const detailKey = gafaelfawrKeys.githubProject(KEY_BASE, 4);
+    queryClient.setQueryData(detailKey, mockGitHubProjects[3]);
+    // Another administrator deletes the project behind the page's back.
+    listing.stored = mockGitHubProjects.filter((project) => project.id !== 4);
+
+    await act(async () => {
+      await result.current.mutation
+        .updateGitHubProject(4, { enabled: true })
+        .catch(() => undefined);
+    });
+
+    // The listing refetches at once, without waiting for window focus, and
+    // drops the project.
+    await waitFor(() => {
+      expect(
+        result.current.listing.projects?.map((project) => project.id)
+      ).toEqual([1, 2, 3, 5]);
+    });
+    expect(listing.requests).toBe(2);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    expect(result.current.mutation.error?.status).toBe(404);
+  });
+
+  it.each(failuresOtherThanNotFound)(
+    'invalidates nothing on %s',
+    async (_label, respond) => {
+      server.use(http.patch(`${BASE}/github/projects/4`, respond));
+      const { Wrapper, queryClient } = createWrapper();
+      const listKey = gafaelfawrKeys.githubProjectsList(KEY_BASE, {});
+      const detailKey = gafaelfawrKeys.githubProject(KEY_BASE, 4);
+      queryClient.setQueryData(listKey, mockGitHubProjects);
+      queryClient.setQueryData(detailKey, mockGitHubProjects[3]);
+
+      const { result } = renderHook(() => useUpdateGitHubProject(), {
+        wrapper: Wrapper,
+      });
+      await waitForCsrf(queryClient);
+
+      await act(async () => {
+        await result.current
+          .updateGitHubProject(4, { enabled: true })
+          .catch(() => undefined);
+      });
+
+      expect(result.current.error).not.toBeNull();
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    }
+  );
 });
 
 describe('useDeleteGitHubProject', () => {
@@ -548,4 +680,61 @@ describe('useDeleteGitHubProject', () => {
       message: 'GitHub project 99 not found',
     });
   });
+
+  it('refetches the listings and its detail when the project is gone (404)', async () => {
+    const listing = serveListing();
+    server.use(http.delete(`${BASE}/github/projects/4`, () => projectGone(4)));
+    const { result, queryClient } = await renderWithListing(() =>
+      useDeleteGitHubProject()
+    );
+    const detailKey = gafaelfawrKeys.githubProject(KEY_BASE, 4);
+    queryClient.setQueryData(detailKey, mockGitHubProjects[3]);
+    // Another administrator deletes the project behind the page's back.
+    listing.stored = mockGitHubProjects.filter((project) => project.id !== 4);
+
+    await act(async () => {
+      await result.current.mutation
+        .deleteGitHubProject(4)
+        .catch(() => undefined);
+    });
+
+    // The listing refetches at once, without waiting for window focus, and
+    // drops the project.
+    await waitFor(() => {
+      expect(
+        result.current.listing.projects?.map((project) => project.id)
+      ).toEqual([1, 2, 3, 5]);
+    });
+    expect(listing.requests).toBe(2);
+    // Invalidated rather than removed, so a detail page showing the project
+    // refetches it into its not-found state.
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    expect(result.current.mutation.error?.status).toBe(404);
+  });
+
+  it.each(failuresOtherThanNotFound)(
+    'invalidates nothing on %s',
+    async (_label, respond) => {
+      server.use(http.delete(`${BASE}/github/projects/4`, respond));
+      const { Wrapper, queryClient } = createWrapper();
+      const listKey = gafaelfawrKeys.githubProjectsList(KEY_BASE, {});
+      const detailKey = gafaelfawrKeys.githubProject(KEY_BASE, 4);
+      queryClient.setQueryData(listKey, mockGitHubProjects);
+      queryClient.setQueryData(detailKey, mockGitHubProjects[3]);
+
+      const { result } = renderHook(() => useDeleteGitHubProject(), {
+        wrapper: Wrapper,
+      });
+      await waitForCsrf(queryClient);
+
+      await act(async () => {
+        await result.current.deleteGitHubProject(4).catch(() => undefined);
+      });
+
+      expect(result.current.error).not.toBeNull();
+      expect(queryClient.getQueryData(listKey)).toEqual(mockGitHubProjects);
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    }
+  );
 });

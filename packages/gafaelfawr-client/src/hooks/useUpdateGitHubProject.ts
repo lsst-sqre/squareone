@@ -50,7 +50,10 @@ export type UseUpdateGitHubProjectReturn = {
  * Requires the `admin:token` scope. On success the updated project replaces
  * its entry in every cached listing of the deployment and its own detail
  * entry at once, and those listings and the detail entry are then
- * invalidated, so they refetch.
+ * invalidated, so they refetch. A 404, the project deleted elsewhere,
+ * invalidates the same listings and detail entry, so a listing drops the
+ * project and a detail page shows it as not found without waiting for window
+ * focus; any other failure invalidates nothing.
  *
  * @endpoint PATCH /auth/api/v1/github/projects/{project_id}
  *
@@ -111,8 +114,21 @@ export function useUpdateGitHubProject(
       }
       setError(null);
     },
-    onError: (err) => {
-      setError(toGafaelfawrErrorInfo(err));
+    onError: (err, variables) => {
+      const info = toGafaelfawrErrorInfo(err);
+      // A 404 means the project is gone (or token exchange is not enabled),
+      // so refetch what shows it: a listing then drops its row, and a detail
+      // page shows it as not found. Any other failure leaves the project as
+      // it was, so nothing is refetched.
+      if (info.status === 404) {
+        for (const key of updateGitHubProjectMutationConfig.getInvalidateKeys(
+          variables.baseUrl,
+          variables.projectId
+        )) {
+          queryClient.invalidateQueries({ queryKey: key });
+        }
+      }
+      setError(info);
     },
   });
 

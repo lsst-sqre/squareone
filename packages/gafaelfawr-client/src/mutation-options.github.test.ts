@@ -157,6 +157,15 @@ describe('deleteGitHubProjectMutationConfig', () => {
       gafaelfawrKeys.githubProject(BASE, 4),
     ]);
   });
+
+  it('invalidates the listings and the project detail on a 404', () => {
+    expect(
+      deleteGitHubProjectMutationConfig.getNotFoundInvalidateKeys(BASE, 4)
+    ).toEqual([
+      gafaelfawrKeys.githubProjects(BASE),
+      gafaelfawrKeys.githubProject(BASE, 4),
+    ]);
+  });
 });
 
 describe('pruneGitHubProjectList', () => {
@@ -291,6 +300,18 @@ describe('deleteGitHubProjectTemplateMutationConfig', () => {
         'legacy-docs'
       )
     ).toEqual([gafaelfawrKeys.githubProjectTemplate(BASE, 'legacy-docs')]);
+  });
+
+  it('invalidates the listing and the template detail on a 404', () => {
+    expect(
+      deleteGitHubProjectTemplateMutationConfig.getNotFoundInvalidateKeys(
+        BASE,
+        'legacy-docs'
+      )
+    ).toEqual([
+      gafaelfawrKeys.githubProjectTemplates(BASE),
+      gafaelfawrKeys.githubProjectTemplate(BASE, 'legacy-docs'),
+    ]);
   });
 });
 

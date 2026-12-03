@@ -94,10 +94,27 @@ function badGateway() {
   });
 }
 
+/** Gafaelfawr's answer for the project once it is deleted. */
+function projectGone() {
+  return Response.json(
+    {
+      detail: [
+        {
+          msg: `GitHub project ${phalanx.id} not found`,
+          type: 'not_found',
+        },
+      ],
+    },
+    { status: 404 }
+  );
+}
+
 /**
  * Stand in for Gafaelfawr: answer login info as `login` says, and the project
  * (`phalanx`, or `project`) as `answer` says, which a test changes between
- * fetches. A PATCH of the project is stored and answered with the result.
+ * fetches. A PATCH of the project is stored and answered with the result,
+ * and a DELETE answered 204; once `answer` is `gone`, both answer 404, as
+ * for a project another administrator deleted.
  */
 function fakeGafaelfawr({
   project = phalanx,
@@ -128,11 +145,21 @@ function fakeGafaelfawr({
           state.loginRequests += 1;
           return state.login === 'ok' ? Response.json(loginInfo) : badGateway();
         }
+        if (
+          url.pathname === PROJECT_PATH &&
+          (method === 'PATCH' || method === 'DELETE') &&
+          state.answer === 'gone'
+        ) {
+          return projectGone();
+        }
         if (url.pathname === PROJECT_PATH && method === 'PATCH') {
           const patch = JSON.parse(String(init?.body));
           state.patches.push(patch);
           state.project = { ...state.project, ...patch };
           return Response.json(state.project);
+        }
+        if (url.pathname === PROJECT_PATH && method === 'DELETE') {
+          return new Response(null, { status: 204 });
         }
         if (url.pathname === PROJECT_PATH) {
           state.projectRequests += 1;
@@ -144,17 +171,7 @@ function fakeGafaelfawr({
             case 'network-error':
               throw new TypeError('Failed to fetch');
             case 'gone':
-              return Response.json(
-                {
-                  detail: [
-                    {
-                      msg: `GitHub project ${phalanx.id} not found`,
-                      type: 'not_found',
-                    },
-                  ],
-                },
-                { status: 404 }
-              );
+              return projectGone();
           }
         }
         throw new Error(`Unexpected fetch: ${method} ${url.href}`);
@@ -330,6 +347,77 @@ describe('GitHubProjectDetailPageClient refetching a loaded project', () => {
         name: phalanx.repository,
       })
     ).toBeInTheDocument();
+  });
+});
+
+describe('GitHubProjectDetailPageClient acting on a project deleted elsewhere', () => {
+  /**
+   * Load the page, then have another administrator delete the project, so
+   * the page's next change to it answers 404.
+   */
+  async function loadThenDeleteElsewhere() {
+    const gafaelfawr = fakeGafaelfawr();
+    renderPage();
+    await screen.findByRole('heading', { level: 1, name: phalanx.repository });
+    gafaelfawr.answer = 'gone';
+    return gafaelfawr;
+  }
+
+  /** The page's not-found state, rather than a load failure. */
+  async function expectNotFound() {
+    expect(await screen.findByText(/project not found/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this github project no longer exists/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/failed to load this github project/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  }
+
+  test('shows the project as not found when a save answers 404', async () => {
+    const gafaelfawr = await loadThenDeleteElsewhere();
+    await userEvent.clear(refField());
+    await userEvent.type(refField(), 'refs/heads/release');
+    const requestsBefore = gafaelfawr.projectRequests;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await expectNotFound();
+    // The 404 refetched the project; nothing focused the window.
+    expect(gafaelfawr.projectRequests).toBe(requestsBefore + 1);
+  });
+
+  test('shows the project as not found when a disable answers 404', async () => {
+    await loadThenDeleteElsewhere();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Disable project' })
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Disable project' })
+    );
+
+    await expectNotFound();
+  });
+
+  test('shows the project as not found when a delete answers 404', async () => {
+    const gafaelfawr = await loadThenDeleteElsewhere();
+    const requestsBefore = gafaelfawr.projectRequests;
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Delete project' })
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete project' })
+    );
+
+    await expectNotFound();
+    // The query, paused while the delete was in flight, resumed and
+    // refetched the project into its 404.
+    expect(gafaelfawr.projectRequests).toBe(requestsBefore + 1);
   });
 });
 

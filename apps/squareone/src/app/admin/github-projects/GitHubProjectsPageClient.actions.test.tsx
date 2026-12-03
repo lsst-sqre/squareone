@@ -41,6 +41,8 @@ type Change = { method: string; path: string; body: unknown };
  * until `releaseRefresh()`, and answered with the projects as they are then.
  * Enabling a project whose id is in `overlapping` answers 409, as Gafaelfawr
  * does for a project that would overlap another enabled one.
+ * `deleteElsewhere(id)` deletes a project behind the page's back, as another
+ * administrator would, so a change to it answers 404.
  */
 function fakeGafaelfawr({ overlapping = [] as number[] } = {}) {
   let stored: GitHubProject[] = mockGitHubProjects.map((project) => ({
@@ -71,6 +73,24 @@ function fakeGafaelfawr({ overlapping = [] as number[] } = {}) {
           return Response.json(stored);
         }
         const id = Number(url.pathname.slice(PROJECTS_PATH.length + 1));
+        if (
+          (method === 'PATCH' || method === 'DELETE') &&
+          !stored.some((project) => project.id === id)
+        ) {
+          changes.push({ method, path: url.pathname, body: null });
+          return Response.json(
+            {
+              detail: [
+                {
+                  loc: ['path', 'project_id'],
+                  msg: `GitHub project ${id} not found`,
+                  type: 'not_found',
+                },
+              ],
+            },
+            { status: 404 }
+          );
+        }
         if (
           method === 'PATCH' &&
           url.pathname.startsWith(`${PROJECTS_PATH}/`)
@@ -111,8 +131,21 @@ function fakeGafaelfawr({ overlapping = [] as number[] } = {}) {
     )
   );
 
-  return { listRequests: () => listRequests, changes, releaseRefresh };
+  const deleteElsewhere = (id: number) => {
+    stored = stored.filter((project) => project.id !== id);
+  };
+
+  return {
+    listRequests: () => listRequests,
+    changes,
+    releaseRefresh,
+    deleteElsewhere,
+  };
 }
+
+/** What the page says of a project that is gone. */
+const GONE =
+  'This GitHub project no longer exists. It may have been deleted by another administrator.';
 
 function renderPage() {
   render(
@@ -228,6 +261,61 @@ describe('GitHubProjectsPageClient row actions', () => {
       { method: 'DELETE', path: `${PROJECTS_PATH}/3`, body: null },
     ]);
     gafaelfawr.releaseRefresh();
+  });
+
+  test('drops a project deleted elsewhere once its enable answers 404, still saying why', async () => {
+    const gafaelfawr = fakeGafaelfawr();
+    renderPage();
+    expect(await screen.findByText('5 projects')).toBeInTheDocument();
+    gafaelfawr.deleteElsewhere(4);
+
+    await chooseAction('lsst-sqre/old-pipeline', 'Enable');
+    // Shown in the row while the listing's refresh is held.
+    const group = projectGroup('lsst-sqre/old-pipeline');
+    expect(
+      group && (await within(group).findByRole('alert'))
+    ).toHaveTextContent(`Could not enable lsst-sqre/old-pipeline: ${GONE}`);
+    // The 404 refetched the listing; nothing focused the window.
+    expect(gafaelfawr.listRequests()).toBe(2);
+    gafaelfawr.releaseRefresh();
+
+    await waitFor(() =>
+      expect(projectGroup('lsst-sqre/old-pipeline')).toBeUndefined()
+    );
+    expect(screen.getByText('4 projects')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      `Could not enable lsst-sqre/old-pipeline: ${GONE}`
+    );
+  });
+
+  test('drops a project deleted elsewhere once its delete answers 404, keeping the message in the confirmation', async () => {
+    const gafaelfawr = fakeGafaelfawr();
+    renderPage();
+    expect(await screen.findByText('5 projects')).toBeInTheDocument();
+    gafaelfawr.deleteElsewhere(3);
+
+    await chooseAction('lsst-sqre/phalanx', 'Delete');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete project' })
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(GONE);
+    expect(gafaelfawr.listRequests()).toBe(2);
+    gafaelfawr.releaseRefresh();
+
+    // The open dialog hides the listing from role queries, so wait on the
+    // count, which only the refetch changes.
+    expect(await screen.findByText('4 projects')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(GONE);
+
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: /cancel/i })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(projectGroup('lsst-sqre/phalanx')).toBeUndefined();
   });
 
   test('cancelling either confirmation sends nothing to Gafaelfawr', async () => {
