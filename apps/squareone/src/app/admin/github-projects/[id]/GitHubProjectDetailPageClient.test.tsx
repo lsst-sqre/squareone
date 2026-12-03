@@ -191,11 +191,29 @@ describe('GitHubProjectDetailPageClient', () => {
 
   describe('loading', () => {
     test('shows a loading state while the project loads', () => {
-      mockQuery(phalanx, { isLoading: true });
+      mockQuery(phalanx, {
+        project: undefined,
+        isLoading: true,
+        isPending: true,
+      });
       renderPage();
 
       expect(screen.getByText(/loading github project/i)).toBeInTheDocument();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    test('shows the loading state, not a failure, while the first load is paused offline', () => {
+      mockQuery(phalanx, {
+        project: undefined,
+        isLoading: false,
+        isPending: true,
+      });
+      renderPage();
+
+      expect(screen.getByText(/loading github project/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/failed to load this github project/i)
+      ).not.toBeInTheDocument();
     });
 
     test('names the repository and shows its metadata', () => {
@@ -310,10 +328,15 @@ describe('GitHubProjectDetailPageClient', () => {
 
   describe('load failures', () => {
     test('treats an id that is not a positive integer as not found, without asking', () => {
+      // Without an id the query never runs, so it stays pending.
+      mockQuery(phalanx, { isPending: true });
       renderPage('new-project');
 
       expect(lastQueriedId()).toBeUndefined();
       expect(screen.getByText(/project not found/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/loading github project/i)
+      ).not.toBeInTheDocument();
       expect(
         screen.getByRole('link', { name: /back to github projects/i })
       ).toHaveAttribute('href', '/admin/github-projects');

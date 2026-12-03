@@ -11,6 +11,7 @@ import Link from 'next/link';
 import type React from 'react';
 import { useMemo } from 'react';
 
+import GitHubProjectRefreshFailure from '../../../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectsTable from '../../../../../../components/GitHubProjectsTable';
 import { useGitHubProjectActions } from '../../../../../../hooks/useGitHubProjectActions';
 import { useRepertoireUrl } from '../../../../../../hooks/useRepertoireUrl';
@@ -127,7 +128,13 @@ function TemplateProjects({ templateName }: { templateName: string }) {
     );
   }
 
-  if (projectsQuery.isLoading || templateQuery.isLoading) {
+  // `isPending`, not `isLoading`: a first load paused for want of a network
+  // connection is not loading, but has nothing to show either. Both queries
+  // are enabled for any name that gets here (an invalid one is turned away
+  // first), so neither stays pending without fetching. This comes before the
+  // template's 404 so that the 404 waits for the collection's answer, which
+  // says whether token exchange is turned off.
+  if (projectsQuery.isPending || templateQuery.isPending) {
     return (
       <PageFrame templateName={templateName}>
         <p className={styles.state}>Loading GitHub projects…</p>
@@ -137,18 +144,22 @@ function TemplateProjects({ templateName }: { templateName: string }) {
 
   // Gafaelfawr filters projects by any template name, answering an unknown
   // one with an empty list, so the template's own 404 is what tells a stale
-  // link from a template without projects.
+  // link from a template without projects. It does so even when an earlier
+  // fetch had loaded the template: the template is gone.
   if (templateQuery.isNotFound) {
     return <TemplateNotFound templateName={templateName} />;
   }
 
   const error = templateQuery.error ?? projectsQuery.error;
-  if (error || !template || !projects) {
+  const retry = () => {
+    if (templateQuery.error || !template) templateQuery.refetch();
+    if (projectsQuery.error || !projects) projectsQuery.refetch();
+  };
+
+  // A failure takes the listing's place only when one of the two never
+  // loaded: a failed refetch leaves TanStack Query's cached data in place.
+  if (!template || !projects) {
     const isForbidden = !!error && toGafaelfawrErrorInfo(error).status === 403;
-    const retry = () => {
-      if (templateQuery.error || !template) templateQuery.refetch();
-      if (projectsQuery.error || !projects) projectsQuery.refetch();
-    };
 
     return (
       <PageFrame templateName={templateName}>
@@ -183,6 +194,13 @@ function TemplateProjects({ templateName }: { templateName: string }) {
 
   return (
     <PageFrame templateName={templateName} linkTemplate>
+      {error && (
+        <GitHubProjectRefreshFailure
+          subject="the projects of this template"
+          error={error}
+          onRetry={retry}
+        />
+      )}
       <p className={styles.intro}>
         The GitHub projects provisioned from this template. Each project kept
         the settings the template had when it was provisioned, so later edits to
@@ -247,7 +265,12 @@ function TemplateProjects({ templateName }: { templateName: string }) {
  * route means token exchange is not enabled here (a note, no retry), a 403 is
  * Gafaelfawr disagreeing with the page gate (a warning naming the scope it
  * wants, no retry), and anything else may succeed on a second try, so it
- * offers a retry of whichever request failed.
+ * offers a retry of whichever request failed. As there, the 403 and other
+ * failures take the listing's place only while the template or its projects
+ * have yet to load. Once both have, a failed refetch of either keeps the
+ * listing, with a warning above it and a retry of whichever failed
+ * ({@link GitHubProjectRefreshFailure}); the template's 404 still says it is
+ * gone.
  *
  * Every request is made from the browser: `/admin` sits behind a Gafaelfawr
  * ingress, so the server has nothing to prefetch with. The page sits behind

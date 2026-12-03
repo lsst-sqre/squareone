@@ -21,6 +21,7 @@ import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { DeleteGitHubProjectTemplateModal } from '../../../../../components/GitHubProjectModals';
+import GitHubProjectRefreshFailure from '../../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectTemplateForm from '../../../../../components/GitHubProjectTemplateForm';
 import { useGitHubProjectTemplateActions } from '../../../../../hooks/useGitHubProjectTemplateActions';
 import { useLoginInfo } from '../../../../../hooks/useLoginInfo';
@@ -228,7 +229,11 @@ function TemplateEditSection({
  * page: a 404 (or a name no template can have) is a stale link, shown as not
  * found with a way back and no retry; a 403 is Gafaelfawr disagreeing with
  * the page gate, so it names the scope the API wants; anything else may
- * succeed on a second try, so it offers a retry.
+ * succeed on a second try, so it offers a retry. As there, only a template
+ * that never loaded gives the page over to a failure: once one has, a failed
+ * refetch keeps the page, the edit form and what was typed in it, with a
+ * warning above them and a retry ({@link GitHubProjectRefreshFailure}), and
+ * only a 404, the template gone, still takes the page's place.
  *
  * The page sits behind the `githubProjects` page-scope gate applied by
  * `page.tsx`.
@@ -267,7 +272,7 @@ export default function GitHubProjectTemplateDetailPageClient({
   // Pausing through `enabled` from the moment the request starts closes that
   // window while keeping the name, and so the query key and the cached
   // template behind the confirmation; a failed delete resumes the query.
-  const { template, isLoading, error, isNotFound, refetch } =
+  const { template, isPending, error, isNotFound, refetch } =
     useGitHubProjectTemplate(
       isValidName ? templateName : undefined,
       repertoireUrl,
@@ -347,16 +352,9 @@ export default function GitHubProjectTemplateDetailPageClient({
     );
   }
 
-  if (isLoading) {
-    return (
-      <div>
-        <h1>GitHub project template</h1>
-        {backLink}
-        <p className={styles.state}>Loading GitHub project template…</p>
-      </div>
-    );
-  }
-
+  // Ahead of the loading state: a name no template can have never enables
+  // the query, which so stays pending. A 404 says the template is gone even
+  // when an earlier fetch had loaded it.
   if (!isValidName || isNotFound) {
     return (
       <div>
@@ -370,7 +368,21 @@ export default function GitHubProjectTemplateDetailPageClient({
     );
   }
 
-  if (error || !template) {
+  // `isPending`, not `isLoading`: a first load paused for want of a network
+  // connection is not loading, but has no template to show either.
+  if (isPending) {
+    return (
+      <div>
+        <h1>GitHub project template</h1>
+        {backLink}
+        <p className={styles.state}>Loading GitHub project template…</p>
+      </div>
+    );
+  }
+
+  // A failure takes the page's place only when no template has loaded: a
+  // failed refetch leaves TanStack Query's cached template in place.
+  if (!template) {
     const isForbidden = !!error && toGafaelfawrErrorInfo(error).status === 403;
 
     return (
@@ -464,6 +476,13 @@ export default function GitHubProjectTemplateDetailPageClient({
     <div className={styles.container}>
       {backLink}
       <h1 className={styles.heading}>{template.name}</h1>
+      {error ? (
+        <GitHubProjectRefreshFailure
+          subject="this GitHub project template"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      ) : null}
       {template.description ? <p>{template.description}</p> : null}
 
       <div className={styles.toolbar}>

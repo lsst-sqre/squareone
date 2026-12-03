@@ -8,6 +8,7 @@ import {
 import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
 import Link from 'next/link';
 
+import GitHubProjectRefreshFailure from '../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectsTable from '../../../components/GitHubProjectsTable';
 import { Lede } from '../../../components/Typography';
 import { useGitHubProjectActions } from '../../../hooks/useGitHubProjectActions';
@@ -50,6 +51,13 @@ const ALL_PROJECTS: GitHubProjectFilters = {};
  * - Anything else (a 5xx, a network failure) may well succeed on a second
  *   try, so it gets the message and a retry button.
  *
+ * The 403 and other failures take the table's place only while no listing has
+ * loaded. Once one has, a failed refetch (the tab regaining focus while
+ * Gafaelfawr is down, say) keeps the table, with a warning above it and a
+ * retry ({@link GitHubProjectRefreshFailure}). A 404 shows the "not enabled"
+ * note whenever it comes, over a loaded listing too: with token exchange
+ * turned off, none of the listed projects can be changed.
+ *
  * Every request is made from the browser: `/admin` sits behind a Gafaelfawr
  * ingress, so the server has nothing to prefetch with. The page sits behind
  * the `githubProjects` page-scope gate applied by `page.tsx`, inside the
@@ -57,17 +65,22 @@ const ALL_PROJECTS: GitHubProjectFilters = {};
  */
 export default function GitHubProjectsPageClient() {
   const repertoireUrl = useRepertoireUrl();
-  const { projects, isLoading, error, isNotConfigured, refetch } =
+  const { projects, isPending, error, isNotConfigured, refetch } =
     useGitHubProjects(ALL_PROJECTS, repertoireUrl);
   const { filter, setFilter } = useRepositoryFilterParam();
   const { disableProject, enableProject, deleteProject } =
     useGitHubProjectActions(repertoireUrl);
 
+  // Only a listing that never loaded gives way to a failure: TanStack Query
+  // keeps the loaded projects when a refetch fails.
+  const isLoadFailure = Boolean(error) && projects === undefined;
   const isForbidden =
-    Boolean(error) && toGafaelfawrErrorInfo(error).status === 403;
+    isLoadFailure && toGafaelfawrErrorInfo(error).status === 403;
 
   let body: React.ReactNode;
-  if (isLoading) {
+  // `isPending`, not `isLoading`: a first load paused for want of a network
+  // connection is not loading, but has no listing to show either.
+  if (isPending) {
     body = <div className={styles.state}>Loading GitHub projects…</div>;
   } else if (isNotConfigured) {
     body = (
@@ -86,7 +99,7 @@ export default function GitHubProjectsPageClient() {
         API requires. Contact your administrator to request it.
       </Note>
     );
-  } else if (error) {
+  } else if (error && isLoadFailure) {
     body = (
       <div className={styles.state}>
         <ErrorMessage
@@ -106,14 +119,24 @@ export default function GitHubProjectsPageClient() {
     );
   } else {
     body = (
-      <GitHubProjectsTable
-        projects={projects ?? []}
-        filter={filter}
-        onFilterChange={setFilter}
-        onDisableProject={disableProject}
-        onEnableProject={enableProject}
-        onDeleteProject={deleteProject}
-      />
+      <>
+        {error && (
+          <GitHubProjectRefreshFailure
+            subject="the GitHub projects"
+            error={error}
+            onRetry={() => refetch()}
+            className={styles.refreshFailure}
+          />
+        )}
+        <GitHubProjectsTable
+          projects={projects ?? []}
+          filter={filter}
+          onFilterChange={setFilter}
+          onDisableProject={disableProject}
+          onEnableProject={enableProject}
+          onDeleteProject={deleteProject}
+        />
+      </>
     );
   }
 

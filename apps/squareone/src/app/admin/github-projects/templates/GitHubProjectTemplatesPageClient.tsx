@@ -10,6 +10,7 @@ import { Button, ErrorMessage, Note } from '@lsst-sqre/squared';
 import Link from 'next/link';
 import { useMemo } from 'react';
 
+import GitHubProjectRefreshFailure from '../../../../components/GitHubProjectRefreshFailure';
 import GitHubProjectTemplatesTable from '../../../../components/GitHubProjectTemplatesTable';
 import { Lede } from '../../../../components/Typography';
 import { useGitHubProjectTemplateActions } from '../../../../hooks/useGitHubProjectTemplateActions';
@@ -60,13 +61,19 @@ const ALL_PROJECTS: GitHubProjectFilters = {};
  * - Anything else (a 5xx, a network failure) may well succeed on a second
  *   try, so it gets the message and a retry button.
  *
+ * As on the projects listing, the 403 and other failures take the table's
+ * place only while no listing has loaded: a failed refetch of a loaded one
+ * keeps the table, with a warning above it and a retry
+ * ({@link GitHubProjectRefreshFailure}), while a 404 shows the "not enabled"
+ * note whenever it comes.
+ *
  * Every request is made from the browser: `/admin` sits behind a Gafaelfawr
  * ingress, so the server has nothing to prefetch with. The page sits behind
  * the `githubProjects` page-scope gate applied by `page.tsx`.
  */
 export default function GitHubProjectTemplatesPageClient() {
   const repertoireUrl = useRepertoireUrl();
-  const { templates, isLoading, error, isNotConfigured, refetch } =
+  const { templates, isPending, error, isNotConfigured, refetch } =
     useGitHubProjectTemplates(repertoireUrl);
   const { projects } = useGitHubProjects(ALL_PROJECTS, repertoireUrl);
   const { disableTemplate, enableTemplate, deleteTemplate } =
@@ -77,11 +84,16 @@ export default function GitHubProjectTemplatesPageClient() {
     [projects]
   );
 
+  // Only a listing that never loaded gives way to a failure: TanStack Query
+  // keeps the loaded templates when a refetch fails.
+  const isLoadFailure = Boolean(error) && templates === undefined;
   const isForbidden =
-    Boolean(error) && toGafaelfawrErrorInfo(error).status === 403;
+    isLoadFailure && toGafaelfawrErrorInfo(error).status === 403;
 
   let body: React.ReactNode;
-  if (isLoading) {
+  // `isPending`, not `isLoading`: a first load paused for want of a network
+  // connection is not loading, but has no listing to show either.
+  if (isPending) {
     body = (
       <div className={styles.state}>Loading GitHub project templates…</div>
     );
@@ -102,7 +114,7 @@ export default function GitHubProjectTemplatesPageClient() {
         API requires. Contact your administrator to request it.
       </Note>
     );
-  } else if (error) {
+  } else if (error && isLoadFailure) {
     body = (
       <div className={styles.state}>
         <ErrorMessage
@@ -122,13 +134,23 @@ export default function GitHubProjectTemplatesPageClient() {
     );
   } else {
     body = (
-      <GitHubProjectTemplatesTable
-        templates={templates ?? []}
-        projectCounts={projectCounts}
-        onDisableTemplate={disableTemplate}
-        onEnableTemplate={enableTemplate}
-        onDeleteTemplate={deleteTemplate}
-      />
+      <>
+        {error && (
+          <GitHubProjectRefreshFailure
+            subject="the GitHub project templates"
+            error={error}
+            onRetry={() => refetch()}
+            className={styles.refreshFailure}
+          />
+        )}
+        <GitHubProjectTemplatesTable
+          templates={templates ?? []}
+          projectCounts={projectCounts}
+          onDisableTemplate={disableTemplate}
+          onEnableTemplate={enableTemplate}
+          onDeleteTemplate={deleteTemplate}
+        />
+      </>
     );
   }
 
