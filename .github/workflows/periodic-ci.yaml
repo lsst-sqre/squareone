@@ -33,6 +33,13 @@ jobs:
 
       - name: Check for OpenAPI spec drift
         run: pnpm run check-openapi-drift
+        env:
+          # The vendored Gafaelfawr spec comes from roundtable-dev, which runs
+          # the Gafaelfawr branch with the GitHub Actions token exchange and
+          # admin token listing routes. Remove this override once data-dev
+          # serves the same spec (the gafaelfawr-client fetch-openapi script
+          # defaults to data-dev).
+          GAFAELFAWR_HOST: roundtable-dev.lsst.cloud
 
       - name: Report status
         if: always()

@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { fetchAdminTokens } from './client';
 import { GafaelfawrError } from './errors';
-import { mockServiceTokens } from './mock-data';
+import { mockGitHubTokens, mockServiceTokens } from './mock-data';
 
 const BASE = 'https://gafaelfawr.example.org/auth/api/v1';
 
@@ -143,6 +143,19 @@ describe('fetchAdminTokens', () => {
       const page = await fetchAdminTokens({ tokenType: 'service' }, BASE);
 
       expect(page.tokens).toEqual(mockServiceTokens);
+    });
+
+    it('parses a listing holding a github token with its project id', async () => {
+      const listing = [...mockGitHubTokens, ...mockServiceTokens];
+      server.use(http.get(`${BASE}/tokens`, () => HttpResponse.json(listing)));
+
+      const page = await fetchAdminTokens({}, BASE);
+
+      expect(page.tokens).toEqual(listing);
+      expect(page.tokens[0].token_type).toBe('github');
+      expect(page.tokens[0].github_project_id).toBe(
+        mockGitHubTokens[0].github_project_id
+      );
     });
 
     it('takes nextCursor from the rel="next" Link and totalCount from X-Total-Count', async () => {

@@ -6,6 +6,14 @@
 
 export { type UseAdminTokensReturn, useAdminTokens } from './useAdminTokens';
 export {
+  type UseCreateGitHubProjectReturn,
+  useCreateGitHubProject,
+} from './useCreateGitHubProject';
+export {
+  type UseCreateGitHubProjectTemplateReturn,
+  useCreateGitHubProjectTemplate,
+} from './useCreateGitHubProjectTemplate';
+export {
   type UseCreateOidcClientReturn,
   useCreateOidcClient,
 } from './useCreateOidcClient';
@@ -20,6 +28,14 @@ export {
   useCreateToken,
 } from './useCreateToken';
 export {
+  type UseDeleteGitHubProjectReturn,
+  useDeleteGitHubProject,
+} from './useDeleteGitHubProject';
+export {
+  type UseDeleteGitHubProjectTemplateReturn,
+  useDeleteGitHubProjectTemplate,
+} from './useDeleteGitHubProjectTemplate';
+export {
   type UseDeleteOidcClientReturn,
   useDeleteOidcClient,
 } from './useDeleteOidcClient';
@@ -29,14 +45,42 @@ export {
   useDeleteToken,
 } from './useDeleteToken';
 export { useGafaelfawrUrl } from './useGafaelfawrUrl';
+export {
+  type UseGitHubProjectReturn,
+  useGitHubProject,
+} from './useGitHubProject';
+export {
+  type UseGitHubProjectsReturn,
+  useGitHubProjects,
+} from './useGitHubProjects';
+export {
+  type UseGitHubProjectTemplateReturn,
+  useGitHubProjectTemplate,
+} from './useGitHubProjectTemplate';
+export {
+  type UseGitHubProjectTemplatesReturn,
+  useGitHubProjectTemplates,
+} from './useGitHubProjectTemplates';
 export { type UseLoginInfoReturn, useLoginInfo } from './useLoginInfo';
 export { type UseOidcClientReturn, useOidcClient } from './useOidcClient';
 export { type UseOidcClientsReturn, useOidcClients } from './useOidcClients';
+export {
+  type UseProvisionGitHubProjectReturn,
+  useProvisionGitHubProject,
+} from './useProvisionGitHubProject';
 export {
   type UseTokenChangeHistoryReturn,
   useTokenChangeHistory,
 } from './useTokenChangeHistory';
 export { type UseTokenDetailsReturn, useTokenDetails } from './useTokenDetails';
+export {
+  type UseUpdateGitHubProjectReturn,
+  useUpdateGitHubProject,
+} from './useUpdateGitHubProject';
+export {
+  type UseUpdateGitHubProjectTemplateReturn,
+  useUpdateGitHubProjectTemplate,
+} from './useUpdateGitHubProjectTemplate';
 export {
   type UseUpdateOidcClientReturn,
   useUpdateOidcClient,

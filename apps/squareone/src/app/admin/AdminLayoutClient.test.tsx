@@ -11,8 +11,10 @@ vi.mock('../../hooks/useUserScopes', () => ({
   useUserScopes: vi.fn(),
 }));
 
+const navigation = vi.hoisted(() => ({ pathname: '/admin/sentry' }));
+
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/admin/sentry',
+  usePathname: () => navigation.pathname,
 }));
 
 // AdminRequired resolves `adminPageScopes` through the config hook rather than
@@ -67,9 +69,154 @@ function renderWithScopes(scopes: string[]) {
   render(<AdminLayoutClient config={config}>Admin Content</AdminLayoutClient>);
 }
 
+/** All the admin page scopes, so every sidebar item is listed. */
+const ALL_ADMIN_SCOPES = [
+  'exec:admin',
+  'admin:token',
+  'admin:notifications',
+  'admin:oidc',
+];
+
+/** The admin sidebar links that carry an `aria-current` value. */
+function currentSidebarLinks() {
+  const nav = screen.getByRole('navigation', { name: 'Admin' });
+  return within(nav)
+    .getAllByRole('link')
+    .filter((link) => link.hasAttribute('aria-current'))
+    .map((link) => [link.textContent, link.getAttribute('aria-current')]);
+}
+
 describe('AdminLayoutClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigation.pathname = '/admin/sentry';
+  });
+
+  test('highlights only Overview, as the current page, on /admin', () => {
+    navigation.pathname = '/admin';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['Overview', 'page']]);
+  });
+
+  test('highlights OIDC clients, not Overview, on /admin/oidc-clients/new', () => {
+    navigation.pathname = '/admin/oidc-clients/new';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['OIDC clients', 'true']]);
+  });
+
+  test('highlights User notifications on a notification’s detail page', () => {
+    navigation.pathname = '/admin/notifications/abc123';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['User notifications', 'true']]);
+  });
+
+  test('highlights Service tokens as the current page on /admin/service-tokens', () => {
+    navigation.pathname = '/admin/service-tokens';
+    renderWithScopes(ALL_ADMIN_SCOPES);
+
+    expect(currentSidebarLinks()).toEqual([['Service tokens', 'page']]);
+  });
+
+  test('highlights GitHub projects as the current page on /admin/github-projects', () => {
+    navigation.pathname = '/admin/github-projects';
+    renderWithScopes(['admin:token']);
+
+    expect(currentSidebarLinks()).toEqual([['GitHub projects', 'page']]);
+  });
+
+  test('highlights Templates, not GitHub projects, on the templates listing', () => {
+    navigation.pathname = '/admin/github-projects/templates';
+    renderWithScopes(['admin:token']);
+
+    expect(currentSidebarLinks()).toEqual([['Templates', 'page']]);
+  });
+
+  test('keeps GitHub projects highlighted on a project’s page', () => {
+    navigation.pathname = '/admin/github-projects/42';
+    renderWithScopes(['admin:token']);
+
+    expect(currentSidebarLinks()).toEqual([['GitHub projects', 'true']]);
+  });
+
+  test.each([
+    '/admin/github-projects/new',
+    '/admin/github-projects/3',
+    '/admin/github-projects/templates/new',
+    '/admin/github-projects/templates/technote',
+    '/admin/github-projects/templates/technote/projects',
+  ])('keeps GitHub projects or Templates highlighted on %s', (pathname) => {
+    navigation.pathname = pathname;
+    renderWithScopes(['admin:token']);
+
+    const expected = pathname.startsWith('/admin/github-projects/templates/')
+      ? 'Templates'
+      : 'GitHub projects';
+    expect(currentSidebarLinks()).toEqual([[expected, 'true']]);
+  });
+
+  test.each([
+    '/admin/github-projects',
+    '/admin/github-projects/3',
+    '/admin/github-projects/templates',
+  ])('highlights no item on %s while GitHub projects is hidden', (pathname) => {
+    // Overview is the section root, not the parent of the pages beside it, so
+    // it must not claim a page whose own item the user cannot see.
+    navigation.pathname = pathname;
+    renderWithScopes(['admin:oidc']);
+
+    expect(currentSidebarLinks()).toEqual([]);
+  });
+
+  test('shows Templates beneath GitHub projects while on a GitHub projects page', () => {
+    navigation.pathname = '/admin/github-projects';
+    renderWithScopes(['admin:token']);
+
+    const templates = screen.getByRole('link', { name: 'Templates' });
+    expect(templates).toHaveAttribute(
+      'href',
+      '/admin/github-projects/templates'
+    );
+    // Indented beneath its parent: the sub-page list sits inside the parent's
+    // list item.
+    const parentItem = screen
+      .getByRole('link', { name: 'GitHub projects' })
+      .closest('li');
+    expect(parentItem).toContainElement(templates);
+  });
+
+  test('hides Templates away from the GitHub projects pages', () => {
+    navigation.pathname = '/admin/service-tokens';
+    renderWithScopes(['admin:token']);
+
+    expect(
+      screen.getByRole('link', { name: 'GitHub projects' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Templates' })
+    ).not.toBeInTheDocument();
+  });
+
+  test('offers neither GitHub projects nor Templates without the githubProjects scopes', () => {
+    navigation.pathname = '/admin/github-projects/templates';
+    renderWithScopes(['admin:oidc']);
+
+    expect(
+      screen.queryByRole('link', { name: 'GitHub projects' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Templates' })
+    ).not.toBeInTheDocument();
+  });
+
+  test('offers GitHub projects only to holders of its page scopes', () => {
+    renderWithScopes(['admin:oidc', 'exec:admin']);
+
+    expect(
+      screen.queryByRole('link', { name: 'GitHub projects' })
+    ).not.toBeInTheDocument();
   });
 
   test('lists only the admin pages the user holds scopes for', () => {

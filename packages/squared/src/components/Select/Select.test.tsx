@@ -124,6 +124,42 @@ describe('Select', () => {
       const trigger = screen.getByRole('combobox');
       expect(trigger).toHaveAttribute('aria-describedby', 'error-message');
     });
+
+    it('puts its id on the trigger, once', () => {
+      const { container } = render(
+        <Select id="fruit">
+          <Select.Item value="apple">Apple</Select.Item>
+        </Select>
+      );
+
+      expect(screen.getByRole('combobox')).toHaveAttribute('id', 'fruit');
+      expect(container.querySelectorAll('#fruit')).toHaveLength(1);
+    });
+
+    it('takes focus when the label pointing at its id is clicked', async () => {
+      const user = userEvent.setup();
+
+      render(
+        <>
+          <label htmlFor="fruit">Fruit</label>
+          <Select id="fruit" value="apple" aria-label="Fruit: Apple">
+            <Select.Item value="apple">Apple</Select.Item>
+            <Select.Item value="pear">Pear</Select.Item>
+          </Select>
+        </>
+      );
+
+      const trigger = screen.getByRole('combobox');
+      await user.click(screen.getByText('Fruit'));
+
+      // Radix opens the select on a click that no mouse press on the trigger
+      // started, as a label's is, and focuses the chosen option.
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('option', { name: 'Apple' })).toHaveFocus();
+
+      await user.keyboard('{Escape}');
+      expect(trigger).toHaveFocus();
+    });
   });
 
   describe('Interaction behavior', () => {

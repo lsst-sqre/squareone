@@ -4,6 +4,8 @@
  * Hand-written, realistic mock data for development and testing.
  */
 import type {
+  GitHubProject,
+  GitHubProjectTemplate,
   LoginInfo,
   OIDCClient,
   TokenChangeHistoryEntry,
@@ -391,5 +393,267 @@ export const mockOidcClients: OIDCClient[] = [
     last_modified_by: 'rubin',
     created: '2026-02-20T11:05:00Z',
     last_modified: '2026-02-20T11:05:00Z',
+  },
+];
+
+/**
+ * Mock GitHub Actions token exchange projects.
+ *
+ * Covers the shapes the admin UI has to render: projects provisioned from the
+ * `technote` template (one requested from Slack), a hand-registered project
+ * with a ref constraint and identity fields, a disabled project, and one with
+ * an `environment` constraint and no scopes. Timestamps are fixed, as for
+ * {@link mockOidcClients}, so listings stay stable.
+ */
+export const mockGitHubProjects: GitHubProject[] = [
+  {
+    id: 1,
+    template: 'technote',
+    description: 'Documentation builds for SQR-062',
+    requested_by: 'slack:U024BE7LH',
+    username: 'bot-gh-lsst-sqre-sqr-062',
+    repository: 'lsst-sqre/sqr-062',
+    repository_id: 512000001,
+    repository_owner_id: 21232254,
+    workflow:
+      'lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml',
+    environment: null,
+    ref: null,
+    scopes: ['write:docverse', 'exec:linkcheck'],
+    max_lifetime: 'PT1H',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-10-05T14:20:00Z',
+    created_by: 'bot-templatebot',
+    modified: '2026-10-05T14:20:00Z',
+    modified_by: 'bot-templatebot',
+  },
+  {
+    id: 2,
+    template: 'technote',
+    description: 'Documentation builds for SQR-120',
+    requested_by: 'gafaelfawr:vera',
+    username: 'bot-gh-lsst-sqre-sqr-120',
+    repository: 'lsst-sqre/sqr-120',
+    repository_id: 512000002,
+    repository_owner_id: 21232254,
+    workflow:
+      'lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml',
+    environment: null,
+    ref: null,
+    scopes: ['write:docverse', 'exec:linkcheck'],
+    max_lifetime: 'PT1H',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-11-12T09:00:00Z',
+    created_by: 'vera',
+    modified: '2026-11-12T09:00:00Z',
+    modified_by: 'vera',
+  },
+  {
+    id: 3,
+    template: null,
+    description: 'Nightly link checks for the Phalanx docs',
+    requested_by: null,
+    username: 'bot-gh-lsst-sqre-phalanx',
+    repository: 'lsst-sqre/phalanx',
+    repository_id: 512000003,
+    repository_owner_id: 21232254,
+    workflow: '.github/workflows/linkcheck.yaml',
+    environment: null,
+    ref: 'refs/heads/main',
+    scopes: ['exec:linkcheck'],
+    max_lifetime: 'PT30M',
+    uid: 4200001,
+    gid: 4200001,
+    groups: [{ name: 'g_linkcheck', id: 4200002 }],
+    enabled: true,
+    created: '2026-09-18T16:45:00Z',
+    created_by: 'rubin',
+    modified: '2026-10-01T10:15:00Z',
+    modified_by: 'vera',
+  },
+  {
+    id: 4,
+    template: null,
+    description: 'Retired release pipeline, kept for the audit trail',
+    requested_by: 'gafaelfawr:rubin',
+    username: 'bot-gh-lsst-sqre-old-pipeline',
+    repository: 'lsst-sqre/old-pipeline',
+    repository_id: 512000004,
+    repository_owner_id: 21232254,
+    workflow: null,
+    environment: null,
+    ref: 'refs/tags/',
+    scopes: ['write:docverse'],
+    max_lifetime: 'PT15M',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: false,
+    created: '2026-06-02T08:00:00Z',
+    created_by: 'rubin',
+    modified: '2026-09-30T12:00:00Z',
+    modified_by: 'rubin',
+  },
+  {
+    id: 5,
+    template: null,
+    description: null,
+    requested_by: null,
+    username: 'bot-gh-lsst-times-square-notebooks',
+    repository: 'lsst/times-square-notebooks',
+    repository_id: 512000005,
+    repository_owner_id: 22144421,
+    workflow: '.github/workflows/deploy.yaml',
+    environment: 'production',
+    ref: null,
+    scopes: [],
+    max_lifetime: 'PT2H',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-11-20T13:30:00Z',
+    created_by: 'vera',
+    modified: '2026-11-20T13:30:00Z',
+    modified_by: 'vera',
+  },
+];
+
+/** The project the mock `github` token was minted for (`lsst-sqre/sqr-062`). */
+const mockGitHubTokenProject = mockGitHubProjects[0];
+
+/** Creation time of the mock `github` token: ten minutes ago. */
+const mockGitHubTokenCreated = Math.floor(Date.now() / 1000) - 600;
+
+/**
+ * Mock tokens minted by GitHub Actions token exchange.
+ *
+ * One live `github` token for project 1 of {@link mockGitHubProjects}
+ * (`lsst-sqre/sqr-062`), shaped as Gafaelfawr creates it when a workflow run
+ * exchanges its OIDC ID token: owned by the project's bot user, with the
+ * project's scopes, no name, service or parent, an expiration one maximum
+ * lifetime (`PT1H`) after its creation, and the project's id in
+ * `github_project_id`.
+ */
+export const mockGitHubTokens: TokenInfo[] = [
+  {
+    username: mockGitHubTokenProject.username,
+    token_type: 'github',
+    service: null,
+    scopes: [...mockGitHubTokenProject.scopes].sort(),
+    created: mockGitHubTokenCreated,
+    expires: mockGitHubTokenCreated + 3600,
+    token: 'Gh5qR2xWm8TfLpZ0aKc3Nv', // 22 chars
+    token_name: null,
+    last_used: mockGitHubTokenCreated + 120,
+    parent: null,
+    github_project_id: mockGitHubTokenProject.id,
+  },
+];
+
+/**
+ * Mock change history of {@link mockGitHubTokens}: the `create` entry
+ * Gafaelfawr records when it mints each token, with the bot user as the
+ * actor, the GitHub Actions runner's address, and the project's id.
+ */
+export const mockGitHubTokenHistory: TokenChangeHistoryEntry[] =
+  mockGitHubTokens.map(
+    (token): TokenChangeHistoryEntry => ({
+      token: token.token,
+      username: token.username,
+      token_type: 'github',
+      token_name: null,
+      parent: null,
+      scopes: token.scopes,
+      service: null,
+      expires: token.expires,
+      actor: token.username,
+      action: 'create',
+      old_token_name: null,
+      old_scopes: null,
+      old_expires: null,
+      ip_address: '198.51.100.7',
+      event_time: token.created ?? mockGitHubTokenCreated,
+      github_project_id: token.github_project_id,
+    })
+  );
+
+/**
+ * Mock GitHub project templates.
+ *
+ * `technote` is the template {@link mockGitHubProjects} 1 and 2 were
+ * provisioned from, with the same workflow, scopes and lifetime, two owners
+ * and a repository-name pattern. `times-square` has an environment and ref
+ * constraint and no projects yet, and `legacy-docs` is disabled, carries
+ * identity fields, and has no projects, so it can be deleted. Owner ids match
+ * the `repository_owner_id` of the mock projects for the same owners.
+ */
+export const mockGitHubProjectTemplates: GitHubProjectTemplate[] = [
+  {
+    name: 'technote',
+    description: 'Documentation builds for technotes created by Templatebot',
+    owners: [
+      { name: 'lsst-sqre', id: 21232254 },
+      { name: 'lsst-dm', id: 3029853 },
+    ],
+    repository_pattern: '^[a-z]+-[0-9]{3,}$',
+    workflow:
+      'lsst-sqre/rubin-sphinx-technote-workflows/.github/workflows/ci.yaml',
+    environment: null,
+    ref: null,
+    scopes: ['write:docverse', 'exec:linkcheck'],
+    max_lifetime: 'PT1H',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-09-01T15:00:00Z',
+    created_by: 'rubin',
+    modified: '2026-09-01T15:00:00Z',
+    modified_by: 'rubin',
+  },
+  {
+    name: 'times-square',
+    description: 'Notebook deployments to Times Square',
+    owners: [{ name: 'lsst', id: 22144421 }],
+    repository_pattern: null,
+    workflow: '.github/workflows/deploy.yaml',
+    environment: 'production',
+    ref: 'refs/heads/main',
+    scopes: ['exec:notebook'],
+    max_lifetime: 'PT30M',
+    uid: null,
+    gid: null,
+    groups: null,
+    enabled: true,
+    created: '2026-11-18T10:00:00Z',
+    created_by: 'vera',
+    modified: '2026-11-19T08:30:00Z',
+    modified_by: 'vera',
+  },
+  {
+    name: 'legacy-docs',
+    description: 'Replaced by the technote template',
+    owners: [{ name: 'lsst-sqre', id: 21232254 }],
+    repository_pattern: null,
+    workflow: null,
+    environment: null,
+    ref: 'refs/tags/',
+    scopes: ['write:docverse'],
+    max_lifetime: 'PT15M',
+    uid: 4200001,
+    gid: 4200001,
+    groups: [{ name: 'g_docs', id: 4200003 }],
+    enabled: false,
+    created: '2026-05-12T09:00:00Z',
+    created_by: 'rubin',
+    modified: '2026-09-01T15:05:00Z',
+    modified_by: 'rubin',
   },
 ];

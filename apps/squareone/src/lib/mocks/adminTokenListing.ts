@@ -214,7 +214,7 @@ function checkString(
 }
 
 /** Check an enumerated query parameter like FastAPI / Pydantic. */
-function checkEnum<T extends string>(
+export function checkEnum<T extends string>(
   name: string,
   value: string,
   options: readonly T[]

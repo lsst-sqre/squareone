@@ -329,6 +329,45 @@ describe('TokenHistoryList', () => {
       expect(screen.getByText(/user token/)).toBeInTheDocument();
       expect(screen.getByText(/session token/)).toBeInTheDocument();
     });
+
+    test('renders a github token entry beside others, linked to its project', async () => {
+      const user = userEvent.setup();
+      const entries = [
+        createEntry({
+          token: 'token1',
+          token_type: 'github',
+          token_name: null,
+          github_project_id: 3,
+        }),
+        createEntry({
+          token: 'token2',
+          token_type: 'internal',
+          token_name: null,
+          parent: 'token1',
+        }),
+      ];
+
+      render(
+        <TokenHistoryList
+          entries={entries}
+          hasMore={false}
+          isLoadingMore={false}
+          onLoadMore={() => {}}
+        />
+      );
+
+      const summary = screen.getByRole('button', {
+        name: /Created GitHub token token1/,
+      });
+      expect(screen.getByText(/internal token token2/)).toBeInTheDocument();
+
+      await user.click(summary);
+
+      expect(screen.getByRole('link', { name: 'Project 3' })).toHaveAttribute(
+        'href',
+        '/admin/github-projects/3'
+      );
+    });
   });
 
   describe('expansion state persistence', () => {

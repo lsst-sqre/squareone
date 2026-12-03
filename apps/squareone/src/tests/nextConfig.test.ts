@@ -58,6 +58,49 @@ describe('next.config dev rewrites', () => {
     });
   });
 
+  it('routes the Gafaelfawr token change history to its mock in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    expect(await config.rewrites()).toContainEqual({
+      source: '/auth/api/v1/users/:username/token-change-history',
+      destination:
+        '/api/dev/gafaelfawr/v1/users/:username/token-change-history',
+    });
+  });
+
+  it('routes the Gafaelfawr GitHub projects API to its mocks in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    const rewrites = await config.rewrites();
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/projects',
+      destination: '/api/dev/gafaelfawr/v1/github/projects',
+    });
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/projects/:projectId',
+      destination: '/api/dev/gafaelfawr/v1/github/projects/:projectId',
+    });
+  });
+
+  it('routes the Gafaelfawr GitHub project templates API to its mocks in development', async () => {
+    const config = await resolveConfig(PHASE_DEVELOPMENT_SERVER);
+
+    const rewrites = await config.rewrites();
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/project-templates',
+      destination: '/api/dev/gafaelfawr/v1/github/project-templates',
+    });
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/project-templates/:name',
+      destination: '/api/dev/gafaelfawr/v1/github/project-templates/:name',
+    });
+    expect(rewrites).toContainEqual({
+      source: '/auth/api/v1/github/project-templates/:name/projects',
+      destination:
+        '/api/dev/gafaelfawr/v1/github/project-templates/:name/projects',
+    });
+  });
+
   it('routes nothing to the dev mocks in production builds', async () => {
     const config = await resolveConfig(PHASE_PRODUCTION_BUILD);
 

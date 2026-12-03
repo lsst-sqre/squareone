@@ -37,6 +37,7 @@ adminPageScopes:
   notifications: ['admin:notifications']
   serviceTokens: ['admin:token']
   oidcClients: ['admin:oidc']
+  githubProjects: ['admin:token']
   sentry: ['exec:admin']
 # New configuration for filesystem-based MDX content
 mdxDir: 'src/content/pages'
