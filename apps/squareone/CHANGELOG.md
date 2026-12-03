@@ -1,5 +1,25 @@
 # squareone
 
+## 0.44.0
+
+### Minor Changes
+
+- [#894](https://github.com/lsst-sqre/squareone/pull/894) [`0434f87`](https://github.com/lsst-sqre/squareone/commit/0434f874c00702c00ddabe1f138c05a3cbbfe4c3) Thanks [@jonathansick](https://github.com/jonathansick)! - Link to the Quotas page from the user menu
+
+  The header's user menu now has a "Quotas" item that opens the `/settings/quotas` page. It sits after "Settings" and "Notifications" and before "Admin" and "Log out". The page itself has not moved: it is still part of the Settings section and listed in that section's sidebar navigation.
+
+### Patch Changes
+
+- [#893](https://github.com/lsst-sqre/squareone/pull/893) [`ee0a783`](https://github.com/lsst-sqre/squareone/commit/ee0a783937e902fa96fc31a8a41c62af81d9dea9) Thanks [@jonathansick](https://github.com/jonathansick)! - Show the TAP `bytes_processed` quota as "Data scanned" on the quotas page
+
+  The "Data scanned" section of the `/settings/quotas` page now lists each TAP service's `bytes_processed` quota from Gafaelfawr rather than its `bytes_billed` quota. A TAP service without a `bytes_processed` quota is listed under "Concurrent queries" only, whatever its `bytes_billed` quota, and the section is hidden when no TAP service has one. The section's title, description, row order, and size formatting are unchanged.
+
+- [#858](https://github.com/lsst-sqre/squareone/pull/858) [`977a0b3`](https://github.com/lsst-sqre/squareone/commit/977a0b3d3db21df06124e790f17708149ef2e424) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump terser from 5.49.2 to 5.51.4
+
+- [#858](https://github.com/lsst-sqre/squareone/pull/858) [`977a0b3`](https://github.com/lsst-sqre/squareone/commit/977a0b3d3db21df06124e790f17708149ef2e424) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump ws from 8.21.3 to 8.23.1
+- Updated dependencies [[`6201b32`](https://github.com/lsst-sqre/squareone/commit/6201b3277fc07d775b9fd75f089584c1840c2af1)]:
+  - @lsst-sqre/gafaelfawr-client@3.5.0
+
 ## 0.43.0
 
 ### Minor Changes
