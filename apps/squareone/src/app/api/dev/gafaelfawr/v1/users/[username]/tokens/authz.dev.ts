@@ -3,9 +3,10 @@
  * dev mocks.
  *
  * Real Gafaelfawr restricts a user to their own tokens — except that a token
- * admin (`admin:token`) may read anyone's token change history — and returns a
- * 422 with a Pydantic-shaped `{ detail: [...] }` body for a malformed or
- * schema-invalid request. These helpers let the mock routes mirror that
+ * admin (`admin:token`) may read anyone's token change history and delete
+ * anyone's token — and returns a 422 with a Pydantic-shaped
+ * `{ detail: [...] }` body for a malformed or schema-invalid request. These
+ * helpers let the collection, detail and history mock routes mirror that
  * behavior so error and cross-user paths are exercisable in dev.
  *
  * These files are only built into the development server (see `next.config.js`
@@ -55,9 +56,10 @@ export function forbiddenIfNotSelf(
  * session's own or the session holds the `admin:token` scope, or `null` when
  * access is allowed.
  *
- * Mirrors Gafaelfawr's authorization for a user's token change history: a
- * token admin may read any user's — which is how a GitHub project's bot user
- * history is inspected — while anyone else may read only their own.
+ * Mirrors Gafaelfawr's authorization for a user's token change history and
+ * for revoking a token: a token admin may read any user's history and delete
+ * any user's token — which is how the `/admin/service-tokens` list deletes a
+ * bot user's service token — while anyone else may act only on their own.
  */
 export function forbiddenUnlessSelfOrTokenAdmin(
   requestedUsername: string

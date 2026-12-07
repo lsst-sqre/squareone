@@ -21,6 +21,7 @@ import {
 import {
   type AuthRequestInit,
   DEFAULT_GAFAELFAWR_URL,
+  fetchAdminTokens,
   fetchGitHubProject,
   fetchGitHubProjects,
   fetchGitHubProjectTemplate,
@@ -46,6 +47,8 @@ import type {
   UserInfo,
 } from './schemas';
 import type {
+  AdminTokenFilters,
+  AdminTokenListPage,
   GitHubProjectFilters,
   TokenHistoryFilters,
   TokenHistoryPage,
@@ -428,10 +431,12 @@ export const tokenHistoryQueryOptions = (
  * Wrap a fetch so failures are logged and reported, then **rethrown**.
  *
  * {@link reportingQueryFn} degrades to a fallback value, which is right for the
- * ambient auth queries but wrong here: the OIDC admin UI has to tell "no OIDC
- * server in this environment" from "you lack `admin:oidc`" from "the request
- * failed", so the error has to reach the component. This keeps the same
- * classification and `reportError` path — only the swallowing differs.
+ * ambient auth queries but wrong for the admin queries: the OIDC admin UI has
+ * to tell "no OIDC server in this environment" from "you lack `admin:oidc`"
+ * from "the request failed", and the token listing likewise tells a 403 from a
+ * Gafaelfawr without the endpoint, so the error has to reach the component.
+ * This keeps the same classification and `reportError` path — only the
+ * swallowing differs.
  */
 function reportingThrowingQueryFn<T>(options: {
   fetchFn: () => Promise<T>;
@@ -462,12 +467,13 @@ function reportingThrowingQueryFn<T>(options: {
 }
 
 /**
- * Retry policy for the OIDC client queries.
+ * Retry policy for the admin queries (OIDC clients, the token listing).
  *
- * A 4xx here is an answer, not a blip: 403 means the caller lacks
- * `admin:oidc`, and 404 means either no OIDC server or no such client. Retrying
- * those only delays the UI's empty/error state, so only 5xx and network-level
- * failures are retried.
+ * A 4xx here is an answer, not a blip: 403 means the caller lacks the admin
+ * scope, 404 means either no OIDC server or no such client, 405 means a
+ * Gafaelfawr without the token listing, and 422 a bad filter or stale cursor.
+ * Retrying those only delays the UI's empty/error state, so only 5xx and
+ * network-level failures are retried.
  */
 function retryUnlessClientError(failureCount: number, error: Error): boolean {
   const status =
@@ -772,6 +778,52 @@ export const githubProjectTemplateQueryOptions = (
       isServer,
     }),
     enabled: templateName !== '' && enabled,
+    retry: retryUnlessClientError,
+    staleTime: 10_000, // 10 seconds
+    gcTime: 5 * 60_000, // 5 minutes
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+};
+
+// =============================================================================
+// Admin Token List Infinite Query
+// =============================================================================
+
+/**
+ * Infinite query options for listing tokens across all users.
+ *
+ * Pages through `GET {base}/tokens` with the cursor from each page's `Link`
+ * header. Like the OIDC client queries, failures are logged, reported when
+ * report-worthy, and rethrown rather than degrading to an empty list, because
+ * the caller must tell a 403 (no `admin:token`), a 405 / 404 (a Gafaelfawr
+ * without the endpoint), and a transient failure apart. Client errors are not
+ * retried.
+ *
+ * @param filters - Listing filters; the cursor is handled by pagination
+ * @param baseUrl - Gafaelfawr API base URL
+ * @param options - Logging / error-reporting configuration
+ */
+export const adminTokensQueryOptions = (
+  filters: AdminTokenFilters = {},
+  baseUrl: string = DEFAULT_GAFAELFAWR_URL,
+  options?: AuthQueryConfig
+) => {
+  const { logger, reportError, context, isServer } = options ?? {};
+
+  return infiniteQueryOptions({
+    queryKey: gafaelfawrKeys.adminTokensList(baseUrl, filters),
+    queryFn: ({ pageParam }): Promise<AdminTokenListPage> =>
+      reportingThrowingQueryFn<AdminTokenListPage>({
+        fetchFn: () =>
+          fetchAdminTokens({ ...filters, cursor: pageParam }, baseUrl),
+        logger,
+        reportError,
+        context,
+        isServer,
+      })(),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage: AdminTokenListPage) => lastPage.nextCursor,
     retry: retryUnlessClientError,
     staleTime: 10_000, // 10 seconds
     gcTime: 5 * 60_000, // 5 minutes

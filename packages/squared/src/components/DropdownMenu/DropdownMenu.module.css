@@ -73,7 +73,14 @@
     0 2px 4px -1px rgba(0, 0, 0, 0.06);
   z-index: 50;
   padding: var(--sqo-space-xxxs);
-  overflow: hidden;
+
+  /* A menu taller than the space beside its trigger scrolls instead of
+     running off screen, where Radix's scroll lock would leave its last items
+     out of reach. Radix measures the space available on the side the menu
+     opens on. */
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-x: hidden;
+  overflow-y: auto;
 
   /* Animation */
   animation-duration: 0.2s;
@@ -144,6 +151,35 @@
   pointer-events: none;
 }
 
+/* Checkbox item indicator: a fixed-width slot before the label, so labels
+   stay aligned whether or not an item shows its check mark. */
+.itemIndicatorSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+.itemIndicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rsd-color-primary-600);
+}
+
+/* On a highlighted item the check takes the item's text color, so it stays
+   visible on the highlight in either theme. */
+.item[data-highlighted] .itemIndicator {
+  color: inherit;
+}
+
+.itemIndicator svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 /* Label styles */
 .label {
   padding: var(--sqo-space-xs) var(--sqo-space-sm);
@@ -159,4 +195,17 @@
   height: 1px;
   background: var(--rsd-color-gray-200);
   margin: var(--sqo-space-xxxs) var(--sqo-space-xs);
+}
+
+/* Dark theme adjustments.
+ *
+ * The light hover and highlight tints (`--rsd-color-gray-50`, and
+ * `--rsd-color-primary-50` under `--rsd-color-primary-900` text) are fixed
+ * palette steps that render as a near-white block on the dark menu, and no
+ * adaptive token matches them in light theme. So dark theme alone swaps them
+ * for the adaptive surface and text tokens: a dark surface under light text. */
+[data-theme="dark"] .item:hover,
+[data-theme="dark"] .item[data-highlighted] {
+  background: var(--rsd-component-surface-secondary-background-color);
+  color: var(--rsd-component-text-color);
 }

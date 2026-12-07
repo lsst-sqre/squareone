@@ -28,6 +28,7 @@ export type {
   DataTableColumnDef,
   DataTableColumnMeta,
   DataTableProps,
+  DataTableSortingState,
 } from './components/DataTable';
 export { DataTable } from './components/DataTable';
 export type {
@@ -41,6 +42,7 @@ export {
   TimezoneSelector,
 } from './components/DateTimePicker';
 export type {
+  DropdownMenuCheckboxItemProps,
   DropdownMenuContentProps,
   DropdownMenuItemProps,
   DropdownMenuLabelProps,
@@ -64,6 +66,13 @@ export { default as Label } from './components/Label';
 export type { ModalProps, ModalSize } from './components/Modal';
 export { Modal } from './components/Modal';
 export { Note, type NoteProps, type NoteType } from './components/Note';
+export type {
+  PopoverCloseProps,
+  PopoverContentProps,
+  PopoverProps,
+  PopoverTriggerProps,
+} from './components/Popover';
+export { Popover } from './components/Popover';
 export {
   default as PrimaryNavigation,
   type PrimaryNavigationType as PrimaryNavigationComponent,

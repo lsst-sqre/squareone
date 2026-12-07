@@ -3,6 +3,8 @@
  *
  * These are used with useMutation to handle token creation and deletion.
  */
+import type { InfiniteData } from '@tanstack/react-query';
+
 import {
   createGitHubProject,
   createGitHubProjectTemplate,
@@ -26,8 +28,10 @@ import type {
   GitHubProjectTemplate,
   OIDCClient,
   OIDCClientWithSecret,
+  TokenInfo,
 } from './schemas';
 import type {
+  AdminTokenListPage,
   CreateGitHubProjectTemplateVariables,
   CreateGitHubProjectVariables,
   CreateOidcClientVariables,
@@ -90,8 +94,9 @@ export const createTokenMutationConfig = {
  *
  * Mirrors {@link createTokenMutationConfig} but targets the admin
  * `POST {base}/tokens` route (the bot username travels in the body) and forwards
- * optional identity metadata for the bot user. On success, only the bot user's
- * token list needs invalidating — the admin's own token history is unaffected.
+ * optional identity metadata for the bot user. On success, the bot user's token
+ * list and every admin token listing need invalidating, so the new token shows
+ * up in the service-token list; the admin's own token history is unaffected.
  *
  * Usage with useMutation:
  * ```ts
@@ -140,14 +145,24 @@ export const createServiceTokenMutationConfig = {
   /**
    * Returns mutation keys to invalidate on success.
    * The caller should use these to invalidate the query cache.
+   *
+   * The admin token listings are named by their root key, which covers every
+   * listing whatever its filters, since the new token may belong in any of
+   * them.
    */
   getInvalidateKeys: (username: string) => [
     gafaelfawrKeys.tokensList(username),
+    gafaelfawrKeys.adminTokens(),
   ],
 };
 
 /**
  * Mutation options for deleting (revoking) a token.
+ *
+ * The token may be the caller's own or, for a token admin, another user's (an
+ * admin revoking a bot's service token from the admin token listing), so a
+ * successful delete refreshes the owner's token list and every admin token
+ * listing alike.
  *
  * Usage with useMutation:
  * ```ts
@@ -164,11 +179,16 @@ export const deleteTokenMutationConfig = {
   /**
    * Returns mutation keys to invalidate on success.
    * The caller should use these to invalidate the query cache.
+   *
+   * The admin token listings are named by their root key, which covers every
+   * listing whatever its filters, since the deleted token may appear in any of
+   * them.
    */
   getInvalidateKeys: (username: string, tokenKey: string) => [
     gafaelfawrKeys.tokensList(username),
     gafaelfawrKeys.tokenDetail(username, tokenKey),
     gafaelfawrKeys.tokenHistory(),
+    gafaelfawrKeys.adminTokens(),
   ],
 
   /**
@@ -179,6 +199,104 @@ export const deleteTokenMutationConfig = {
     gafaelfawrKeys.tokenDetail(username, tokenKey),
   ],
 };
+
+/**
+ * Whether `token` is the one a delete of `username`'s `tokenKey` revoked.
+ * Both are compared, as the `DELETE` names both.
+ */
+function isNamedToken(
+  token: TokenInfo,
+  username: string,
+  tokenKey: string
+): boolean {
+  return token.username === username && token.token === tokenKey;
+}
+
+/**
+ * An admin token listing as TanStack Query caches it: the pages loaded so far
+ * and the cursors that fetched them.
+ */
+type AdminTokenListing = InfiniteData<AdminTokenListPage, string | null>;
+
+/** Whether cached `data` has an infinite listing's shape, `{ pages: [...] }`. */
+function isAdminTokenListing(data: unknown): data is AdminTokenListing {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    Array.isArray((data as { pages?: unknown }).pages)
+  );
+}
+
+/**
+ * A cached admin token listing (`gafaelfawrKeys.adminTokensList`) without the
+ * token a successful delete of `username`'s `tokenKey` revoked, for
+ * `queryClient.setQueriesData` on {@link gafaelfawrKeys.adminTokens}.
+ *
+ * The token leaves the page holding it, and every page's known `totalCount`
+ * drops by one, never below zero, since a listing reads its total from its
+ * newest page. The pages, their cursors, and the page params are kept as they
+ * are, even a page left empty, so the refetch that follows re-requests the
+ * same pages and a "Load more" still asks for the page after them; the count
+ * then reads one short of a full page ("49 of 52") until that refetch lands.
+ *
+ * Returns `undefined`, which TanStack Query takes as "leave the query alone",
+ * when there is nothing to change: no data, data not shaped like an infinite
+ * listing, or a listing without the token. Any write would reset the query's
+ * `error`, so a listing the delete does not touch keeps its data and error.
+ *
+ * Apply it only once Gafaelfawr has confirmed the delete: it is not an
+ * optimistic update, and has nothing to roll back.
+ */
+export function pruneAdminTokenListing(
+  data: unknown,
+  username: string,
+  tokenKey: string
+): AdminTokenListing | undefined {
+  if (
+    !isAdminTokenListing(data) ||
+    !data.pages.some((page) =>
+      page.tokens.some((token) => isNamedToken(token, username, tokenKey))
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      tokens: page.tokens.filter(
+        (token) => !isNamedToken(token, username, tokenKey)
+      ),
+      totalCount:
+        page.totalCount === null ? null : Math.max(0, page.totalCount - 1),
+    })),
+  };
+}
+
+/**
+ * A user's cached token list (`gafaelfawrKeys.tokensList`) without the token
+ * a successful delete of `username`'s `tokenKey` revoked, for
+ * `queryClient.setQueryData`.
+ *
+ * Returns `undefined`, leaving the query alone, when there is no list or it
+ * does not hold the token. Like {@link pruneAdminTokenListing}, apply it only
+ * once Gafaelfawr has confirmed the delete.
+ */
+export function pruneTokenList(
+  data: unknown,
+  username: string,
+  tokenKey: string
+): TokenInfo[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((token: TokenInfo) => isNamedToken(token, username, tokenKey))
+  ) {
+    return undefined;
+  }
+  return data.filter(
+    (token: TokenInfo) => !isNamedToken(token, username, tokenKey)
+  );
+}
 
 /**
  * Mutation options for registering a new OpenID Connect client.

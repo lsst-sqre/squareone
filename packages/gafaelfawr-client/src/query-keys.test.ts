@@ -108,6 +108,59 @@ describe('gafaelfawrKeys', () => {
     });
   });
 
+  describe('adminTokens', () => {
+    it('returns the admin token listing root key under the tokens key', () => {
+      expect(gafaelfawrKeys.adminTokens()).toEqual([
+        'gafaelfawr',
+        'tokens',
+        'admin',
+      ]);
+    });
+  });
+
+  describe('adminTokensList', () => {
+    const filters = {
+      tokenType: 'service' as const,
+      usernamePrefix: 'bot-',
+      scopes: ['read:tap'],
+      sort: 'username' as const,
+      order: 'asc' as const,
+      limit: 50,
+    };
+
+    it('keys a listing by base URL and filters', () => {
+      expect(gafaelfawrKeys.adminTokensList('/auth/api/v1', filters)).toEqual([
+        'gafaelfawr',
+        'tokens',
+        'admin',
+        '/auth/api/v1',
+        filters,
+      ]);
+    });
+
+    it('differs when the filters differ', () => {
+      expect(
+        gafaelfawrKeys.adminTokensList('/auth/api/v1', filters)
+      ).not.toEqual(
+        gafaelfawrKeys.adminTokensList('/auth/api/v1', {
+          ...filters,
+          order: 'desc',
+        })
+      );
+    });
+
+    it('separates deployments', () => {
+      expect(
+        gafaelfawrKeys.adminTokensList('/auth/api/v1', filters)
+      ).not.toEqual(
+        gafaelfawrKeys.adminTokensList(
+          'https://data-dev.example.org/auth/api/v1',
+          filters
+        )
+      );
+    });
+  });
+
   describe('github', () => {
     it('roots all GitHub token exchange data under one key', () => {
       expect(gafaelfawrKeys.github()).toEqual(['gafaelfawr', 'github']);
@@ -266,6 +319,14 @@ describe('gafaelfawrKeys', () => {
       expect(gafaelfawrKeys.tokenDetail('user', 'key').slice(0, 2)).toEqual(
         gafaelfawrKeys.tokens()
       );
+    });
+
+    it('admin token keys nest under the tokens key', () => {
+      const list = gafaelfawrKeys.adminTokensList('/auth/api/v1', {});
+      const admin = gafaelfawrKeys.adminTokens();
+
+      expect(list.slice(0, admin.length)).toEqual(admin);
+      expect(admin.slice(0, 2)).toEqual(gafaelfawrKeys.tokens());
     });
 
     it('history list key starts with history key', () => {

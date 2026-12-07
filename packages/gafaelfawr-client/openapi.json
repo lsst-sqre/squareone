@@ -3,7 +3,7 @@
   "info": {
     "title": "Gafaelfawr",
     "description": "Gafaelfawr is a FastAPI application for the authorization and management of tokens, including their issuance and revocation.",
-    "version": "16.2.0"
+    "version": "0.1.dev1+ga450a1d41"
   },
   "paths": {
     "/auth/api/v1/github/projects": {
@@ -947,7 +947,7 @@
             "required": false,
             "schema": {
               "anyOf": [
-                { "type": "integer", "minimum": 1 },
+                { "type": "integer", "maximum": 2147483647, "minimum": 1 },
                 { "type": "null" }
               ],
               "title": "Row limit",
@@ -1593,6 +1593,181 @@
       }
     },
     "/auth/api/v1/tokens": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List tokens for all users",
+        "description": "List the tokens of all users, optionally limited to those matching every given filter. Only a listing limited to service tokens is backed by a database index; other listings that are not limited to one username read every token and may be slow. Usernames are sorted by code point, and tokens that are equal in the sort field are sorted by creation time and then by token key, so the order is always the same. If a limit or cursor was specified, links to paginated results may be found in the Link header of the reply and the total number of matching tokens in the X-Total-Count header.",
+        "operationId": "get_admin_tokens_auth_api_v1_tokens_get",
+        "parameters": [
+          {
+            "name": "token_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "$ref": "#/components/schemas/TokenType" },
+                { "type": "null" }
+              ],
+              "title": "Token type",
+              "description": "Only show tokens of this type",
+              "examples": ["service"]
+            },
+            "description": "Only show tokens of this type"
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*[a-z](?:[a-z0-9]|-[a-z0-9])*$"
+                },
+                { "type": "null" }
+              ],
+              "title": "Username",
+              "description": "Only show tokens for this user. May not be combined with username_prefix.",
+              "examples": ["bot-mobu"]
+            },
+            "description": "Only show tokens for this user. May not be combined with username_prefix."
+          },
+          {
+            "name": "username_prefix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                { "type": "null" }
+              ],
+              "title": "Username prefix",
+              "description": "Only show tokens for users whose username starts with this string. May not be combined with username.",
+              "examples": ["bot-"]
+            },
+            "description": "Only show tokens for users whose username starts with this string. May not be combined with username."
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": { "type": "string", "pattern": "^[a-zA-Z0-9:._-]+$" }
+                },
+                { "type": "null" }
+              ],
+              "title": "Scope",
+              "description": "Only show tokens that have this scope, possibly among others. May be given more than once, in which case only tokens that have all of the given scopes are shown.",
+              "examples": [["read:all"]]
+            },
+            "description": "Only show tokens that have this scope, possibly among others. May be given more than once, in which case only tokens that have all of the given scopes are shown."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TokenSort",
+              "title": "Sort field",
+              "description": "Field by which to sort the tokens. Sorting by username sorts the tokens of each user by creation time.",
+              "examples": ["username"],
+              "default": "created"
+            },
+            "description": "Field by which to sort the tokens. Sorting by username sorts the tokens of each user by creation time."
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "title": "Sort order",
+              "description": "Whether to sort in ascending or descending order. With the default sort field, descending order shows the newest tokens first.",
+              "examples": ["asc"],
+              "default": "desc"
+            },
+            "description": "Whether to sort in ascending or descending order. With the default sort field, descending order shows the newest tokens first."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [{ "type": "string" }, { "type": "null" }],
+              "title": "Cursor",
+              "description": "Pagination cursor, taken from the Link header of a previous reply. A cursor is only valid for the sort field and sort order of the listing that returned it.",
+              "examples": ["d1614985055_dDQg_NTNS51GxeEteqnkag"]
+            },
+            "description": "Pagination cursor, taken from the Link header of a previous reply. A cursor is only valid for the sort field and sort order of the listing that returned it."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "type": "integer", "maximum": 2147483647, "minimum": 1 },
+                { "type": "null" }
+              ],
+              "title": "Row limit",
+              "description": "Maximum number of tokens to return. If not given, all matching tokens are returned.",
+              "examples": [100]
+            },
+            "description": "Maximum number of tokens to return. If not given, all matching tokens are returned."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/TokenInfo" },
+                  "title": "Response Get Admin Tokens Auth Api V1 Tokens Get"
+                }
+              }
+            },
+            "headers": {
+              "Link": {
+                "description": "Links to paginated results if `limit` or `cursor` was given, structured according to [RFC 5988](https://datatracker.ietf.org/doc/html/rfc5988). One or more of `prev`, `next`, and `first` relation types may be provided.",
+                "schema": { "type": "string" }
+              },
+              "X-Total-Count": {
+                "description": "Total number of results if `limit` or `cursor` was given",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          },
+          "422": {
+            "description": "Both username and username_prefix were given (`conflicting_filters`), or the cursor is not a cursor for the requested sort field and sort order (`invalid_cursor`)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorModel" }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": ["admin"],
         "summary": "Create a token",
@@ -1722,7 +1897,7 @@
             "required": false,
             "schema": {
               "anyOf": [
-                { "type": "integer", "minimum": 1 },
+                { "type": "integer", "maximum": 2147483647, "minimum": 1 },
                 { "type": "null" }
               ],
               "title": "Row limit",
@@ -5017,6 +5192,12 @@
       "Scopes-Input": {},
       "Scopes-Output": { "items": { "type": "string" }, "type": "array" },
       "SecondsTimedelta": { "type": "string", "format": "duration" },
+      "SortOrder": {
+        "type": "string",
+        "enum": ["asc", "desc"],
+        "title": "SortOrder",
+        "description": "Direction in which to sort a listing."
+      },
       "TapQuota-Input": {
         "properties": {
           "concurrent": {
@@ -5281,6 +5462,12 @@
         "required": ["username", "token_type", "scopes", "token"],
         "title": "TokenInfo",
         "description": "Information about a token.\n\nAll information about the token that's stored in the underlying\ndatabase. It includes some fields not present in Redis."
+      },
+      "TokenSort": {
+        "type": "string",
+        "enum": ["created", "username"],
+        "title": "TokenSort",
+        "description": "Field by which to sort a listing of tokens."
       },
       "TokenType": {
         "type": "string",

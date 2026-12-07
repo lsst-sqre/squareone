@@ -1,0 +1,60 @@
+/* ScopePicker: the "Scopes" popover of the service-token filter bar */
+
+/*
+ * The popover surface (squared Popover.Content), laid out as a column so the
+ * checklist can scroll on its own under the heading and the text box. A fixed
+ * width keeps the popover from resizing as the text narrows the checklist.
+ */
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xs);
+  width: 16rem;
+}
+
+.heading {
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.filterBox {
+  flex-shrink: 0;
+}
+
+/* A line in place of the checklist: nothing to choose from, or no match */
+.message {
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/*
+ * The checklist scrolls when it is taller than 20rem (about ten scopes) or
+ * than the room left in the popover, whose height Radix caps at the space
+ * beside the trigger. The padding, offset by a negative margin, leaves room
+ * for the checkboxes' focus rings, which the scroll region would otherwise
+ * clip.
+ */
+.checklist {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 20rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--sqo-space-xxxs));
+  padding: var(--sqo-space-xxxs);
+  list-style: none;
+}
+
+/* Rows tall enough that each checkbox's touch target stays on its own row */
+.item {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+}

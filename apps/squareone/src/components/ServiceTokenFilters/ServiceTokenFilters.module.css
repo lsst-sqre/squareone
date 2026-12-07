@@ -1,0 +1,136 @@
+/* ServiceTokenFilters: filter controls for the service-token listing */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+  margin-bottom: var(--sqo-space-md);
+}
+
+/* One row of filter groups, ending with "Clear filters" */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-md);
+  align-items: end;
+}
+
+.filterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxs);
+}
+
+/*
+ * A filter group's label, and the empty label row of a control without one
+ * (.action), which share these metrics so that their rows line up.
+ */
+.filterLabel,
+.action::before {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/* The bot-user box, its "Exact match" checkbox, and the Filter button */
+.botUserControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-sm);
+  align-items: center;
+}
+
+/*
+ * A control that sits on the input row without a label of its own, such as
+ * "Clear filters". It is laid out like a filter group, under an empty label
+ * row, and stretches to the height of the groups beside it. The control is
+ * centred in the space below that row, so it is centred on their inputs,
+ * whatever their height, rather than aligned to their bottom edge.
+ */
+.action {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  align-items: start;
+  gap: var(--sqo-space-xxs);
+}
+
+.action::before {
+  /* A non-breaking space, so the row is one line tall. */
+  content: "\00a0";
+}
+
+.action > * {
+  margin-block: auto;
+}
+
+/* The selected scopes, as removable badges under an "all of" label */
+.selectedScopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xs);
+  align-items: center;
+  margin-top: var(--sqo-space-xs);
+}
+
+.selectedScopesLabel {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.scopeBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * The remove button inside a scope badge. It inherits the badge's colour so it
+ * reads in every scope colour and in both themes, and dims until hovered.
+ */
+.removeScope {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: var(--sqo-transition-basic);
+}
+
+.removeScope:hover {
+  opacity: 1;
+}
+
+.removeScope:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--rsd-color-primary-600);
+  outline-offset: 1px;
+}
+
+.removeScope svg {
+  width: 1em;
+  height: 1em;
+}
+
+/*
+ * Responsive layout: full width on mobile. The controls without a label then
+ * wrap onto a line of their own, where they need no empty label row.
+ */
+@media (max-width: 768px) {
+  .filterGroup {
+    width: 100%;
+  }
+
+  .action::before {
+    display: none;
+  }
+}

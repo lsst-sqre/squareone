@@ -4,6 +4,7 @@
  * All hooks support repertoire service discovery for dynamic URL resolution.
  */
 
+export { type UseAdminTokensReturn, useAdminTokens } from './useAdminTokens';
 export {
   type UseCreateGitHubProjectReturn,
   useCreateGitHubProject,
@@ -38,7 +39,11 @@ export {
   type UseDeleteOidcClientReturn,
   useDeleteOidcClient,
 } from './useDeleteOidcClient';
-export { type UseDeleteTokenReturn, useDeleteToken } from './useDeleteToken';
+export {
+  DELETE_TOKEN_REFETCH_WAIT_MS,
+  type UseDeleteTokenReturn,
+  useDeleteToken,
+} from './useDeleteToken';
 export { useGafaelfawrUrl } from './useGafaelfawrUrl';
 export {
   type UseGitHubProjectReturn,

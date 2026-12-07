@@ -1,0 +1,105 @@
+/* ServiceTokensTableView: admin listing of every bot user's service tokens */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-sm);
+  width: 100%;
+  /* A flex item's default `min-width: auto` refuses to shrink below its
+   * content, which would let the table push the whole page wide instead of
+   * scrolling inside DataTable's own overflow container. */
+  min-width: 0;
+}
+
+/* A failed delete's message, with its Dismiss button beside it (outside the
+ * alert, so the button is not read out as part of the message). */
+.deleteFailure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sqo-space-xs);
+}
+
+/* The bot user is the row's title; the opaque token key sits beneath it. */
+.botUser {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-xxxs);
+}
+
+.username {
+  font-weight: 600;
+}
+
+/* Keys are a fixed 22 characters and are read (or copied) whole, so keep each
+ * on one line; a narrow viewport scrolls inside DataTable's own overflow
+ * container instead. */
+.tokenKey {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+  white-space: nowrap;
+}
+
+/* Keep a `YYYY-MM-DD` date on one line. */
+.timestamp {
+  white-space: nowrap;
+}
+
+.scopeList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xxxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.muted {
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/* Labels the action column for assistive technology without showing it: each
+ * row's Delete button already says what the column holds. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.count {
+  margin: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/* While a new listing loads, the previous listing's rows stay on screen,
+ * dimmed so they read as about to change. The header row keeps full strength:
+ * its sort buttons stay usable, and keep focus. The rows return at once when
+ * the new listing arrives. */
+.container tbody,
+.count {
+  transition: opacity 0.15s ease;
+}
+
+/* Dimming waits a moment, so a quick reply does not flicker the rows. */
+.busy tbody,
+.busy .count {
+  opacity: 0.5;
+  transition: opacity 0.2s ease 0.2s;
+}
+
+/* During a background refetch each row's Delete is unavailable but keeps its
+ * look and keyboard focus (it is `aria-disabled`, not `disabled`), and the rows
+ * are not dimmed: a refetch is usually quick, and a flash of dimmed buttons
+ * would read as an error. The cursor alone says to wait. */
+.unavailable {
+  cursor: progress;
+}

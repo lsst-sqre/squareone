@@ -99,6 +99,15 @@
   border-bottom: none;
 }
 
+/* Body rows take focus only from script ("Load more" hands its focus to the
+ * first appended row when its footer goes away), so show it as the sort
+ * buttons do, inset so the table's overflow wrapper does not clip it. */
+.row:focus-visible,
+.primaryRow:focus-visible {
+  outline: 2px solid var(--rsd-color-primary-600);
+  outline-offset: -2px;
+}
+
 .cell {
   padding: var(--sqo-space-xs) var(--sqo-space-sm);
   text-align: left;
