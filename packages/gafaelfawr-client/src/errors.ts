@@ -4,16 +4,49 @@
 import type { ValidationError } from './schemas';
 
 /**
+ * Where a Gafaelfawr error applies, from an `ErrorModel` entry's `loc`, such
+ * as `['body', 'repository']`. `null` when the error concerns the request as
+ * a whole.
+ */
+export type GafaelfawrErrorLocation = (string | number)[] | null;
+
+/**
+ * The machine-readable parts of a Gafaelfawr `ErrorModel` that a
+ * {@link GafaelfawrError} can carry beside its message.
+ */
+export type GafaelfawrErrorModelInfo = {
+  /**
+   * Gafaelfawr's error type, such as `github_project_overlap` or
+   * `invalid_scopes`, which tells apart failures sharing a status code.
+   */
+  errorType?: string;
+  /** Where the error applies; see {@link GafaelfawrErrorLocation}. */
+  loc?: GafaelfawrErrorLocation;
+};
+
+/**
  * Error thrown when Gafaelfawr API requests fail.
+ *
+ * `errorType` and `loc` are set only by the client functions that read them
+ * from Gafaelfawr's `ErrorModel` body (currently the GitHub project
+ * functions), and are `undefined` otherwise.
  */
 export class GafaelfawrError extends Error {
+  /** Gafaelfawr's error type from the `ErrorModel` body, if known */
+  public readonly errorType?: string;
+  /** Where the error applies, from the `ErrorModel` body, if known */
+  public readonly loc?: GafaelfawrErrorLocation;
+
   constructor(
     message: string,
     public readonly statusCode?: number,
-    public readonly details?: unknown
+    public readonly details?: unknown,
+    errorModel?: GafaelfawrErrorModelInfo
   ) {
     super(message);
     this.name = 'GafaelfawrError';
+    this.errorType = errorModel?.errorType;
+    this.loc = errorModel?.loc;
   }
 }
 
@@ -51,33 +84,50 @@ export function isOidcNotConfiguredError(
 }
 
 /**
- * Error structure for OpenID Connect client mutation failures.
+ * A failed Gafaelfawr request as a plain object, the shape the admin mutation
+ * hooks expose.
  *
  * Same shape as {@link TokenCreationError} / {@link TokenDeletionError}: the
  * hooks expose a plain object rather than the thrown class so components can
- * branch on `status` without importing error classes.
+ * branch on `status` (and, where Gafaelfawr sent one, `errorType`) without
+ * importing error classes. `errorType` and `loc` are present only when the
+ * thrown {@link GafaelfawrError} carried them.
  */
-export type OidcClientMutationError = {
+export type GafaelfawrErrorInfo = {
   status: number;
   message: string;
   details?: unknown;
-};
+} & GafaelfawrErrorModelInfo;
+
+/** Error structure for OpenID Connect client mutation failures. */
+export type OidcClientMutationError = GafaelfawrErrorInfo;
 
 /**
- * Normalize a caught error into the `{ status, message, details }` shape the
+ * Error structure for GitHub project mutation failures, including
+ * provisioning a project from a template.
+ */
+export type GitHubProjectMutationError = GafaelfawrErrorInfo;
+
+/** Error structure for GitHub project template mutation failures. */
+export type GitHubProjectTemplateMutationError = GafaelfawrErrorInfo;
+
+/**
+ * Normalize a caught error into the {@link GafaelfawrErrorInfo} shape the
  * mutation hooks expose.
  *
  * A {@link GafaelfawrError} keeps its status (defaulting to 500 when the throw
- * site had none); anything else — a fetch `TypeError`, an abort — is reported
- * as status `0`, the sentinel these hooks already use for "never reached the
- * server".
+ * site had none), and its `errorType` and `loc` when it has them; anything
+ * else — a fetch `TypeError`, an abort — is reported as status `0`, the
+ * sentinel these hooks already use for "never reached the server".
  */
-export function toGafaelfawrErrorInfo(error: unknown): OidcClientMutationError {
+export function toGafaelfawrErrorInfo(error: unknown): GafaelfawrErrorInfo {
   if (error instanceof GafaelfawrError) {
     return {
       status: error.statusCode ?? 500,
       message: error.message,
       details: error.details,
+      ...(error.errorType !== undefined ? { errorType: error.errorType } : {}),
+      ...(error.loc !== undefined ? { loc: error.loc } : {}),
     };
   }
   return {

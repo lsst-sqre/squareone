@@ -10,7 +10,14 @@ import { z } from 'zod';
 // Enums
 // =============================================================================
 
-/** Token type enum matching Gafaelfawr's token types */
+/**
+ * Token type enum matching Gafaelfawr's token types.
+ *
+ * `github` tokens are minted by GitHub Actions token exchange for the bot
+ * user of a registered GitHub project, and carry that project's id in
+ * `github_project_id`. Code that handles every type should derive the list
+ * from {@link TokenTypeSchema}`.options` rather than spell it out.
+ */
 export const TokenTypeSchema = z.enum([
   'session',
   'user',
@@ -18,6 +25,7 @@ export const TokenTypeSchema = z.enum([
   'internal',
   'service',
   'oidc',
+  'github',
 ]);
 
 /** Token change action enum for history entries */
@@ -126,6 +134,11 @@ export const TokenInfoSchema = z.object({
   token_name: z.string().max(64).nullable().optional(),
   last_used: z.number().int().nullable().optional(),
   parent: z.string().length(22).nullable().optional(),
+  /**
+   * Id of the GitHub project that authorized the token. Only set for tokens
+   * of type `github`; Gafaelfawr leaves it out otherwise.
+   */
+  github_project_id: z.number().int().nullable().optional(),
 });
 
 /**
@@ -148,6 +161,11 @@ export const TokenChangeHistoryEntrySchema = z.object({
   old_expires: z.number().int().nullable().optional(),
   ip_address: z.string().nullable().optional(),
   event_time: z.number().int(),
+  /**
+   * Id of the GitHub project that authorized the token. Only set for tokens
+   * of type `github`; Gafaelfawr leaves it out otherwise.
+   */
+  github_project_id: z.number().int().nullable().optional(),
 });
 
 // =============================================================================
@@ -206,6 +224,258 @@ export const OIDCClientUpdateSchema = z.object({
   return_uri: z.string().min(1),
   description: z.string().min(1),
   notes: z.string().nullable().optional(),
+});
+
+// =============================================================================
+// GitHub Actions token exchange projects
+// =============================================================================
+
+/**
+ * A GitHub repository as `owner/name`, as Gafaelfawr validates it.
+ *
+ * The owner follows GitHub's account-name rules (alphanumerics and single
+ * interior hyphens); the name allows letters, digits, `.`, `_` and `-`.
+ */
+export const GITHUB_REPOSITORY_PATTERN =
+  /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*\/[a-zA-Z0-9._-]+$/;
+
+/** A bot username a GitHub project mints tokens for: `bot-gh-` plus a slug. */
+export const GITHUB_BOT_USERNAME_PATTERN =
+  /^bot-gh-[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$/;
+
+/**
+ * A registered GitHub project: a trust entry that lets a GitHub Actions
+ * workflow exchange its OIDC ID token for a short-lived Gafaelfawr token.
+ *
+ * From `GET /auth/api/v1/github/projects` (list), `GET .../projects/{id}`
+ * (detail), and the create and update responses.
+ *
+ * `max_lifetime` arrives as an ISO 8601 duration string (`PT1H`), while the
+ * create and update bodies send it as a number of seconds. `created` and
+ * `modified` are ISO 8601 date-time strings (Gafaelfawr's `UtcDatetime`),
+ * kept as strings like the OIDC client timestamps, unlike the epoch seconds
+ * on {@link TokenInfoSchema}.
+ *
+ * The response is validated for shape rather than re-checked against every
+ * pattern Gafaelfawr enforces on input: the server has already validated it.
+ */
+export const GitHubProjectSchema = z.object({
+  id: z.number().int(),
+  /** Template the project was provisioned from, or null if created directly */
+  template: z.string().min(1).max(64).nullable().optional(),
+  description: z.string().nullable().optional(),
+  /** Opaque `<source>:<identifier>` of whoever the project was created for */
+  requested_by: z.string().min(1).max(256).nullable().optional(),
+  /** Bot username minted tokens are issued to (`bot-gh-...`) */
+  username: z.string().min(1).max(64),
+  /** GitHub repository as `owner/name` */
+  repository: z.string().min(3).max(140),
+  /** GitHub's numeric repository id, pinned when the repository was set */
+  repository_id: z.number().int(),
+  /** GitHub's numeric id of the repository owner, pinned likewise */
+  repository_owner_id: z.number().int(),
+  /** Workflow file constraint; any workflow matches when unset */
+  workflow: z.string().min(1).nullable().optional(),
+  /** GitHub Actions environment constraint; any matches when unset */
+  environment: z.string().min(1).nullable().optional(),
+  /** Git ref constraint, exact or a prefix ending in `/`; any when unset */
+  ref: z.string().min(1).nullable().optional(),
+  /** Maximum scopes a minted token may carry (possibly none) */
+  scopes: z.array(z.string()),
+  /** Maximum lifetime of a minted token, as an ISO 8601 duration */
+  max_lifetime: z.iso.duration(),
+  uid: z.number().int().min(1).nullable().optional(),
+  gid: z.number().int().min(1).nullable().optional(),
+  groups: z.array(GroupSchema).nullable().optional(),
+  /** Disabled projects are kept but never match */
+  enabled: z.boolean(),
+  created: z.iso.datetime({ offset: true }),
+  created_by: z.string(),
+  modified: z.iso.datetime({ offset: true }),
+  modified_by: z.string(),
+});
+
+/**
+ * Fields for registering a GitHub project directly.
+ *
+ * Body of `POST /auth/api/v1/github/projects`. Only `repository` and `scopes`
+ * are required; an omitted `username` is derived as `bot-gh-<owner>-<repo>`,
+ * and an omitted `max_lifetime` defaults to one hour (or the configured cap,
+ * if shorter). `max_lifetime` is sent as a number of seconds.
+ */
+export const GitHubProjectCreateSchema = z.object({
+  repository: z.string().min(3).max(140).regex(GITHUB_REPOSITORY_PATTERN),
+  scopes: z.array(z.string()),
+  description: z.string().nullable().optional(),
+  requested_by: z.string().min(1).max(256).nullable().optional(),
+  username: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(GITHUB_BOT_USERNAME_PATTERN)
+    .nullable()
+    .optional(),
+  workflow: z.string().min(1).nullable().optional(),
+  environment: z.string().min(1).nullable().optional(),
+  ref: z.string().min(6).startsWith('refs/').nullable().optional(),
+  /** Maximum lifetime of a minted token, in seconds */
+  max_lifetime: z.number().int().min(1).nullable().optional(),
+  uid: z.number().int().min(1).nullable().optional(),
+  gid: z.number().int().min(1).nullable().optional(),
+  groups: z.array(GroupSchema).nullable().optional(),
+  enabled: z.boolean().optional(),
+});
+
+/**
+ * Changes to a GitHub project.
+ *
+ * Body of `PATCH /auth/api/v1/github/projects/{project_id}`. A real sparse
+ * PATCH, unlike the OIDC client update: fields left out are unchanged, and an
+ * optional field set to `null` is cleared. Setting `username` to `null` asks
+ * Gafaelfawr to derive it again from the (possibly new) repository.
+ * `max_lifetime` is sent as a number of seconds.
+ */
+export const GitHubProjectUpdateSchema = GitHubProjectCreateSchema.extend({
+  repository: GitHubProjectCreateSchema.shape.repository.nullable().optional(),
+  scopes: z.array(z.string()).nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+});
+
+// =============================================================================
+// GitHub Actions token exchange project templates
+// =============================================================================
+
+/**
+ * A project template name: a lowercase slug of at most 64 characters, used in
+ * URLs and by provisioners, and immutable once the template exists.
+ */
+export const GITHUB_PROJECT_TEMPLATE_NAME_PATTERN =
+  /^[a-z0-9](?:[a-z0-9]|-[a-z0-9])*$/;
+
+/**
+ * A GitHub owner (organization or user) name, as Gafaelfawr validates it in a
+ * template's owner list: alphanumerics and single interior hyphens, at most
+ * 39 characters.
+ */
+export const GITHUB_OWNER_PATTERN =
+  /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9])*$/;
+
+/**
+ * A GitHub owner with its pinned numeric id, as a template reports it.
+ *
+ * Gafaelfawr pins the id when the owner is added so the template keeps
+ * trusting the original account if the name is later reused.
+ */
+export const GitHubOwnerSchema = z.object({
+  /** Login of the owner, as GitHub reports it */
+  name: z.string(),
+  /** GitHub's numeric id of the owner */
+  id: z.number().int(),
+});
+
+/**
+ * A GitHub project template: the pre-approved shape a lower-privilege
+ * provisioner (such as Templatebot) creates projects from.
+ *
+ * From `GET /auth/api/v1/github/project-templates` (list),
+ * `GET .../project-templates/{name}` (detail), and the create and update
+ * responses. Templates are keyed by their immutable `name`.
+ *
+ * A template fixes every field of a project except the repository, its
+ * description and its requester, so it shares the project's constraint,
+ * scope, lifetime, identity and audit fields (with the same response rules:
+ * `max_lifetime` an ISO 8601 duration, timestamps ISO 8601 date-times). It
+ * adds the owners whose repositories may be provisioned from it, each with
+ * its pinned id, and an optional pattern on the repository name. Shape is
+ * checked, not the input patterns Gafaelfawr already enforced.
+ */
+export const GitHubProjectTemplateSchema = GitHubProjectSchema.pick({
+  description: true,
+  workflow: true,
+  environment: true,
+  ref: true,
+  scopes: true,
+  max_lifetime: true,
+  uid: true,
+  gid: true,
+  groups: true,
+  enabled: true,
+  created: true,
+  created_by: true,
+  modified: true,
+  modified_by: true,
+}).extend({
+  /** Identifier of the template, used in URLs; immutable */
+  name: z.string().min(1).max(64),
+  /** GitHub owners whose repositories may be provisioned, with pinned ids */
+  owners: z.array(GitHubOwnerSchema).min(1),
+  /**
+   * Regular expression the repository name (without its owner) must match in
+   * full, case-insensitively; any name is allowed when unset
+   */
+  repository_pattern: z.string().min(1).nullable().optional(),
+});
+
+/**
+ * Fields for creating a GitHub project template.
+ *
+ * Body of `POST /auth/api/v1/github/project-templates`. Only `name`, `owners`
+ * and `scopes` are required. Owners are sent as bare names (Gafaelfawr looks
+ * each up on GitHub and pins its id), unlike the `{ name, id }` objects a
+ * template reports. The constraint, scope, lifetime and identity fields
+ * follow the same rules as {@link GitHubProjectCreateSchema}, including
+ * `max_lifetime` as a number of seconds.
+ */
+export const GitHubProjectTemplateCreateSchema = GitHubProjectCreateSchema.pick(
+  {
+    description: true,
+    workflow: true,
+    environment: true,
+    ref: true,
+    scopes: true,
+    max_lifetime: true,
+    uid: true,
+    gid: true,
+    groups: true,
+    enabled: true,
+  }
+).extend({
+  name: z.string().min(1).max(64).regex(GITHUB_PROJECT_TEMPLATE_NAME_PATTERN),
+  owners: z.array(z.string().min(1).max(39).regex(GITHUB_OWNER_PATTERN)).min(1),
+  repository_pattern: z.string().min(1).nullable().optional(),
+});
+
+/**
+ * Changes to a GitHub project template.
+ *
+ * Body of `PATCH /auth/api/v1/github/project-templates/{name}`. A sparse
+ * PATCH like {@link GitHubProjectUpdateSchema}: fields left out are
+ * unchanged, and an optional field set to `null` is cleared. The name cannot
+ * be changed, so it is not a field. A new owner list must still name at least
+ * one owner. Changes apply only to projects provisioned afterwards.
+ */
+export const GitHubProjectTemplateUpdateSchema =
+  GitHubProjectTemplateCreateSchema.omit({ name: true }).extend({
+    owners: GitHubProjectTemplateCreateSchema.shape.owners
+      .nullable()
+      .optional(),
+    scopes: z.array(z.string()).nullable().optional(),
+    enabled: z.boolean().nullable().optional(),
+  });
+
+/**
+ * Request to provision a GitHub project from a template.
+ *
+ * Body of `POST /auth/api/v1/github/project-templates/{name}/projects`. Only
+ * the repository and the descriptive fields can be chosen: every other field
+ * comes from the template, and the bot username is always derived from the
+ * repository. The template's owner and repository-pattern rules are enforced
+ * by Gafaelfawr.
+ */
+export const GitHubProjectProvisionSchema = GitHubProjectCreateSchema.pick({
+  repository: true,
+  description: true,
+  requested_by: true,
 });
 
 // =============================================================================
@@ -303,6 +573,20 @@ export type TokenChangeHistoryEntry = z.infer<
 export type OIDCClient = z.infer<typeof OIDCClientSchema>;
 export type OIDCClientWithSecret = z.infer<typeof OIDCClientWithSecretSchema>;
 export type OIDCClientUpdate = z.infer<typeof OIDCClientUpdateSchema>;
+export type GitHubProject = z.infer<typeof GitHubProjectSchema>;
+export type GitHubProjectCreate = z.infer<typeof GitHubProjectCreateSchema>;
+export type GitHubProjectUpdate = z.infer<typeof GitHubProjectUpdateSchema>;
+export type GitHubOwner = z.infer<typeof GitHubOwnerSchema>;
+export type GitHubProjectTemplate = z.infer<typeof GitHubProjectTemplateSchema>;
+export type GitHubProjectTemplateCreate = z.infer<
+  typeof GitHubProjectTemplateCreateSchema
+>;
+export type GitHubProjectTemplateUpdate = z.infer<
+  typeof GitHubProjectTemplateUpdateSchema
+>;
+export type GitHubProjectProvision = z.infer<
+  typeof GitHubProjectProvisionSchema
+>;
 export type CreateTokenRequest = z.infer<typeof CreateTokenRequestSchema>;
 export type AdminTokenRequest = z.infer<typeof AdminTokenRequestSchema>;
 export type CreateTokenResponse = z.infer<typeof CreateTokenResponseSchema>;

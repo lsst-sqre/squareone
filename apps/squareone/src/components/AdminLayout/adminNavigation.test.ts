@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
 import type { AppConfigContextValue } from '../../hooks/useStaticConfig';
+import {
+  ADMIN_PAGE_IDS,
+  DEFAULT_ADMIN_PAGE_SCOPES,
+} from '../../lib/config/adminPageScopes';
 import { getAdminNavigation } from './adminNavigation';
 
 // Mock AppConfig configuration for testing
@@ -27,8 +31,21 @@ const ALL_ADMIN_SCOPES = [
   'exec:admin',
 ];
 
-/** The ungated Overview item that leads every admin user's sidebar. */
-const OVERVIEW = { href: '/admin', label: 'Overview' };
+/**
+ * The ungated Overview item that leads every admin user's sidebar. It is the
+ * section root, highlighted only on its own page.
+ */
+const OVERVIEW = { href: '/admin', label: 'Overview', exact: true };
+
+/**
+ * The GitHub projects item, gated on the `githubProjects` page scopes, with
+ * its one sub-page, the templates listing.
+ */
+const GITHUB_PROJECTS = {
+  href: '/admin/github-projects',
+  label: 'GitHub projects',
+  children: [{ href: '/admin/github-projects/templates', label: 'Templates' }],
+};
 
 /** The ungated Service discovery item that ends every admin user's sidebar. */
 const SERVICE_DISCOVERY = {
@@ -46,10 +63,21 @@ test('generates a single flat section with every admin item in order', () => {
       { href: '/admin/notifications', label: 'User notifications' },
       { href: '/admin/service-tokens', label: 'Service tokens' },
       { href: '/admin/oidc-clients', label: 'OIDC clients' },
+      GITHUB_PROJECTS,
       { href: '/admin/sentry', label: 'Sentry' },
       SERVICE_DISCOVERY,
     ],
   });
+});
+
+test('places GitHub projects immediately after OIDC clients', () => {
+  const hrefs = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)[0].items.map(
+    (item) => item.href
+  );
+
+  expect(hrefs.indexOf('/admin/github-projects')).toBe(
+    hrefs.indexOf('/admin/oidc-clients') + 1
+  );
 });
 
 test('places OIDC clients immediately after Service tokens', () => {
@@ -76,6 +104,17 @@ test('shows Overview, OIDC clients, and Service discovery for a user holding adm
   ]);
 });
 
+test('highlights Overview only on its own page', () => {
+  // Overview is not the parent of the admin pages beside it, so a page whose
+  // item the user cannot see must not highlight it.
+  const items = getAdminNavigation(baseConfig, ['admin:oidc'])[0].items;
+
+  expect(items[0]).toHaveProperty('exact', true);
+  expect(items.filter((item) => item.exact).map((item) => item.href)).toEqual([
+    '/admin',
+  ]);
+});
+
 test('keeps Overview first for every admin user', () => {
   const navigation = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES);
 
@@ -90,9 +129,13 @@ test('shows the ungated Overview to a user holding only one page scope', () => {
       (section) => section.items
     );
 
-    // Overview, the one page the scope reaches, and Service discovery.
+    // Overview, the pages the scope reaches (admin:token reaches two), and
+    // Service discovery.
+    const pagesReached = ADMIN_PAGE_IDS.filter((pageId) =>
+      DEFAULT_ADMIN_PAGE_SCOPES[pageId].includes(scope)
+    ).length;
     expect(items[0]).toEqual(OVERVIEW);
-    expect(items).toHaveLength(3);
+    expect(items).toHaveLength(pagesReached + 2);
   }
 });
 
@@ -151,7 +194,49 @@ test('function is pure - repeated calls return identical results', () => {
   );
 });
 
-test('shows Overview, Service tokens, and Service discovery for a user holding admin:token alone', () => {
+test('nests Templates beneath GitHub projects', () => {
+  const items = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)[0].items;
+  const githubProjects = items.find(
+    (item) => item.href === '/admin/github-projects'
+  );
+
+  expect(githubProjects?.children).toEqual([
+    { href: '/admin/github-projects/templates', label: 'Templates' },
+  ]);
+  // A sub-page, not a sidebar item of its own.
+  expect(items.map((item) => item.href)).not.toContain(
+    '/admin/github-projects/templates'
+  );
+});
+
+test('gives no other admin item sub-pages', () => {
+  const items = getAdminNavigation(baseConfig, ALL_ADMIN_SCOPES)[0].items;
+
+  expect(
+    items.filter((item) => item.children !== undefined).map((item) => item.href)
+  ).toEqual(['/admin/github-projects']);
+});
+
+test('gates Templates on the githubProjects page scopes along with its parent', () => {
+  // Templates has no page id of its own: it shows wherever GitHub projects
+  // does, and nowhere else.
+  const config: AppConfigContextValue = {
+    ...baseConfig,
+    adminPageScopes: { githubProjects: ['admin:github'] },
+  };
+
+  const withScope = getAdminNavigation(config, ['admin:github'])[0].items;
+  expect(withScope).toContainEqual(GITHUB_PROJECTS);
+
+  const withoutScope = getAdminNavigation(config, ['admin:token'])[0].items;
+  expect(JSON.stringify(withoutScope)).not.toContain(
+    '/admin/github-projects/templates'
+  );
+});
+
+test('shows Service tokens and GitHub projects to a user holding admin:token alone', () => {
+  // Both pages default to admin:token, the scope Gafaelfawr requires on the
+  // token API and on every /github/* admin route alike.
   const navigation = getAdminNavigation(baseConfig, ['admin:token']);
 
   expect(navigation).toEqual([
@@ -159,10 +244,50 @@ test('shows Overview, Service tokens, and Service discovery for a user holding a
       items: [
         OVERVIEW,
         { href: '/admin/service-tokens', label: 'Service tokens' },
+        GITHUB_PROJECTS,
         SERVICE_DISCOVERY,
       ],
     },
   ]);
+});
+
+test('gates GitHub projects on its own page scopes, not those of Service tokens', () => {
+  const config: AppConfigContextValue = {
+    ...baseConfig,
+    adminPageScopes: { githubProjects: ['admin:github'] },
+  };
+
+  const tokenOnly = getAdminNavigation(config, ['admin:token']).flatMap(
+    (section) => section.items
+  );
+  expect(tokenOnly).not.toContainEqual(GITHUB_PROJECTS);
+  expect(tokenOnly).toContainEqual({
+    href: '/admin/service-tokens',
+    label: 'Service tokens',
+  });
+
+  const githubOnly = getAdminNavigation(config, ['admin:github']).flatMap(
+    (section) => section.items
+  );
+  expect(githubOnly).toEqual([OVERVIEW, GITHUB_PROJECTS, SERVICE_DISCOVERY]);
+});
+
+test('hides GitHub projects in an environment that switches the page off', () => {
+  // An environment without GitHub Actions token exchange sets
+  // `githubProjects: []` rather than offering pages that only ever show the
+  // not-configured note.
+  const config: AppConfigContextValue = {
+    ...baseConfig,
+    adminPageScopes: { githubProjects: [] },
+  };
+
+  const items = getAdminNavigation(config, ALL_ADMIN_SCOPES).flatMap(
+    (section) => section.items
+  );
+
+  expect(items.map((item) => item.href)).not.toContain(
+    '/admin/github-projects'
+  );
 });
 
 test('shows Overview, User notifications, and Service discovery for a user holding admin:notifications alone', () => {
@@ -237,6 +362,7 @@ test('hides a page configured with an empty scope list', () => {
     '/admin/notifications',
     '/admin/service-tokens',
     '/admin/oidc-clients',
+    '/admin/github-projects',
     '/admin/discovery',
   ]);
 });

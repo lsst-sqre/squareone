@@ -4,26 +4,43 @@
  * These are used with useMutation to handle token creation and deletion.
  */
 import {
+  createGitHubProject,
+  createGitHubProjectTemplate,
   createOidcClient,
   createServiceToken,
   createToken,
+  deleteGitHubProject,
+  deleteGitHubProjectTemplate,
   deleteOidcClient,
   deleteToken,
+  provisionGitHubProject,
+  updateGitHubProject,
+  updateGitHubProjectTemplate,
   updateOidcClient,
 } from './client';
 import { gafaelfawrKeys } from './query-keys';
 import type {
   AdminTokenRequest,
   CreateTokenResponse,
+  GitHubProject,
+  GitHubProjectTemplate,
   OIDCClient,
   OIDCClientWithSecret,
 } from './schemas';
 import type {
+  CreateGitHubProjectTemplateVariables,
+  CreateGitHubProjectVariables,
   CreateOidcClientVariables,
   CreateServiceTokenVariables,
   CreateTokenVariables,
+  DeleteGitHubProjectTemplateVariables,
+  DeleteGitHubProjectVariables,
   DeleteOidcClientVariables,
   DeleteTokenVariables,
+  GitHubProjectProvisionResult,
+  ProvisionGitHubProjectVariables,
+  UpdateGitHubProjectTemplateVariables,
+  UpdateGitHubProjectVariables,
   UpdateOidcClientVariables,
 } from './types';
 
@@ -223,3 +240,302 @@ export const deleteOidcClientMutationConfig = {
     gafaelfawrKeys.oidcClient(baseUrl, clientId),
   ],
 };
+
+/**
+ * Mutation options for registering a GitHub project directly.
+ *
+ * On success the deployment's project listings (every filter combination) are
+ * invalidated, since the new project may belong in any of them, along with
+ * the new project's detail entry.
+ */
+export const createGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: CreateGitHubProjectVariables
+  ): Promise<GitHubProject> => {
+    const { request, csrfToken, baseUrl } = variables;
+    return createGitHubProject(request, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success, given the created project's id. */
+  getInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * Mutation options for changing a GitHub project (including disabling and
+ * enabling it).
+ *
+ * Invalidates every project listing and the project's detail entry, which is
+ * a sibling of the listing keys rather than a child. The same keys are
+ * invalidated when Gafaelfawr answers 404, which means the project is gone
+ * (or token exchange is not enabled): the refetches then drop it from the
+ * listings and show a detail page as not found.
+ */
+export const updateGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: UpdateGitHubProjectVariables
+  ): Promise<GitHubProject> => {
+    const { projectId, patch, csrfToken, baseUrl } = variables;
+    return updateGitHubProject(projectId, patch, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * A cached GitHub project listing (`gafaelfawrKeys.githubProjectsList`) with
+ * the project a successful update returned in place of its old entry, for
+ * `queryClient.setQueriesData` on {@link gafaelfawrKeys.githubProjects}.
+ *
+ * Returns `undefined`, which TanStack Query takes as "leave the query alone",
+ * when the data is not a listing or does not hold the project. As with
+ * {@link pruneGitHubProjectList}, apply it only with Gafaelfawr's response,
+ * and before invalidating: writing a query's data clears its invalidation. A
+ * filtered listing may briefly hold a project that no longer matches its
+ * filter, until the invalidation's refetch lands.
+ */
+export function replaceGitHubProjectInList(
+  data: unknown,
+  updated: GitHubProject
+): GitHubProject[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((project: GitHubProject) => project.id === updated.id)
+  ) {
+    return undefined;
+  }
+  return data.map((project: GitHubProject) =>
+    project.id === updated.id ? updated : project
+  );
+}
+
+/**
+ * Mutation options for deleting a GitHub project.
+ *
+ * The deleted project's detail entry is removed rather than invalidated (a
+ * refetch would only 404), and the listings are invalidated so they refetch.
+ * Pair it with {@link pruneGitHubProjectList} so the listings drop the
+ * project as soon as the delete succeeds.
+ */
+export const deleteGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: DeleteGitHubProjectVariables
+  ): Promise<void> => {
+    const { projectId, csrfToken, baseUrl } = variables;
+    return deleteGitHubProject(projectId, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+  ],
+
+  /** Query keys to drop from the cache on success. */
+  getRemoveKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+
+  /**
+   * Query keys to invalidate when Gafaelfawr answers 404: the listings and
+   * the project's detail entry. The project is gone (deleted elsewhere), or
+   * token exchange is not enabled, so the listings are refetched rather than
+   * pruned: the refetch drops the project or shows why there is none. The
+   * detail entry is invalidated rather than removed, so a detail page still
+   * showing the project refetches it into its not-found state.
+   */
+  getNotFoundInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * A cached GitHub project listing (`gafaelfawrKeys.githubProjectsList`)
+ * without the project a successful delete removed, for
+ * `queryClient.setQueriesData` on {@link gafaelfawrKeys.githubProjects}.
+ *
+ * Returns `undefined`, which TanStack Query takes as "leave the query alone",
+ * when the data is not a listing or does not hold the project, so an
+ * untouched listing keeps its data and error. Like
+ * {@link pruneAdminTokenListing}, apply it only once Gafaelfawr has confirmed
+ * the delete, and before invalidating: writing a query's data clears its
+ * invalidation.
+ */
+export function pruneGitHubProjectList(
+  data: unknown,
+  projectId: number
+): GitHubProject[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((project: GitHubProject) => project.id === projectId)
+  ) {
+    return undefined;
+  }
+  return data.filter((project: GitHubProject) => project.id !== projectId);
+}
+
+/**
+ * Mutation options for provisioning a GitHub project from a template.
+ *
+ * Resolves with the project and whether Gafaelfawr created it (201) or
+ * returned the one already provisioned for the repository (200). Either way
+ * the project listings and the project's detail entry are invalidated, as for
+ * any project mutation; templates are unchanged by provisioning.
+ */
+export const provisionGitHubProjectMutationConfig = {
+  mutationFn: async (
+    variables: ProvisionGitHubProjectVariables
+  ): Promise<GitHubProjectProvisionResult> => {
+    const { templateName, request, csrfToken, baseUrl } = variables;
+    return provisionGitHubProject(templateName, request, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success, given the project's id. */
+  getInvalidateKeys: (baseUrl: string, projectId: number) => [
+    gafaelfawrKeys.githubProjects(baseUrl),
+    gafaelfawrKeys.githubProject(baseUrl, projectId),
+  ],
+};
+
+/**
+ * Mutation options for creating a GitHub project template.
+ *
+ * On success the deployment's template listing and the new template's detail
+ * entry are invalidated.
+ */
+export const createGitHubProjectTemplateMutationConfig = {
+  mutationFn: async (
+    variables: CreateGitHubProjectTemplateVariables
+  ): Promise<GitHubProjectTemplate> => {
+    const { request, csrfToken, baseUrl } = variables;
+    return createGitHubProjectTemplate(request, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success, given the template's name. */
+  getInvalidateKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+};
+
+/**
+ * Mutation options for changing a GitHub project template (including
+ * disabling and enabling it).
+ *
+ * Invalidates the template listing and the template's detail entry. Projects
+ * already provisioned from the template are unaffected by the change, so the
+ * project queries are left alone. The same keys are invalidated when
+ * Gafaelfawr answers 404, which means the template is gone (or token exchange
+ * is not enabled): the refetches then drop it from the listing and show a
+ * detail page as not found.
+ */
+export const updateGitHubProjectTemplateMutationConfig = {
+  mutationFn: async (
+    variables: UpdateGitHubProjectTemplateVariables
+  ): Promise<GitHubProjectTemplate> => {
+    const { name, patch, csrfToken, baseUrl } = variables;
+    return updateGitHubProjectTemplate(name, patch, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+};
+
+/**
+ * A cached GitHub project template listing
+ * (`gafaelfawrKeys.githubProjectTemplates`) with the template a successful
+ * update returned in place of its old entry, for `queryClient.setQueriesData`.
+ *
+ * Returns `undefined` ("leave the query alone") when the data is not a
+ * listing or does not hold the template. As with
+ * {@link replaceGitHubProjectInList}, apply it only with Gafaelfawr's
+ * response, and before invalidating: writing a query's data clears its
+ * invalidation.
+ */
+export function replaceGitHubProjectTemplateInList(
+  data: unknown,
+  updated: GitHubProjectTemplate
+): GitHubProjectTemplate[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some(
+      (template: GitHubProjectTemplate) => template.name === updated.name
+    )
+  ) {
+    return undefined;
+  }
+  return data.map((template: GitHubProjectTemplate) =>
+    template.name === updated.name ? updated : template
+  );
+}
+
+/**
+ * Mutation options for deleting a GitHub project template.
+ *
+ * The deleted template's detail entry is removed rather than invalidated (a
+ * refetch would only 404), and the listing is invalidated so it refetches.
+ * Pair it with {@link pruneGitHubProjectTemplateList} so the listing drops
+ * the template as soon as the delete succeeds.
+ */
+export const deleteGitHubProjectTemplateMutationConfig = {
+  mutationFn: async (
+    variables: DeleteGitHubProjectTemplateVariables
+  ): Promise<void> => {
+    const { name, csrfToken, baseUrl } = variables;
+    return deleteGitHubProjectTemplate(name, csrfToken, baseUrl);
+  },
+
+  /** Query keys to invalidate on success. */
+  getInvalidateKeys: (baseUrl: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+  ],
+
+  /** Query keys to drop from the cache on success. */
+  getRemoveKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+
+  /**
+   * Query keys to invalidate when Gafaelfawr answers 404: the listing and the
+   * template's detail entry, refetched rather than pruned or removed, as for
+   * {@link deleteGitHubProjectMutationConfig}'s.
+   */
+  getNotFoundInvalidateKeys: (baseUrl: string, name: string) => [
+    gafaelfawrKeys.githubProjectTemplates(baseUrl),
+    gafaelfawrKeys.githubProjectTemplate(baseUrl, name),
+  ],
+};
+
+/**
+ * A cached GitHub project template listing
+ * (`gafaelfawrKeys.githubProjectTemplates`) without the template a successful
+ * delete removed, for `queryClient.setQueriesData`.
+ *
+ * Returns `undefined` ("leave the query alone") when the data is not a
+ * listing or does not hold the template. As with
+ * {@link pruneGitHubProjectList}, apply it only once Gafaelfawr has confirmed
+ * the delete, and before invalidating.
+ */
+export function pruneGitHubProjectTemplateList(
+  data: unknown,
+  name: string
+): GitHubProjectTemplate[] | undefined {
+  if (
+    !Array.isArray(data) ||
+    !data.some((template: GitHubProjectTemplate) => template.name === name)
+  ) {
+    return undefined;
+  }
+  return data.filter(
+    (template: GitHubProjectTemplate) => template.name !== name
+  );
+}

@@ -1,0 +1,40 @@
+/* GitHubProjectTemplateSummary: what a template applies to a project
+ * provisioned from it */
+
+/* Framed like the form's constraint group, which it stands in for. */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-sm-fixed);
+  padding: var(--sqo-space-sm-fixed);
+  border: 1px solid var(--rsd-color-gray-300, #d1d5db);
+  border-radius: var(--sqo-border-radius-1);
+}
+
+.heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.description {
+  margin: 0;
+}
+
+.hint {
+  margin: 0;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.muted {
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.scopeList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sqo-space-xxxs);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { expect, test } from 'vitest';
 import type { NavSection } from './SidebarLayout';
@@ -72,6 +73,86 @@ test('displays navigation items', () => {
   expect(screen.getByText('Security')).toBeInTheDocument();
   expect(screen.getByText('Access Tokens')).toBeInTheDocument();
   expect(screen.getByText('Privacy')).toBeInTheDocument();
+});
+
+test('shows an item’s children in the mobile menu while inside the item’s section', async () => {
+  const user = userEvent.setup();
+  const sections: NavSection[] = [
+    {
+      items: [
+        { href: '/admin', label: 'Overview', exact: true },
+        {
+          href: '/admin/github-projects',
+          label: 'GitHub projects',
+          children: [
+            { href: '/admin/github-projects/templates', label: 'Templates' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  render(
+    <SidebarLayout
+      sidebarTitle="Admin"
+      navSections={sections}
+      currentPath="/admin/github-projects/templates/technote"
+    >
+      <div>Main Content</div>
+    </SidebarLayout>
+  );
+
+  const toggle = screen.getByRole('button', { name: /navigation menu/i });
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  const menu = screen.getByTestId('sidebar-container');
+  expect(within(menu).getByRole('link', { name: 'Templates' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  );
+  expect(
+    within(menu).getByRole('link', { name: 'GitHub projects' })
+  ).not.toHaveAttribute('aria-current');
+});
+
+test('hides an item’s children in the mobile menu outside the item’s section', async () => {
+  const user = userEvent.setup();
+  const sections: NavSection[] = [
+    {
+      items: [
+        { href: '/admin', label: 'Overview', exact: true },
+        {
+          href: '/admin/github-projects',
+          label: 'GitHub projects',
+          children: [
+            { href: '/admin/github-projects/templates', label: 'Templates' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  render(
+    <SidebarLayout
+      sidebarTitle="Admin"
+      navSections={sections}
+      currentPath="/admin"
+    >
+      <div>Main Content</div>
+    </SidebarLayout>
+  );
+
+  await user.click(screen.getByRole('button', { name: /navigation menu/i }));
+
+  const menu = screen.getByTestId('sidebar-container');
+  expect(
+    within(menu).queryByRole('link', { name: 'Templates' })
+  ).not.toBeInTheDocument();
+  expect(within(menu).getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
 });
 
 test('displays mobile menu toggle', () => {
