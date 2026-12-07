@@ -20,3 +20,4 @@ The service-tokens admin page now lists the service tokens of every bot user, fr
 - The list is fetched in the browser only, because `/admin` is served behind a `GafaelfawrIngress`.
 - The `/admin/service-tokens/search` page is removed, with no redirect from its old `?q=` URLs.
 - On `/settings/tokens` and `/settings/sessions` too, a deleted token now leaves the list, and its confirmation closes, as soon as Gafaelfawr confirms the delete, rather than once the list has been refreshed, and `/settings/tokens` no longer shows a token deleted from its details page while the list refreshes.
+- The list still shows service tokens only, so the `github` tokens that GitHub Actions token exchange mints do not appear in it.

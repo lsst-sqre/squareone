@@ -15,3 +15,4 @@ The mock behaves like Gafaelfawr's handler:
 - It sorts by `sort` (`created`, the default, or `username`) and `order` (`desc`, the default, or `asc`). Ties are broken as in Gafaelfawr: by creation time and then token key, or by username (compared by code point), creation time, and token key.
 - It pages with `limit` and `cursor`, using Gafaelfawr's cursor format. `Link` (`first`, plus `next` and `prev` when they exist) and `X-Total-Count` are sent only when a `limit` or `cursor` is given. A cursor used with a different sort field or order than the one that produced it answers 422 with error type `invalid_cursor`.
 - Like Gafaelfawr, it leaves unset fields out of each token instead of sending them as `null`.
+- The dev token store's `github` token, owned by `bot-gh-lsst-sqre-sqr-062`, is listed for `?token_type=github` and left out of a `?token_type=service` listing.

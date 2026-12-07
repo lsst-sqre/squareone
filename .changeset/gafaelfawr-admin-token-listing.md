@@ -17,3 +17,4 @@ The client now supports `GET /auth/api/v1/tokens`, the admin token listing added
 - Creating a service token now refreshes the admin listings too: `createServiceTokenMutationConfig.getInvalidateKeys()` also returns `gafaelfawrKeys.adminTokens()`, so after a successful `useCreateServiceToken` creation every admin token listing refetches and the new token appears in it. A failed creation leaves the listings alone.
 - New types: `AdminTokenFilters`, `AdminTokenListPage`, `TokenSort`, `SortOrder`, and `UseAdminTokensReturn`.
 - New mock data: `mockServiceTokens`, service tokens for several bot users, including `bot-mobu` and `bot-mobu-tap`.
+- A listing that holds a `github` token parses, and the token keeps its `github_project_id`.
