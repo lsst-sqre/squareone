@@ -1,5 +1,11 @@
 # squareone
 
+## 0.44.1
+
+### Patch Changes
+
+- [#896](https://github.com/lsst-sqre/squareone/pull/896) [`1759f80`](https://github.com/lsst-sqre/squareone/commit/1759f80a047693ffb50f895df534599eca75294a) Thanks [@jonathansick](https://github.com/jonathansick)! - Rename the `dp2` dataset to "Data Preview 2" (was "Early Data Preview 2") on the `/docs` and `/api-aspect` pages. The name appears on the dataset card from `<DatasetDocsCards>` on `/docs` and on the dataset heading on `/api-aspect`. The dataset description shown alongside it comes from Repertoire service discovery, which is configured in Phalanx.
+
 ## 0.44.0
 
 ### Minor Changes
