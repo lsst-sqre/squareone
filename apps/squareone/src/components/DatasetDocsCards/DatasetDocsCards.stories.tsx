@@ -64,7 +64,7 @@ export default meta;
 type Story = StoryObj<typeof DatasetDocsCards>;
 
 // Rendered from mock discovery: one card per dataset, newest release first
-// (Early Data Preview 2 ahead of Data Preview 1) with Prompt Products Preview
+// (Data Preview 2 ahead of Data Preview 1) with Prompt Products Preview
 // pinned second. The prompt dataset has no docs_url, so its card renders
 // unlinked while the others link to their docs sites.
 export const FromMockDiscovery: Story = {
@@ -84,7 +84,7 @@ export const FromMockDiscovery: Story = {
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
     ).toEqual([
-      'Early Data Preview 2',
+      'Data Preview 2',
       'Prompt Products Preview',
       'Data Preview 1',
       'Data Preview 0.3',
@@ -93,8 +93,8 @@ export const FromMockDiscovery: Story = {
 
     // Cards carry the discovery descriptions.
     await expect(
-      within(getCard(canvasElement, 'Early Data Preview 2')).getByText(
-        /Data Preview 2 \(Early\) contains catalog products/
+      within(getCard(canvasElement, 'Data Preview 2')).getByText(
+        /Data Preview 2 contains catalog products/
       )
     ).toBeInTheDocument();
     await expect(
@@ -105,7 +105,7 @@ export const FromMockDiscovery: Story = {
 
     // A card with a docs_url links to it; the prompt card is unlinked.
     await expect(
-      getCard(canvasElement, 'Early Data Preview 2').closest('a')
+      getCard(canvasElement, 'Data Preview 2').closest('a')
     ).toHaveAttribute('href', 'https://dp2.lsst.io');
     await expect(
       getCard(canvasElement, 'Data Preview 1').closest('a')

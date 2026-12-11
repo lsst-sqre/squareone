@@ -129,7 +129,7 @@ export const FromMockDiscovery: Story = {
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
     ).toEqual([
-      'Early Data Preview 2',
+      'Data Preview 2',
       'Prompt Products Preview',
       'Data Preview 1',
       'Data Preview 0.3',
@@ -140,7 +140,7 @@ export const FromMockDiscovery: Story = {
     // the end of the description.
     await expect(
       canvas.getByRole('link', {
-        name: 'Read the Early Data Preview 2 documentation',
+        name: 'Read the Data Preview 2 documentation',
       })
     ).toHaveAttribute('href', 'https://dp2.lsst.io');
     await expect(
@@ -227,7 +227,7 @@ export const FromMockDiscovery: Story = {
     // TAP shares one generic label across datasets, so each row's token link
     // and copy button name its dataset to stay distinct out of context.
     for (const dataset of [
-      'Early Data Preview 2',
+      'Data Preview 2',
       'Data Preview 1',
       'Data Preview 0.2',
     ]) {

@@ -51,7 +51,7 @@ describe('resolveDatasetDocs', () => {
       datasets: [
         {
           datasetKey: 'dp2',
-          displayName: 'Early Data Preview 2',
+          displayName: 'Data Preview 2',
           description: datasets.dp2.description,
           docsUrl: 'https://dp2.lsst.io',
         },

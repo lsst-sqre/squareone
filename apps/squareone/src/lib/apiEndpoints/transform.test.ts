@@ -105,7 +105,7 @@ describe('serviceDiscoveryToApiEndpointGroups', () => {
     } as ServiceDiscovery;
 
     const [group] = serviceDiscoveryToApiEndpointGroups(discovery);
-    expect(group.displayName).toBe('Early Data Preview 2');
+    expect(group.displayName).toBe('Data Preview 2');
   });
 
   test('labels the prompt alerts service with its discovery title and docs link', () => {
@@ -860,7 +860,7 @@ describe('serviceDiscoveryToDatasetSummaries', () => {
     expect(serviceDiscoveryToDatasetSummaries(mockDiscovery)).toEqual([
       {
         datasetKey: 'dp2',
-        displayName: 'Early Data Preview 2',
+        displayName: 'Data Preview 2',
         description: datasets.dp2.description,
         docsUrl: 'https://dp2.lsst.io',
       },
