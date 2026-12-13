@@ -16,8 +16,15 @@ describe('ADMIN_PAGE_IDS', () => {
       'notifications',
       'serviceTokens',
       'oidcClients',
+      'githubProjects',
       'sentry',
     ]);
+  });
+
+  test('gates the GitHub projects pages on admin:token by default', () => {
+    // Every /auth/api/v1/github/* admin route requires admin:token, so the
+    // out-of-the-box mapping offers the pages to the holders of that scope.
+    expect(DEFAULT_ADMIN_PAGE_SCOPES.githubProjects).toEqual(['admin:token']);
   });
 
   test('every page id has a baked-in default scope list', () => {
@@ -33,6 +40,7 @@ describe('resolveAdminPageScopes', () => {
       notifications: ['admin:notifications'],
       serviceTokens: ['admin:token'],
       oidcClients: ['admin:oidc'],
+      githubProjects: ['admin:token'],
       sentry: ['exec:admin'],
     });
   });
@@ -122,6 +130,7 @@ describe('hasAnyAdminAccess', () => {
         notifications: [],
         serviceTokens: [],
         oidcClients: [],
+        githubProjects: [],
         sentry: [],
       },
     };
@@ -169,6 +178,7 @@ describe('getRequiredAdminScopes', () => {
         notifications: [],
         serviceTokens: [],
         oidcClients: [],
+        githubProjects: [],
         sentry: [],
       },
     };

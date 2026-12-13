@@ -1,8 +1,11 @@
-import type { TokenInfo } from '@lsst-sqre/gafaelfawr-client';
+import { mockGitHubTokens, type TokenInfo } from '@lsst-sqre/gafaelfawr-client';
 import type { BadgeColor } from '@lsst-sqre/squared';
 import { Badge, Button } from '@lsst-sqre/squared';
 import Link from 'next/link';
 import { useState } from 'react';
+import { expect, within } from 'storybook/test';
+import { githubProjectPath } from '../../lib/githubProjects/paths';
+import { formatTokenType } from '../../lib/tokens/tokenType';
 import DeleteTokenModal from '../AccessTokensView/DeleteTokenModal';
 import TokenDate from '../TokenDate';
 import {
@@ -174,7 +177,23 @@ function TokenDetailsViewWrapper({
           {token.token_type && token.token_type !== 'user' && (
             <div className={styles.metadataRow}>
               <dt className={styles.metadataLabel}>Type</dt>
-              <dd className={styles.metadataValue}>{token.token_type}</dd>
+              <dd className={styles.metadataValue}>
+                {formatTokenType(token.token_type)}
+              </dd>
+            </div>
+          )}
+
+          {token.github_project_id != null && (
+            <div className={styles.metadataRow}>
+              <dt className={styles.metadataLabel}>GitHub project</dt>
+              <dd className={styles.metadataValue}>
+                <Link
+                  href={githubProjectPath(token.github_project_id)}
+                  className={styles.link}
+                >
+                  {`Project ${token.github_project_id}`}
+                </Link>
+              </dd>
             </div>
           )}
 
@@ -279,6 +298,33 @@ export const SessionToken = {
       tokenKey={mockSessionToken.token}
     />
   ),
+};
+
+const [mockGitHubToken] = mockGitHubTokens;
+
+/**
+ * A token minted by GitHub Actions token exchange for a GitHub project's bot
+ * user: its type reads "GitHub" and it links to the project's admin page.
+ */
+export const GitHubToken = {
+  render: () => (
+    <TokenDetailsViewWrapper
+      token={mockGitHubToken}
+      tokenKey={mockGitHubToken.token}
+    />
+  ),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('GitHub')).toBeInTheDocument();
+    await expect(
+      canvas.getByRole('link', {
+        name: `Project ${mockGitHubToken.github_project_id}`,
+      })
+    ).toHaveAttribute(
+      'href',
+      githubProjectPath(mockGitHubToken.github_project_id ?? 0)
+    );
+  },
 };
 
 export const ExpiredToken = {

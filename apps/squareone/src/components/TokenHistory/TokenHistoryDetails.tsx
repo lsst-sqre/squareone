@@ -2,6 +2,7 @@ import type { TokenChangeHistoryEntry } from '@lsst-sqre/gafaelfawr-client';
 import Link from 'next/link';
 import React from 'react';
 
+import { githubProjectPath } from '../../lib/githubProjects/paths';
 import { formatExpirationTimestamp } from '../TokenDate/formatters';
 import styles from './TokenHistoryDetails.module.css';
 import { TokenScopeBadge } from './TokenScopeBadge';
@@ -92,6 +93,21 @@ export function TokenHistoryDetails({
                 className={styles.link}
               >
                 {entry.parent}
+              </Link>
+            </dd>
+          </>
+        )}
+
+        {/* GitHub project that authorized a github token (only if present) */}
+        {entry.github_project_id != null && (
+          <>
+            <dt className={styles.label}>GitHub project</dt>
+            <dd className={styles.value}>
+              <Link
+                href={githubProjectPath(entry.github_project_id)}
+                className={styles.textLink}
+              >
+                {`Project ${entry.github_project_id}`}
               </Link>
             </dd>
           </>

@@ -7,19 +7,57 @@
 // keyed by username so switching personas from the `/dev` panel yields that
 // persona's own tokens, seeded lazily on first access.
 //
+// The store also holds a `github` token minted by GitHub Actions token
+// exchange, seeded on first use of the store. It is owned by the bot user of
+// a project the dev GitHub projects store seeds, so that type shows up among
+// that bot user's tokens and in its change history in dev.
+//
 // It is colocated with the rest of the dev tooling so it never reaches the
 // production build.
 
-import type {
-  CreateTokenRequest,
-  TokenInfo,
+import {
+  type CreateTokenRequest,
+  mockGitHubTokens,
+  type TokenInfo,
 } from '@lsst-sqre/gafaelfawr-client';
 
 /** Per-username token collections, seeded lazily on first access. */
 const tokensByUser = new Map<string, TokenInfo[]>();
 
+/** Whether the bot users' github tokens have been seeded into the store. */
+let botTokensSeeded = false;
+
 /** Monotonic counter for deterministic, collision-free keys within a session. */
 let counter = 0;
+
+/**
+ * Build the tokens GitHub Actions token exchange has minted: the client's
+ * {@link mockGitHubTokens}, each owned by the bot user of a project the dev
+ * GitHub projects store seeds and carrying that project's id, so the `github`
+ * token type and its project link show up in `pnpm dev`.
+ */
+function seedGitHubTokens(): TokenInfo[] {
+  return mockGitHubTokens.map((token) => ({
+    ...token,
+    scopes: [...token.scopes],
+  }));
+}
+
+/** Seed the bot users' github tokens into the store, once. */
+function ensureBotTokensSeeded(): void {
+  if (botTokensSeeded) {
+    return;
+  }
+  botTokensSeeded = true;
+  for (const token of seedGitHubTokens()) {
+    const tokens = tokensByUser.get(token.username);
+    if (tokens) {
+      tokens.push(token);
+    } else {
+      tokensByUser.set(token.username, [token]);
+    }
+  }
+}
 
 /** Characters used to pad generated 22-character token keys. */
 const KEY_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -87,6 +125,7 @@ function seedTokens(username: string): TokenInfo[] {
 
 /** Return (seeding if needed) the token collection for a username. */
 function collection(username: string): TokenInfo[] {
+  ensureBotTokensSeeded();
   let tokens = tokensByUser.get(username);
   if (!tokens) {
     tokens = seedTokens(username);
@@ -164,5 +203,6 @@ export function deleteDevUserToken(username: string, key: string): boolean {
 /** Reset all stored tokens to the unseeded state. Primarily for tests. */
 export function resetDevUserTokens(): void {
   tokensByUser.clear();
+  botTokensSeeded = false;
   counter = 0;
 }

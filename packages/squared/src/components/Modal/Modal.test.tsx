@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import Modal from './Modal';
 
@@ -233,6 +234,44 @@ describe('Modal', () => {
       await user.keyboard('{Escape}');
 
       expect(handleOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('lets onCloseAutoFocus place focus once the dialog has closed', async () => {
+      // Without a Dialog.Trigger, Radix has nothing to return focus to, so the
+      // caller says where it goes.
+      function Harness() {
+        const [open, setOpen] = React.useState(true);
+        const returnRef = React.useRef<HTMLButtonElement>(null);
+        return (
+          <>
+            <button type="button" ref={returnRef}>
+              Return here
+            </button>
+            <Modal
+              open={open}
+              onOpenChange={setOpen}
+              title="Test Modal"
+              description="Test description"
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                returnRef.current?.focus();
+              }}
+            >
+              <p>Content</p>
+            </Modal>
+          </>
+        );
+      }
+      const user = userEvent.setup();
+      render(<Harness />);
+
+      await user.keyboard('{Escape}');
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Return here' })
+        ).toHaveFocus()
+      );
     });
 
     it('supports overlay interaction for closing', async () => {

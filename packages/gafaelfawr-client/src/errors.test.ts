@@ -38,6 +38,23 @@ describe('GafaelfawrError', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).toBeInstanceOf(GafaelfawrError);
   });
+
+  it('carries the ErrorModel error type and location when given', () => {
+    const error = new GafaelfawrError(
+      'Repository lsst-sqre/nope not found on GitHub',
+      422,
+      undefined,
+      { errorType: 'unknown_repository', loc: ['body', 'repository'] }
+    );
+    expect(error.errorType).toBe('unknown_repository');
+    expect(error.loc).toEqual(['body', 'repository']);
+  });
+
+  it('leaves the error type and location unset by default', () => {
+    const error = new GafaelfawrError('Not found', 404);
+    expect(error.errorType).toBeUndefined();
+    expect(error.loc).toBeUndefined();
+  });
 });
 
 describe('formatValidationError', () => {
@@ -171,6 +188,28 @@ describe('toGafaelfawrErrorInfo', () => {
       message: 'Permission denied',
       details: { detail: 'nope' },
     });
+  });
+
+  it('passes the ErrorModel error type and location through', () => {
+    const info = toGafaelfawrErrorInfo(
+      new GafaelfawrError('Overlaps project 3', 409, undefined, {
+        errorType: 'github_project_overlap',
+        loc: null,
+      })
+    );
+    expect(info).toStrictEqual({
+      status: 409,
+      message: 'Overlaps project 3',
+      details: undefined,
+      errorType: 'github_project_overlap',
+      loc: null,
+    });
+  });
+
+  it('adds no error type or location keys when the error has none', () => {
+    const info = toGafaelfawrErrorInfo(new GafaelfawrError('Boom', 500));
+    expect(info).not.toHaveProperty('errorType');
+    expect(info).not.toHaveProperty('loc');
   });
 
   it('defaults a status-less GafaelfawrError to 500', () => {

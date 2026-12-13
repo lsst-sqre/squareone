@@ -182,6 +182,78 @@ describe('Button', () => {
     });
   });
 
+  describe('focusableWhenLoading', () => {
+    it('stays focusable while loading, marked aria-disabled and busy', () => {
+      const { container } = render(
+        <Button loading focusableWhenLoading>
+          Load more
+        </Button>
+      );
+      const button = screen.getByRole('button');
+
+      // Not natively disabled, which would drop keyboard focus from it.
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(container.querySelector('.spinner')).toBeInTheDocument();
+      // It looks as a natively disabled loading button does.
+      expect(button).toHaveClass('loading');
+      expect(button).toHaveClass('disabled');
+
+      button.focus();
+      expect(button).toHaveFocus();
+    });
+
+    it('ignores activation while loading, including form submission', () => {
+      const handleClick = vi.fn();
+      const handleSubmit = vi.fn((event: { preventDefault: () => void }) =>
+        event.preventDefault()
+      );
+      render(
+        <form onSubmit={handleSubmit}>
+          <Button
+            type="submit"
+            loading
+            focusableWhenLoading
+            onClick={handleClick}
+          >
+            Save
+          </Button>
+        </form>
+      );
+
+      fireEvent.click(screen.getByRole('button'));
+
+      expect(handleClick).not.toHaveBeenCalled();
+      expect(handleSubmit).not.toHaveBeenCalled();
+    });
+
+    it('is an ordinary button when not loading', () => {
+      const handleClick = vi.fn();
+      render(
+        <Button focusableWhenLoading onClick={handleClick}>
+          Load more
+        </Button>
+      );
+      const button = screen.getByRole('button');
+
+      expect(button).not.toHaveAttribute('aria-disabled');
+      expect(button).not.toHaveClass('disabled');
+      fireEvent.click(button);
+      expect(handleClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('is still natively disabled when disabled is set', () => {
+      render(
+        <Button loading focusableWhenLoading disabled>
+          Load more
+        </Button>
+      );
+
+      expect(screen.getByRole('button')).toBeDisabled();
+    });
+  });
+
   describe('Event handlers', () => {
     it('calls onClick handler when clicked', () => {
       const handleClick = vi.fn();

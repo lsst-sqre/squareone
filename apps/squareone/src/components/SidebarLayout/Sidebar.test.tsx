@@ -89,6 +89,32 @@ test('only marks one item as active', () => {
   expect(activeLinks).toHaveLength(1);
 });
 
+test('highlights only the longest prefix match across sections', () => {
+  const sections: NavSection[] = [
+    { items: [{ href: '/settings', label: 'Account' }] },
+    {
+      label: 'Security',
+      items: [{ href: '/settings/tokens', label: 'Access Tokens' }],
+    },
+  ];
+
+  render(
+    <Sidebar
+      {...defaultProps}
+      navSections={sections}
+      currentPath="/settings/tokens/new"
+    />
+  );
+
+  expect(screen.getByRole('link', { name: 'Access Tokens' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  );
+  expect(screen.getByRole('link', { name: 'Account' })).not.toHaveAttribute(
+    'aria-current'
+  );
+});
+
 test('handles empty navigation sections', () => {
   render(<Sidebar {...defaultProps} navSections={[]} />);
 

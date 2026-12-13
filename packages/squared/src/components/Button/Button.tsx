@@ -18,11 +18,24 @@ type PolymorphicButtonProps<T extends React.ElementType = 'button'> = {
   trailingIcon?: LucideIcon;
   size?: ButtonSize;
   loading?: boolean;
+  /**
+   * Keep the button focusable while `loading`, for a control that stays where
+   * it is while its action runs (a "Load more" button, say). By default a
+   * loading button is natively `disabled`, which drops keyboard focus from it.
+   * With this opt-in it is instead marked `aria-disabled` (and `aria-busy`),
+   * looks the same, and ignores activation until `loading` clears. Native
+   * `disabled` still applies when `disabled` is set.
+   */
+  focusableWhenLoading?: boolean;
   children: React.ReactNode;
 } & React.ComponentPropsWithoutRef<T>;
 
 export type ButtonProps<T extends React.ElementType = 'button'> =
   PolymorphicButtonProps<T>;
+
+function preventActivation(event: React.MouseEvent) {
+  event.preventDefault();
+}
 
 const Button = forwardRef<any, ButtonProps<any>>(
   (
@@ -36,13 +49,19 @@ const Button = forwardRef<any, ButtonProps<any>>(
       trailingIcon,
       size = 'md',
       loading = false,
+      focusableWhenLoading = false,
       disabled = false,
       children,
       className,
+      onClick,
       ...props
     },
     ref
   ) => {
+    // A loading button that keeps its focus: unusable, but not natively
+    // disabled.
+    const inert = loading && focusableWhenLoading && !disabled;
+
     // Resolve appearance and tone from variant if provided
     let finalAppearance = appearance;
     let finalTone = tone;
@@ -75,7 +94,7 @@ const Button = forwardRef<any, ButtonProps<any>>(
       styles[size],
       block && styles.block,
       loading && styles.loading,
-      disabled && styles.disabled,
+      (disabled || inert) && styles.disabled,
       className,
     ]
       .filter(Boolean)
@@ -143,9 +162,13 @@ const Button = forwardRef<any, ButtonProps<any>>(
       <Component
         ref={ref}
         className={classNames}
-        disabled={disabled || loading}
+        disabled={disabled || (loading && !inert)}
         aria-busy={loading}
         {...props}
+        aria-disabled={inert || props['aria-disabled']}
+        // An inert button still receives clicks (and Enter / Space), so drop
+        // them, and the form submission or navigation they would trigger.
+        onClick={inert ? preventActivation : onClick}
       >
         {buttonContent}
       </Component>

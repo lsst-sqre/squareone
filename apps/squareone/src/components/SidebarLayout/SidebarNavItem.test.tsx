@@ -48,6 +48,20 @@ test('sets aria-current when active', () => {
   expect(link).toHaveAttribute('aria-current', 'page');
 });
 
+test('sets aria-current="true" when active as an ancestor of the current page', () => {
+  render(<SidebarNavItem {...defaultProps} isActive={true} isAncestor />);
+
+  const link = screen.getByRole('link');
+  expect(link).toHaveAttribute('aria-current', 'true');
+});
+
+test('does not set aria-current for an inactive ancestor', () => {
+  render(<SidebarNavItem {...defaultProps} isActive={false} isAncestor />);
+
+  const link = screen.getByRole('link');
+  expect(link).not.toHaveAttribute('aria-current');
+});
+
 test('does not set aria-current when inactive', () => {
   render(<SidebarNavItem {...defaultProps} isActive={false} />);
 

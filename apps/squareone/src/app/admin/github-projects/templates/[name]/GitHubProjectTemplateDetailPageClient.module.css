@@ -1,0 +1,119 @@
+/* GitHubProjectTemplateDetailPageClient: metadata, edit, status and delete
+ * for one GitHub project template */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-md, 16px);
+  max-width: 800px;
+}
+
+.backLink {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.heading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata {
+  margin: 0;
+  align-items: baseline;
+}
+
+/* Owner names can run long; let them wrap inside the value column rather
+ * than widening the page. */
+.metadata dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* One owner per line, each with the GitHub id Gafaelfawr pinned. */
+.owners {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.muted {
+  color: var(--rsd-component-text-secondary-color);
+}
+
+/* The "Provision a project" button, and why it is unavailable when it is. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sqo-space-xs) var(--sqo-space-sm);
+}
+
+.toolbar p {
+  margin: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-sm, 12px);
+  align-items: flex-start;
+  padding-top: var(--sqo-space-md, 16px);
+  border-top: 1px solid var(--rsd-component-divider-color);
+}
+
+.section h2 {
+  margin: 0;
+}
+
+.section p {
+  margin: 0;
+}
+
+/* The form and the notes above it take the section's full width, unlike the
+ * section's buttons. */
+.sectionWide {
+  align-self: stretch;
+}
+
+/* Focusable from script, so focus has somewhere to go when a save remounts
+ * the form under it; no ring, since nothing here is interactive. */
+.savedNote:focus {
+  outline: none;
+}
+
+/* A failed refresh of login info, as wide as the form beneath it; its
+ * paragraphs keep apart, unlike the section's own. */
+.loginRefreshFailure {
+  align-self: stretch;
+}
+
+.loginRefreshFailure p + p {
+  margin-top: var(--sqo-space-xs);
+}
+
+/* Below a note's text, clear of its floated type badge. */
+.noteActions {
+  clear: both;
+  margin-top: var(--sqo-space-xs);
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sqo-space-xs);
+  padding: var(--sqo-space-xl);
+  text-align: center;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.errorDetail {
+  font-size: 0.875rem;
+  color: var(--rsd-component-text-secondary-color);
+}
+
+.errorHeading {
+  margin-top: 0;
+}

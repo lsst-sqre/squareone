@@ -59,6 +59,7 @@ const SelectRoot = forwardRef<HTMLButtonElement, SelectProps>(
       fullWidth,
       children,
       className,
+      id,
       ...props
     },
     ref
@@ -87,6 +88,9 @@ const SelectRoot = forwardRef<HTMLButtonElement, SelectProps>(
         <SelectPrimitive.Root {...props}>
           <SelectPrimitive.Trigger
             ref={ref}
+            // The Root renders no element, so the id goes on the trigger,
+            // where a <label htmlFor> can point at it.
+            id={id}
             className={[styles.trigger, styles[size]].filter(Boolean).join(' ')}
             // Radix UI automatically adds these ARIA attributes:
             // - aria-expanded: indicates open/closed state

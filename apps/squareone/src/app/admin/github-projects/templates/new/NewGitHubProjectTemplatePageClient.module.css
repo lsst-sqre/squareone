@@ -1,0 +1,8 @@
+/* NewGitHubProjectTemplatePageClient: the notes and form of the new template
+ * page */
+
+/* A failed refresh of login info, spaced as the notes beneath it are. */
+.loginRefreshFailure {
+  max-width: 800px;
+  margin-top: 1rem;
+}

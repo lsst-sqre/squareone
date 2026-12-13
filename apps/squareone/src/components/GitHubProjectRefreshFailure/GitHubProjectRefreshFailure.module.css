@@ -1,0 +1,13 @@
+/* GitHubProjectRefreshFailure: a failed refresh above a loaded GitHub project
+ * admin page */
+
+/* Spaced by the page it sits in, not by the note's own top margin. */
+.root .note {
+  margin: 0;
+}
+
+/* Below the note's text, clear of its floated type badge. */
+.actions {
+  clear: both;
+  margin-top: var(--sqo-space-xs);
+}

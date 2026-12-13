@@ -18,8 +18,11 @@ import {
 } from './client';
 import { GafaelfawrError } from './errors';
 import {
+  mockGitHubTokenHistory,
+  mockGitHubTokens,
   mockLoginInfo,
   mockTokenDetail,
+  mockTokenHistory,
   mockTokens,
   mockUserInfo,
 } from './mock-data';
@@ -266,6 +269,23 @@ describe('fetchUserTokens', () => {
     expect(result[0].token).toBe(mockTokens[0].token);
   });
 
+  it('parses a list holding a github token with its project id', async () => {
+    const [githubToken] = mockGitHubTokens;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([githubToken]),
+      })
+    );
+
+    const result = await fetchUserTokens(githubToken.username, '/auth/api/v1');
+
+    expect(result).toEqual([githubToken]);
+    expect(result[0].token_type).toBe('github');
+    expect(result[0].github_project_id).toBe(githubToken.github_project_id);
+  });
+
   it('URL-encodes username', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -355,6 +375,53 @@ describe('fetchTokenChangeHistory', () => {
     expect(result.entries).toEqual([]);
     expect(result.nextCursor).toBeNull();
     expect(result.totalCount).toBeNull();
+  });
+
+  it('parses a github token entry and keeps its project id', async () => {
+    const [githubEntry] = mockGitHubTokenHistory;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([githubEntry, mockTokenHistory[0]]),
+        headers: new Headers(),
+      })
+    );
+
+    const result = await fetchTokenChangeHistory(
+      githubEntry.username,
+      {},
+      '/auth/api/v1'
+    );
+
+    expect(result.entries[0]).toEqual(githubEntry);
+    expect(result.entries[0].token_type).toBe('github');
+    expect(result.entries[0].github_project_id).toBe(
+      githubEntry.github_project_id
+    );
+  });
+
+  it('normalizes an omitted GitHub project id to null', async () => {
+    // Gafaelfawr leaves github_project_id out of every entry that is not for
+    // a github token (response_model_exclude_unset).
+    const userEntry = mockTokenHistory[0];
+    expect(userEntry).not.toHaveProperty('github_project_id');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([userEntry]),
+        headers: new Headers(),
+      })
+    );
+
+    const result = await fetchTokenChangeHistory(
+      'testuser',
+      {},
+      '/auth/api/v1'
+    );
+
+    expect(result.entries[0].github_project_id).toBeNull();
   });
 
   it('includes filter parameters in URL', async () => {

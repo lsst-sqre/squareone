@@ -7,7 +7,15 @@ import styles from './SidebarNavItem.module.css';
 
 export type SidebarNavItemProps = {
   item: NavItem;
+  /** Whether this item is the sidebar's highlighted (active) item. */
   isActive: boolean;
+  /**
+   * Whether the active item is highlighted as an ancestor of the current page
+   * (the page lies beneath the item's href) rather than being the page itself.
+   * An exact match carries `aria-current="page"`; an ancestor match carries
+   * `aria-current="true"`. Both get the active style.
+   */
+  isAncestor?: boolean;
   onNavigate: (e?: MouseEvent | KeyboardEvent) => void;
 };
 
@@ -19,6 +27,7 @@ export type SidebarNavItemProps = {
 export default function SidebarNavItem({
   item,
   isActive,
+  isAncestor = false,
   onNavigate,
 }: SidebarNavItemProps) {
   const linkRef = useRef<HTMLAnchorElement>(null);
@@ -41,7 +50,7 @@ export default function SidebarNavItem({
       className={isActive ? styles.linkActive : styles.link}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      aria-current={isActive ? 'page' : undefined}
+      aria-current={isActive ? (isAncestor ? 'true' : 'page') : undefined}
       data-testid="sidebar-nav-item"
     >
       {item.label}

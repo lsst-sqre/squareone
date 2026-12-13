@@ -1,5 +1,10 @@
-import type { TokenChangeHistoryEntry } from '@lsst-sqre/gafaelfawr-client';
+import {
+  mockGitHubTokenHistory,
+  type TokenChangeHistoryEntry,
+} from '@lsst-sqre/gafaelfawr-client';
+import { expect, within } from 'storybook/test';
 
+import { githubProjectPath } from '../../lib/githubProjects/paths';
 import { TokenHistoryDetails } from './TokenHistoryDetails';
 
 export default {
@@ -69,6 +74,23 @@ export const CreateActionMinimal = {
       expires: null,
       scopes: [],
     },
+  },
+};
+
+/**
+ * A `github` token minted by GitHub Actions token exchange: the entry links
+ * to the GitHub project that authorized it.
+ */
+export const CreateActionGitHubToken = {
+  args: {
+    entry: mockGitHubTokenHistory[0],
+  },
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement);
+    const projectId = mockGitHubTokenHistory[0].github_project_id ?? 0;
+    await expect(
+      canvas.getByRole('link', { name: `Project ${projectId}` })
+    ).toHaveAttribute('href', githubProjectPath(projectId));
   },
 };
 

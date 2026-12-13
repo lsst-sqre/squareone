@@ -18,8 +18,16 @@ export const AVAILABLE_SCOPES: Scope[] = [
   { name: 'admin:token', description: 'Administer user tokens' },
   { name: 'admin:notifications', description: 'Send user notifications' },
   { name: 'admin:oidc', description: 'Administer OpenID Connect clients' },
+  {
+    name: 'admin:github-oidc-provision',
+    description: 'Provision GitHub Actions projects from templates',
+  },
   { name: 'read:tap', description: 'Query TAP services' },
   { name: 'exec:notebook', description: 'Run notebooks in Nublado' },
   { name: 'read:image', description: 'Read images from the archive' },
   { name: 'exec:portal', description: 'Use the Firefly portal' },
+  // Scopes the seeded GitHub projects and the `technote` template carry, so
+  // the GitHub project form offers them.
+  { name: 'exec:linkcheck', description: 'Check documentation links' },
+  { name: 'write:docverse', description: 'Publish documentation to Docverse' },
 ];

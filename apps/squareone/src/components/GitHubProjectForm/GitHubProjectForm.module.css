@@ -1,0 +1,30 @@
+/* GitHubProjectForm: direct registration form for a GitHub project */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-lg-fixed);
+  max-width: 800px;
+}
+
+.formContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-md-fixed);
+}
+
+.actions {
+  display: flex;
+  gap: var(--sqo-space-sm-fixed);
+  justify-content: flex-start;
+}
+
+@media (max-width: 768px) {
+  .actions {
+    flex-direction: column;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+}

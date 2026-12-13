@@ -6,6 +6,8 @@ import React, { useMemo, useState } from 'react';
 
 import { makeReportError } from '@/lib/sentry/reportError';
 import { useRepertoireUrl } from '../../hooks/useRepertoireUrl';
+import { githubProjectPath } from '../../lib/githubProjects/paths';
+import { formatTokenType } from '../../lib/tokens/tokenType';
 import DeleteTokenModal from '../AccessTokensView/DeleteTokenModal';
 import TokenDate from '../TokenDate';
 import {
@@ -193,7 +195,23 @@ export default function TokenDetailsView({
           {token.token_type && token.token_type !== 'user' && (
             <div className={styles.metadataRow}>
               <dt className={styles.metadataLabel}>Type</dt>
-              <dd className={styles.metadataValue}>{token.token_type}</dd>
+              <dd className={styles.metadataValue}>
+                {formatTokenType(token.token_type)}
+              </dd>
+            </div>
+          )}
+
+          {token.github_project_id != null && (
+            <div className={styles.metadataRow}>
+              <dt className={styles.metadataLabel}>GitHub project</dt>
+              <dd className={styles.metadataValue}>
+                <Link
+                  href={githubProjectPath(token.github_project_id)}
+                  className={styles.link}
+                >
+                  {`Project ${token.github_project_id}`}
+                </Link>
+              </dd>
             </div>
           )}
 

@@ -1,0 +1,13 @@
+/* GitHubProjectWorkflowSnippet: the token step for one GitHub project */
+
+/* The code block and notes take the section's full width, even in a page
+ * section that lines its children up at the start. */
+.wide {
+  align-self: stretch;
+  min-width: 0;
+}
+
+/* Spaced by the section, like its paragraphs. */
+.constraints {
+  margin: 0;
+}

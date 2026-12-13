@@ -1,0 +1,16 @@
+/* NewGitHubProjectPageClient: the notes, template select and form of the
+ * registration page */
+
+/* A failed refresh of login info, spaced as the notes beneath it are. */
+.loginRefreshFailure {
+  max-width: 800px;
+  margin-bottom: var(--sqo-space-md-fixed);
+}
+
+/* Spaced and as wide as the form beneath them. */
+.registration {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sqo-space-md-fixed);
+  max-width: 800px;
+}

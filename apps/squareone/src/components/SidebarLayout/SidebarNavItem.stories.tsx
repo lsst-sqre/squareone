@@ -41,6 +41,26 @@ export const Active: Story = {
   },
 };
 
+/**
+ * An item highlighted because the current page lies beneath it (a detail or
+ * "new" page in its section) has the same active style as the current page,
+ * with `aria-current="true"` instead of `"page"`.
+ */
+export const ActiveAncestor: Story = {
+  args: {
+    item: mockItem,
+    isActive: true,
+    isAncestor: true,
+    onNavigate: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const link = canvas.getByRole('link', { name: /profile settings/i });
+    await expect(link).toHaveAttribute('aria-current', 'true');
+  },
+};
+
 export const HoverState: Story = {
   args: {
     item: mockItem,

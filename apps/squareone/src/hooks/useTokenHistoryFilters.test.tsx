@@ -1,3 +1,4 @@
+import { TokenTypeSchema } from '@lsst-sqre/gafaelfawr-client';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import useTokenHistoryFilters from './useTokenHistoryFilters';
@@ -245,5 +246,29 @@ describe('useTokenHistoryFilters', () => {
       const { result } = renderHook(() => useTokenHistoryFilters());
       expect(result.current.filters.tokenType).toBe(type);
     });
+  });
+
+  it('should parse the github token type', () => {
+    mockSearchParams = new URLSearchParams({ token_type: 'github' });
+
+    const { result } = renderHook(() => useTokenHistoryFilters());
+
+    expect(result.current.filters.tokenType).toBe('github');
+  });
+
+  it('should accept every token type the client schema knows', () => {
+    for (const type of TokenTypeSchema.options) {
+      mockSearchParams = new URLSearchParams({ token_type: type });
+      const { result } = renderHook(() => useTokenHistoryFilters());
+      expect(result.current.filters.tokenType).toBe(type);
+    }
+  });
+
+  it('should ignore an unknown token type', () => {
+    mockSearchParams = new URLSearchParams({ token_type: 'gitlab' });
+
+    const { result } = renderHook(() => useTokenHistoryFilters());
+
+    expect(result.current.filters.tokenType).toBeUndefined();
   });
 });

@@ -1,0 +1,8 @@
+/* GitHub project confirmation modals: Cancel beside the confirm action */
+
+.buttons {
+  display: flex;
+  gap: var(--sqo-space-sm);
+  justify-content: flex-end;
+  margin-top: var(--sqo-space-md);
+}

@@ -167,7 +167,13 @@
       "title": "Admin page scopes",
       "description": "Maps each admin page to the Gafaelfawr scopes that grant access to it. A user may use a page when they hold **any** of the scopes listed for it; configuring an empty list hides the page from everyone. Page ids are fixed by the application, so an unrecognized id is a configuration error. Omit this key — or any individual page within it — to use the defaults shown below, which match Gafaelfawr's out-of-the-box admin scopes. This mapping controls the admin sidebar navigation, the page each user lands on from /admin, and the in-page authorization gate; it does not change the order of the navigation or which admin pages exist.",
       "propertyNames": {
-        "enum": ["notifications", "serviceTokens", "oidcClients", "sentry"]
+        "enum": [
+          "notifications",
+          "serviceTokens",
+          "oidcClients",
+          "githubProjects",
+          "sentry"
+        ]
       },
       "properties": {
         "notifications": {
@@ -191,6 +197,13 @@
           "items": { "type": "string" },
           "default": ["admin:oidc"]
         },
+        "githubProjects": {
+          "type": "array",
+          "title": "Scopes for the GitHub projects admin pages",
+          "description": "Scopes granting access to /admin/github-projects and the pages under it, which manage the GitHub projects and project templates registered for Gafaelfawr's GitHub Actions token exchange.",
+          "items": { "type": "string" },
+          "default": ["admin:token"]
+        },
         "sentry": {
           "type": "array",
           "title": "Scopes for the Sentry admin page",
@@ -203,6 +216,7 @@
         "notifications": ["admin:notifications"],
         "serviceTokens": ["admin:token"],
         "oidcClients": ["admin:oidc"],
+        "githubProjects": ["admin:token"],
         "sentry": ["exec:admin"]
       }
     },

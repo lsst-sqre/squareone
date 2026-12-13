@@ -186,6 +186,62 @@ describe('TokenDetailsView', () => {
     expect(screen.getByText('session')).toBeInTheDocument();
   });
 
+  describe('a github token', () => {
+    const githubToken: TokenInfo = {
+      ...baseToken,
+      username: 'bot-gh-lsst-sqre-sqr-062',
+      token_type: 'github',
+      token_name: null,
+      github_project_id: 1,
+    };
+
+    beforeEach(() => {
+      mockUseTokenDetails.mockReturnValue({
+        token: githubToken,
+        error: null,
+        isLoading: false,
+        isPending: false,
+        refetch: mockRefetch,
+      });
+    });
+
+    it('labels its type as GitHub', () => {
+      render(
+        <TokenDetailsView
+          username={githubToken.username}
+          tokenKey={githubToken.token}
+        />
+      );
+
+      expect(screen.getByText('Type').nextElementSibling).toHaveTextContent(
+        /^GitHub$/
+      );
+    });
+
+    it('links to the GitHub project that authorized it', () => {
+      render(
+        <TokenDetailsView
+          username={githubToken.username}
+          tokenKey={githubToken.token}
+        />
+      );
+
+      expect(screen.getByText('GitHub project')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Project 1' })).toHaveAttribute(
+        'href',
+        '/admin/github-projects/1'
+      );
+    });
+  });
+
+  it('does not display a GitHub project for a token without one', () => {
+    render(
+      <TokenDetailsView username="testuser" tokenKey="abc123xyz456789012345" />
+    );
+
+    expect(screen.queryByText('GitHub project')).not.toBeInTheDocument();
+  });
+
   it('renders TokenHistoryView with correct props', () => {
     render(
       <TokenDetailsView username="testuser" tokenKey="abc123xyz456789012345" />

@@ -74,6 +74,31 @@ describe('TokenHistoryDetails', () => {
       expect(screen.queryByText('Parent')).not.toBeInTheDocument();
     });
 
+    test('links a github token entry to its GitHub project', () => {
+      const githubEntry: TokenChangeHistoryEntry = {
+        ...baseEntry,
+        token_type: 'github',
+        token_name: null,
+        github_project_id: 7,
+      };
+      render(<TokenHistoryDetails entry={githubEntry} />);
+
+      expect(screen.getByText('GitHub project')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Project 7' })).toHaveAttribute(
+        'href',
+        '/admin/github-projects/7'
+      );
+    });
+
+    test('does not display a GitHub project when the entry has none', () => {
+      render(
+        <TokenHistoryDetails
+          entry={{ ...baseEntry, github_project_id: null }}
+        />
+      );
+      expect(screen.queryByText('GitHub project')).not.toBeInTheDocument();
+    });
+
     test('displays actor', () => {
       render(<TokenHistoryDetails entry={baseEntry} />);
       expect(screen.getByText('Actor')).toBeInTheDocument();
