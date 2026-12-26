@@ -67,6 +67,7 @@ Expressions are not expanded inside scripts
 Building and publishing are separate jobs
     A job that runs code from the repository or its dependencies doesn't hold publishing credentials.
     For example, the ``docs`` job builds the documentation and the ``docs-upload`` job, which checks out nothing, uploads it.
+    The ``release`` job in ``release.yaml`` is the exception: the Changesets action builds and publishes the packages in one step, so that job both runs repository code and holds the publishing tokens.
 
 Secrets are passed to the step that uses them
     A secret is set in the ``env:`` or ``with:`` of the step that needs it, and a reusable workflow receives only the named secrets that it uses.
@@ -284,7 +285,8 @@ Release environment
 The ``release`` job runs in the ``release`` GitHub environment.
 That environment only accepts the ``main`` branch, so the job can't run from any other ref, including a manual ``workflow_dispatch`` run on a branch.
 
-The Actions copy of ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` belongs in the secrets of this environment rather than in the repository secrets, so that only this job can read it.
+The Actions copy of ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` stays a repository secret rather than a secret of this environment.
+``dependabot-changesets.yaml`` also reads it: when the App pushes the changeset commit to a Dependabot branch, or a maintainer pushes to one, the workflow runs again outside the Dependabot context and reads Actions secrets, in a job that has no environment.
 
 GitHub Packages authentication
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -423,7 +425,8 @@ Organization administrators must configure these secrets at the organization or 
 
 .. note::
 
-   The private key must be duplicated (exist as both a secret of the ``release`` environment for ``release.yaml`` and a Dependabot secret) because GitHub isolates Dependabot workflows for security.
+   The private key must be duplicated (exist as both an Actions repository secret and a Dependabot secret) because GitHub isolates Dependabot workflows for security.
+   ``release.yaml`` reads the Actions copy, and so does ``dependabot-changesets.yaml`` on runs that Dependabot itself did not trigger.
    If the credentials are rotated, both copies must be updated.
 
 Without the Dependabot secret configured, the workflow will fail to generate a token even though the secret used by ``release.yaml`` is properly configured.
