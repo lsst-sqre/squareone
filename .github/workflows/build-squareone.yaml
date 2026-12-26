@@ -22,11 +22,9 @@ on:
       TURBO_TOKEN:
         required: true
 
-permissions:
-  actions: write # Required by multiplatform-build-and-push
-  contents: read # Required to checkout repository code
-  packages: write # Required to push images to ghcr.io
-  statuses: read # Required by multiplatform-build-and-push
+# Jobs get no token permissions by default. A job that needs any declares
+# them, and the calling job has to grant at least as much.
+permissions: {}
 
 jobs:
   resolve-source-commit:
@@ -42,11 +40,13 @@ jobs:
         # commit that never lands in git history; use the PR head SHA so the
         # stamped release is reproducible. For push and tag (release) events,
         # github.sha is already the real commit.
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "sha=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
           else
-            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
       - name: Resolve image version
         id: version
@@ -69,6 +69,13 @@ jobs:
 
   build:
     needs: resolve-source-commit
+    # The called workflow declares these four permissions, so this job has to
+    # grant all of them.
+    permissions:
+      actions: write
+      contents: read
+      packages: write # Push images to ghcr.io
+      statuses: read
     uses: lsst-sqre/multiplatform-build-and-push/.github/workflows/build.yaml@770543c84e2ce865d26e958c29542ea4a37d9c58 # v4.0.2
     with:
       images: ghcr.io/${{ github.repository }}
@@ -94,24 +101,31 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: inputs.push == true
+    permissions:
+      packages: read # Read the image manifests from ghcr.io
     steps:
       - name: Install crane
         uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
 
       - name: Login to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u ${{ github.actor }} --password-stdin
+          echo "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Get image sizes per platform
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ needs.build.outputs.tag }}
         with:
           script: |
-            const { execSync } = require('child_process');
+            const { execFileSync } = require('child_process');
 
-            // Helper to run crane commands and return output
-            function crane(args) {
+            // Helper to run crane commands and return output. The arguments
+            // are passed as a list so that no shell interprets them.
+            function crane(...args) {
               try {
-                return execSync(`crane ${args}`, { encoding: 'utf-8' }).trim();
+                return execFileSync('crane', args, { encoding: 'utf-8' }).trim();
               } catch (error) {
                 throw new Error(`crane command failed: ${error.message}`);
               }
@@ -125,14 +139,14 @@ jobs:
             }
 
             // Main execution
-            const image = `ghcr.io/${{ github.repository }}:${{ needs.build.outputs.tag }}`;
+            const image = process.env.IMAGE;
 
             core.info(`Inspecting image: ${image}`);
 
             // Get and parse multi-platform manifest
             let manifest;
             try {
-              manifest = JSON.parse(crane(`manifest ${image}`));
+              manifest = JSON.parse(crane('manifest', image));
             } catch (error) {
               core.setFailed(`Failed to fetch image manifest: ${error.message}`);
               return;
@@ -168,7 +182,7 @@ jobs:
 
               try {
                 // Get platform-specific manifest
-                const platformManifest = JSON.parse(crane(`manifest ${image}@${digest}`));
+                const platformManifest = JSON.parse(crane('manifest', `${image}@${digest}`));
 
                 // Calculate compressed size (what gets downloaded)
                 // In OCI/Docker manifests, layers[].size is the compressed blob size

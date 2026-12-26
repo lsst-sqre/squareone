@@ -20,20 +20,23 @@ name: CI
       - 'changesets-ghcommit-temp/**'
   pull_request: {}
 
+# Jobs get a read-only token by default. A job that needs more declares it.
 permissions:
-  actions: write # Required by build-squareone.yaml for multiplatform-build-and-push
-  contents: read # Checkout repository and run tests
-  packages: write # Required by build-squareone.yaml to push images to ghcr.io
-  statuses: read # Required by build-squareone.yaml for multiplatform-build-and-push
+  contents: read
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists the files changed by a pull request
     # Set job outputs to values from filter step
     outputs:
       docs: ${{ steps.filter.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -53,6 +56,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # partial depth for Turbo Repo
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -118,6 +122,13 @@ jobs:
     uses: ./.github/workflows/build-squareone.yaml
     needs:
       - test
+    # multiplatform-build-and-push, which build-squareone.yaml calls, declares
+    # these four permissions, so every caller above it has to grant them all.
+    permissions:
+      actions: write
+      contents: read
+      packages: write # Push images to ghcr.io
+      statuses: read
     with:
       # Build-only (no push) for dependabot, u/, copilot/, and claude/ branches; push with "next" tag for changeset-release/main; push normally for others.
       # The "push-images" PR label overrides this to force pushing for any branch.
@@ -155,6 +166,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full depth for sitemap timestamps
+          persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: '3.13'

@@ -8,36 +8,36 @@ name: Release
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
-permissions:
-  contents: write # Commit version bumps, create releases
-  pull-requests: write # Create/update release PR
-  packages: write # Publish to GitHub Packages
+# Jobs get no token permissions by default. A job that needs any declares
+# them.
+permissions: {}
 
 jobs:
   release:
     name: Release packages
     runs-on: ubuntu-latest
+    # The workflow token only publishes the npm packages. The release commit,
+    # the release pull request, the tags and the GitHub releases are all made
+    # with the squareone-ci App token generated below.
+    permissions:
+      contents: read # Check out the repository
+      packages: write # Publish to GitHub Packages
     steps:
-      - name: Generate GitHub App Token
-        # Associated app: https://github.com/organizations/lsst-sqre/settings/apps/squareone-ci
-        id: generate_token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.SQUAREONE_CI_GH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.SQUAREONE_CI_GH_APP_PRIVATE_KEY }}
-
+      # changesets/action pushes through the GitHub API with its github-token
+      # input, so nothing in this job needs credentials in the Git config.
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.generate_token.outputs.token }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
+      # No dependency cache: release builds install from the registry.
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
-          cache: 'pnpm'
+          package-manager-cache: false
 
       - name: Authenticate GitHub Packages
         # changesets/action v2 no longer writes ~/.npmrc from NPM_TOKEN, so the
@@ -51,6 +51,19 @@ jobs:
 
       - name: Install Dependencies
         run: pnpm install
+
+      # Generated after the dependencies are installed, so the token exists
+      # only for the changesets step. It is limited to the two permissions
+      # that step uses.
+      - name: Generate GitHub App Token
+        # Associated app: https://github.com/organizations/lsst-sqre/settings/apps/squareone-ci
+        id: generate_token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.SQUAREONE_CI_GH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SQUAREONE_CI_GH_APP_PRIVATE_KEY }}
+          permission-contents: write # Release commit, tags and GitHub releases
+          permission-pull-requests: write # Create and update the release PR
 
       - name: Create Release Pull Request
         uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
