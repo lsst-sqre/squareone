@@ -16,8 +16,7 @@ Squareone uses a combination of standalone and reusable workflows:
 
    ci.yaml
    ├─→ build-squareone.yaml (reusable)
-   ├─→ Builds Docker images for branches/PRs
-   └─→ Triggers dependabot-auto-merge.yaml (on completion)
+   └─→ Builds Docker images for branches/PRs
 
    release.yaml (on push to main)
    └─→ Creates GitHub Releases
@@ -26,14 +25,6 @@ Squareone uses a combination of standalone and reusable workflows:
 
    dependabot-changesets.yaml
    └─→ Auto-generates changesets for Dependabot PRs
-
-   dependabot-label.yaml
-   └─→ Applies a dependencies-{major,minor,patch} label to Dependabot PRs
-       (via dependabot/fetch-metadata)
-
-   dependabot-auto-merge.yaml (triggered by ci.yaml)
-   └─→ Enables auto-merge for Dependabot PRs after CI passes
-       (reads the dependencies-* label as a fail-closed allowlist)
 
    codeql-analysis.yaml
    └─→ Security scanning (weekly + on main)
@@ -319,6 +310,9 @@ This ensures that Dependabot PRs follow the same versioning and changelog proces
 The workflow is triggered by ``pull_request`` events (opened or synchronized) and runs only for PRs created by ``dependabot[bot]``.
 It uses the `StafflinePeoplePlus/dependabot-changesets <https://github.com/StafflinePeoplePlus/dependabot-changesets>`__ action to generate appropriate changeset markdown files based on the dependency changes.
 
+Dependabot pull requests are not merged automatically.
+A maintainer reviews and merges each one once its checks pass.
+
 Security considerations
 -----------------------
 
@@ -373,233 +367,10 @@ Without the Dependabot secret configured, the workflow will fail to generate a t
 
 For more information, see GitHub's documentation on `Automating Dependabot with GitHub Actions <https://docs.github.com/en/code-security/tutorials/secure-your-dependencies/automate-dependabot-with-actions>`__ and `Managing encrypted secrets for Dependabot <https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/configure-access-to-private-registries>`__.
 
-Labeling Dependabot update types — dependabot-label.yaml
-========================================================
-
-The ``dependabot-label.yaml`` workflow applies a ``dependencies-{major,minor,patch}`` label to each Dependabot pull request, recording the authoritative update type so that ``dependabot-auto-merge.yaml`` can make a safe merge decision.
-
-**Triggers:**
-
-- ``pull_request``: ``opened``, ``synchronize``, ``reopened``
-- Runs only for PRs authored by ``dependabot[bot]``
-
-Why a separate workflow
------------------------
-
-The update type is determined with the `dependabot/fetch-metadata <https://github.com/dependabot/fetch-metadata>`__ action, which is the authoritative source (it reads Dependabot's own metadata rather than parsing the PR title).
-``fetch-metadata`` only works in ``pull_request`` context, where the ``GITHUB_TOKEN`` is scoped to the PR.
-The ``dependabot-auto-merge.yaml`` workflow runs in ``workflow_run`` context for security and therefore cannot run ``fetch-metadata`` itself — instead it reads the label this workflow applies.
-
-Keeping labeling in its own workflow (and job) ensures that a labeling hiccup never fails the required ``dependabot-changesets`` check or blocks the changeset push.
-
-For grouped updates, ``fetch-metadata`` reports the group's **highest** semver change, so a group that contains any major bump is labeled ``dependencies-major``.
-
-Behavior
---------
-
-1. Runs ``dependabot/fetch-metadata`` to obtain the ``update-type`` output (e.g. ``version-update:semver-major``).
-2. Derives the label name (``dependencies-major``, ``dependencies-minor``, or ``dependencies-patch``).
-3. Idempotently creates the label if it doesn't exist yet (``gh label create --force``), then adds it to the PR.
-
-If ``fetch-metadata`` returns no update type, the workflow exits without labeling.
-Because the auto-merge gate is fail-closed, an unlabeled PR is simply not auto-merged (manual merge required) — it can never wrongly auto-merge.
-
-Permissions and authentication
-------------------------------
-
-This workflow uses only the default ``GITHUB_TOKEN`` (no GitHub App token or Dependabot secrets are required).
-The ``permissions:`` block elevates the token for this workflow:
-
-- ``pull-requests: write`` — add the label to the PR
-- ``issues: write`` — create the label if it doesn't exist yet
-
-GitHub supports elevating the default token for Dependabot ``pull_request`` events; this is GitHub's documented auto-label pattern.
-
-Auto-merging Dependabot PRs — dependabot-auto-merge.yaml
-========================================================
-
-The ``dependabot-auto-merge.yaml`` workflow automatically enables auto-merge for Dependabot pull requests that meet specific criteria, streamlining the dependency update process while maintaining safety and quality standards.
-
-This workflow works in conjunction with ``dependabot-changesets.yaml`` to provide a complete automated dependency update pipeline: changesets are automatically created, CI runs, and then auto-merge is enabled for qualifying PRs.
-
-**Triggers:**
-
-- ``workflow_run``: Triggered when the ``ci.yaml`` workflow completes successfully
-- Only processes PRs (not direct pushes)
-
-Workflow behavior
------------------
-
-The workflow follows these steps to safely enable auto-merge:
-
-1. **Extract PR information** from the workflow run event
-2. **Verify PR author** is ``dependabot[bot]`` using secure identity checking
-3. **Read the** ``dependencies-*`` **label** applied by ``dependabot-label.yaml`` to determine the semantic version update type
-4. **Check for changeset file** to ensure the PR has versioning information
-5. **Enable auto-merge** with squash strategy if all conditions are met
-6. **Comment on PR** for visibility and audit trail
-
-Auto-merge conditions
-^^^^^^^^^^^^^^^^^^^^^
-
-Auto-merge is enabled only when ALL of the following conditions are met (a **fail-closed allowlist**):
-
-- ✅ PR is authored by ``dependabot[bot]``
-- ✅ CI workflow completed successfully
-- ✅ A ``dependencies-patch`` or ``dependencies-minor`` label is present (fail-closed: no label or a ``dependencies-major`` label ⇒ skipped)
-- ✅ Changeset file exists in the PR (created by ``dependabot-changesets.yaml``)
-
-**Excluded updates:**
-
-- ❌ Major version updates (``dependencies-major`` label) - These require manual review due to potential breaking changes
-- ❌ Updates with no ``dependencies-*`` label - If ``dependabot-label.yaml`` did not apply a label (e.g. labeling failed or is still pending), auto-merge stays disabled and a manual merge is required
-- ❌ PRs without changesets - The workflow waits for ``dependabot-changesets.yaml`` to complete first
-
-For grouped updates, ``dependabot/fetch-metadata`` reports the group's **highest** semver change, so a group containing any major bump is labeled ``dependencies-major`` and excluded.
-
-Merge strategy
-^^^^^^^^^^^^^^
-
-All auto-merged Dependabot PRs use the **squash merge** strategy, which:
-
-- Combines all commits from the PR into a single commit on the main branch
-- Maintains a clean git history
-- Preserves the Dependabot PR title and changeset information
-
-The PR will merge automatically once all branch protection requirements are satisfied (e.g., required status checks, required reviews if configured).
-
-Security considerations
------------------------
-
-This workflow implements several security best practices aligned with the ``dependabot-changesets.yaml`` workflow:
-
-**Secure trigger pattern:**
-
-- Uses ``workflow_run`` trigger which executes in the context of the default branch, not the PR branch
-- Avoids "pwn request" vulnerabilities where untrusted code could execute with elevated permissions
-- Only processes workflow runs triggered by ``pull_request`` events, not direct pushes
-
-**Safe identity verification:**
-
-- Verifies PR author using ``github.event.workflow_run.pull_requests[0].user.login`` instead of ``github.actor``
-- Prevents "Confused Deputy" attacks where an attacker could impersonate Dependabot
-- Follows GitHub's recommendations for safely automating Dependabot workflows
-
-**Minimal permissions:**
-
-- ``contents: read`` - Only reads repository data
-- ``pull-requests: write`` - Required to enable auto-merge and add comments
-- No additional permissions beyond what's necessary
-
-**Authentication:**
-
-- Generates a Squareone CI GitHub App token with ``actions/create-github-app-token@v3`` (the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable and the ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` secret)
-- The App token is used for the ``gh`` CLI operations (changeset check, enabling auto-merge, commenting)
-- Because this workflow runs on the ``workflow_run`` trigger (default-branch context), regular GitHub Actions secrets and variables are available — no Dependabot secrets are involved
-
-Timing and workflow coordination
----------------------------------
-
-The ``dependabot-auto-merge.yaml`` workflow is designed to run after both the ``dependabot-changesets.yaml`` and ``ci.yaml`` workflows have completed:
-
-.. code-block:: text
-
-   1. Dependabot opens PR
-      ↓
-   2. dependabot-changesets.yaml runs (pull_request trigger)
-      ├─→ Creates changeset file
-      └─→ Commits to PR
-      ↓
-   2b. dependabot-label.yaml runs (pull_request trigger)
-      ├─→ Reads update type via dependabot/fetch-metadata
-      └─→ Applies dependencies-{major,minor,patch} label to the PR
-      ↓
-   3. ci.yaml runs (pull_request trigger, includes new changeset)
-      ├─→ Runs tests
-      ├─→ Runs linting
-      ├─→ Builds packages
-      └─→ Completes successfully
-      ↓
-   4. dependabot-auto-merge.yaml runs (workflow_run trigger)
-      ├─→ Verifies changeset exists
-      ├─→ Reads the dependencies-* label (fail-closed allowlist)
-      └─→ Enables auto-merge if all conditions met
-      ↓
-   5. GitHub auto-merges when branch protection satisfied
-
-**Race condition handling:**
-
-The workflow explicitly checks for the existence of changeset files to ensure ``dependabot-changesets.yaml`` has completed before enabling auto-merge. If no changeset is found, auto-merge is skipped and logged.
-
-Workflow outputs and visibility
---------------------------------
-
-**On successful auto-merge enablement:**
-
-The workflow adds a comment to the PR with details:
-
-- ✅ Confirmation that auto-merge was enabled
-- 📋 Update type (e.g., ``dependencies-minor``)
-- ℹ️ Explanation of next steps (waiting for branch protection)
-
-**When auto-merge is skipped:**
-
-The workflow logs the skip reason to the GitHub Actions console:
-
-- Major version update requiring manual review (``dependencies-major`` label)
-- No ``dependencies-*`` label found (fail-closed; labeling may have failed or be pending)
-- Changeset not yet created (workflow may retry on next push)
-
-**Example comment:**
-
-.. code-block:: text
-
-   🤖 **Auto-merge enabled**
-
-   This Dependabot PR has been configured for auto-merge with squash strategy:
-   - ✅ CI passed
-   - ✅ Changeset detected
-   - ✅ Update type: `dependencies-patch`
-
-   The PR will automatically merge once all branch protection requirements are satisfied.
-
-Integration with Dependabot configuration
-------------------------------------------
-
-This workflow respects the Dependabot configuration in :file:`.github/dependabot.yml`:
-
-**Major version blocking:**
-
-The Dependabot configuration already blocks major version updates globally with an ``ignore`` rule for ``version-update:semver-major``. The auto-merge workflow adds an independent safety layer: its fail-closed allowlist only merges PRs carrying a ``dependencies-patch`` or ``dependencies-minor`` label, so a major update that somehow bypasses the Dependabot configuration (e.g. a security update) is never auto-merged.
-
-**Grouped updates:**
-
-When Dependabot creates grouped update PRs (e.g., "bump the development group with 22 updates"), ``dependabot/fetch-metadata`` reports the group's highest semver change. ``dependabot-label.yaml`` labels the PR with that single highest type, so the group is auto-merged only when its highest bump is a minor or patch (no major versions in the group).
-
-Since the monthly move, the npm groups are broad catchalls (``security-patch``, ``development``, ``runtime``) rather than per-ecosystem groups, so a single PR can span dozens of packages. A grouped PR that lands green is auto-merged as one unit, which makes the pre-merge validation on that branch the effective gate — see :ref:`dependabot-config-cadence` below.
-
-Disabling auto-merge
----------------------
-
-To disable automatic merging for Dependabot PRs:
-
-**Temporary (single PR):**
-
-Add a comment or label to the PR. GitHub will automatically cancel the auto-merge if:
-
-- A new review is requested
-- The PR is marked as "draft"
-- Labels are added that conflict with branch protection rules
-
-**Permanent:**
-
-1. Remove or disable the :file:`.github/workflows/dependabot-auto-merge.yaml` workflow file
-2. Dependabot PRs will still receive changeset files but will require manual merge
-
 .. _dependabot-config-cadence:
 
 Dependabot cadence and groups
-------------------------------
+=============================
 
 All four ecosystems in :file:`.github/dependabot.yml` update **monthly** at 03:00 America/New_York.
 The npm ecosystem uses broad catchall groups rather than per-package-ecosystem ones:
@@ -816,7 +587,7 @@ GitHub Actions secrets
      - None (deprecated)
    * - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY``
      - Private key for Squareone CI GitHub App (PEM format)
-     - release.yaml, dependabot-changesets.yaml, dependabot-auto-merge.yaml
+     - release.yaml, dependabot-changesets.yaml
    * - ``SENTRY_AUTH_TOKEN``
      - Sentry authentication token for uploading source maps
      - ci.yaml (via build-squareone.yaml), docker-release.yaml (via build-squareone.yaml)
@@ -848,7 +619,7 @@ GitHub Actions variables
      - Used By
    * - ``SQUAREONE_CI_GH_APP_CLIENT_ID``
      - Client ID of the Squareone CI GitHub App (non-sensitive; distinct from the numeric App ID). Used by ``actions/create-github-app-token@v3`` to generate tokens that trigger workflows.
-     - release.yaml, dependabot-changesets.yaml, dependabot-auto-merge.yaml
+     - release.yaml, dependabot-changesets.yaml
    * - ``TURBO_API``
      - Turborepo remote cache API endpoint URL
      - ci.yaml, build-squareone.yaml, run-chromatic.yaml
