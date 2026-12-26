@@ -16,7 +16,8 @@ Squareone uses a combination of standalone and reusable workflows:
 
    ci.yaml
    ├─→ build-squareone.yaml (reusable)
-   └─→ Builds Docker images for branches/PRs
+   ├─→ Builds Docker images for branches/PRs
+   └─→ Builds the documentation and uploads it to Docverse
 
    release.yaml (on push to main)
    └─→ Creates GitHub Releases
@@ -40,6 +41,36 @@ Squareone uses a combination of standalone and reusable workflows:
 
 See individual sections below for detailed documentation of each workflow.
 
+.. _ci-workflow-conventions:
+
+Conventions for workflow files
+==============================
+
+All workflows follow these conventions.
+Keep to them when you add or change a workflow.
+
+Actions are pinned by commit SHA
+    Every ``uses:`` reference to an action or to a reusable workflow in another repository names a full commit SHA, followed by a comment with the release that the SHA corresponds to (for example, ``actions/checkout@<sha> # v7.0.1``).
+    Dependabot's ``github-actions`` updates keep both the SHA and the comment current.
+    When you add an action, resolve the SHA from the upstream release tag.
+
+Token permissions are declared per job
+    The repository's default ``GITHUB_TOKEN`` is read-only.
+    Each workflow sets a minimal top-level ``permissions:`` block, and a job that needs more declares only the permissions it uses.
+
+Checkouts don't keep credentials
+    ``actions/checkout`` runs with ``persist-credentials: false`` unless a later step in the same job pushes with Git, as in ``dependabot-changesets.yaml``.
+
+Expressions are not expanded inside scripts
+    Values such as workflow inputs and event data are bound to an ``env:`` variable on the step and used as a quoted shell variable, rather than written as ``${{ ... }}`` inside ``run:`` scripts.
+
+Building and publishing are separate jobs
+    A job that runs code from the repository or its dependencies doesn't hold publishing credentials.
+    For example, the ``docs`` job builds the documentation and the ``docs-upload`` job, which checks out nothing, uploads it.
+
+Secrets are passed to the step that uses them
+    A secret is set in the ``env:`` or ``with:`` of the step that needs it, and a reusable workflow receives only the named secrets that it uses.
+
 Testing branches and pull requests — ci.yaml
 ============================================
 
@@ -48,13 +79,13 @@ This CI workflow builds each package and application, and runs tests and linters
 
 **Triggers:**
 
-- ``push``: All branches except ``dependabot/**``, ``renovate/**``, ``tickets/**``, ``u/**``
+- ``push``: All branches except ``dependabot/**``, ``renovate/**``, ``tickets/**``, ``u/**``, and ``changesets-ghcommit-temp/**``
 - ``pull_request``: All pull requests
 
 Workflow jobs
 -------------
 
-The ``ci.yaml`` workflow consists of four main jobs:
+The ``ci.yaml`` workflow consists of five main jobs:
 
 Path filtering (changes job)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -101,18 +132,34 @@ For branches that push images, they are tagged with the branch name.
 For example, the ``tickets/DM-40262`` branch will build and push the ``ghcr.io/lsst-sqre/squareone:tickets-DM-40262`` image.
 You can use these images to test your application in Phalanx development environments without making a full release.
 
+This is the only job in ``ci.yaml`` that can push images.
+It grants the ``actions: write``, ``contents: read``, ``packages: write`` and ``statuses: read`` permissions, which is the set that the ``lsst-sqre/multiplatform-build-and-push`` workflow declares.
+A job that calls a reusable workflow has to grant every permission that the called workflow declares.
+
 .. note::
 
    Each application has its own build job in ``ci.yaml``.
    Remember to add a new job when you add an application to Squareone.
 
-Documentation build and deploy (docs job)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Documentation build (docs job)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Runs conditionally only if the :file:`docs/` directory has changed (based on the ``changes`` job output).
 
-Builds the Sphinx-based documentation site and deploys it to https://squareone.lsst.io using the ``lsst-sqre/ltd-upload`` action.
+Builds the Sphinx-based documentation site with nox, checks its links, and stores the HTML as a workflow artifact for the ``docs-upload`` job.
+Because this job runs the Sphinx build, it only has a read-only token.
+
+Documentation upload (docs-upload job)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Runs after the ``docs`` job, and is skipped when that job is skipped.
+
+Downloads the HTML artifact and uploads it to Docverse with the ``lsst-sqre/docverse-upload`` action, which publishes the site at https://squareone.lsst.io.
 The default branch is deployed to https://squareone.lsst.io/ and other branches are deployed to https://squareone.lsst.io/v/.
+
+This job doesn't check out the repository or run any project code.
+It is the only job in ``ci.yaml`` with the ``id-token: write`` permission, which authenticates the upload to Docverse, and the ``pull-requests: write`` permission, which lets the action comment on the pull request with links to the uploaded edition.
+Because the upload is its own job, you can re-run it without rebuilding the documentation if the upload fails.
 
 Code quality and validation tools
 ==================================
@@ -222,17 +269,29 @@ The ``release.yaml`` workflow includes several important configuration steps:
 GitHub App authentication
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Uses the ``actions/create-github-app-token@v3`` action to generate a GitHub token from the Squareone CI GitHub App credentials (the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable and the ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` secret).
+Uses the ``actions/create-github-app-token`` action to generate a GitHub token from the Squareone CI GitHub App credentials (the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable and the ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` secret).
 This token is used instead of the default ``GITHUB_TOKEN`` because commits made with the default token don't trigger subsequent GitHub Actions workflows.
+
+The token is generated immediately before the changesets step, after the dependencies are installed, and is limited to the ``contents: write`` and ``pull-requests: write`` permissions that the changesets step uses.
 
 The token is passed to the changesets action through its ``github-token`` input.
 As of ``changesets/action`` v2, this input is the only way to supply a custom token: the ``GITHUB_TOKEN`` environment variable and the credentials configured by ``actions/checkout`` are no longer honored.
+The repository is therefore checked out with the default token and ``persist-credentials: false``.
+
+Release environment
+^^^^^^^^^^^^^^^^^^^
+
+The ``release`` job runs in the ``release`` GitHub environment.
+That environment only accepts the ``main`` branch, so the job can't run from any other ref, including a manual ``workflow_dispatch`` run on a branch.
+
+The Actions copy of ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` belongs in the secrets of this environment rather than in the repository secrets, so that only this job can read it.
 
 GitHub Packages authentication
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Creates a :file:`~/.npmrc` file to authenticate with GitHub Packages using the workflow's default ``GITHUB_TOKEN``.
 This allows the workflow to publish npm packages to the GitHub Packages registry.
+Publishing packages is the only thing the default token is used for in this job, so it is limited to ``contents: read`` and ``packages: write``.
 ``changesets/action`` v2 no longer writes :file:`.npmrc` itself from an ``NPM_TOKEN`` environment variable, so this step is what makes ``changeset publish`` able to authenticate.
 
 Release commits and tags
@@ -270,6 +329,10 @@ For each package/application, changesets creates a GitHub Release containing the
 For example, if the Squareone application is updated, the tag is ``squareone@1.2.3``.
 If the ``rubin-style-dictionary`` package is updated, the tag is ``@lsst-sqre/rubin-style-dictionary@1.2.3``.
 
+Release tags and GitHub Releases can't be changed once they exist.
+A repository ruleset blocks moving or deleting a release tag, and published GitHub Releases are immutable.
+If a release needs a fix, add a changeset and make a new release.
+
 For public npm packages, changesets publishes the new version to the npm registry.
 Squareone uses GitHub Packages for its npm registry.
 
@@ -294,6 +357,9 @@ The workflow uses a two-job structure:
 
 1. **get-squareone-version**: Extracts the version number from :file:`apps/squareone/package.json`
 2. **release-squareone**: Calls the :file:`.github/workflows/build-squareone.yaml` reusable workflow to build and push the Docker image with the extracted version as the tag
+
+Release images are built without the Turborepo remote cache.
+The ``release-squareone`` job sets the ``remote-cache: false`` input of ``build-squareone.yaml`` and doesn't pass ``TURBO_TOKEN``, so Turborepo builds every package from source.
 
 This workflow currently only handles the squareone application.
 If additional applications are added to the monorepo, new jobs should be added following the same pattern.
@@ -339,6 +405,7 @@ This means:
 - This is by design to prevent secret leakage through malicious dependency updates
 
 The workflow uses a GitHub App (Squareone CI) to generate a token that can trigger other workflows (commits made with the default ``GITHUB_TOKEN`` don't trigger workflows).
+The token is limited to the ``contents: write`` and ``pull-requests: read`` permissions, and the workflow's default ``GITHUB_TOKEN`` has no permissions at all.
 The app's private key must be available as a Dependabot secret.
 The app's client ID (``SQUAREONE_CI_GH_APP_CLIENT_ID``) is a non-secret repository **variable**; Dependabot's secret isolation applies only to secrets, so the variable resolves normally in the Dependabot context.
 
@@ -348,7 +415,7 @@ Configuring Dependabot secrets
 Organization administrators must configure these secrets at the organization or repository level:
 
 1. Navigate to Settings → Security → Secrets and variables → Dependabot
-2. Create a Dependabot secret with the same value as the corresponding GitHub Actions secret:
+2. Create a Dependabot secret with the same value as the secret used by ``release.yaml``:
 
    - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` (PEM-formatted private key)
 
@@ -356,10 +423,10 @@ Organization administrators must configure these secrets at the organization or 
 
 .. note::
 
-   The private key must be duplicated (exist as both an Actions secret and a Dependabot secret) because GitHub isolates Dependabot workflows for security.
+   The private key must be duplicated (exist as both a secret of the ``release`` environment for ``release.yaml`` and a Dependabot secret) because GitHub isolates Dependabot workflows for security.
    If the credentials are rotated, both copies must be updated.
 
-Without the Dependabot secret configured, the workflow will fail to generate a token even though the GitHub Actions secret is properly configured.
+Without the Dependabot secret configured, the workflow will fail to generate a token even though the secret used by ``release.yaml`` is properly configured.
 
 .. note::
 
@@ -430,11 +497,13 @@ build-squareone.yaml — Docker image build
 
 - ``tag`` (optional): Tag for the Docker image. If not provided, derived from the git branch name.
 - ``push`` (optional, default: true): Whether to push the image to the registry. Set to ``false`` for build-only validation.
+- ``additional-tags`` (optional): Comma-separated additional tags for the image.
+- ``remote-cache`` (optional, default: true): Whether the image build uses the Turborepo remote cache. Set to ``false`` to build every package from source, as release builds do.
 
-**Secrets required:**
+**Secrets:**
 
-- ``SENTRY_AUTH_TOKEN``: For uploading source maps to Sentry
-- ``TURBO_TOKEN``: For Turborepo remote caching
+- ``SENTRY_AUTH_TOKEN`` (required): For uploading source maps to Sentry
+- ``TURBO_TOKEN`` (optional): For Turborepo remote caching. Only used when ``remote-cache`` is true.
 
 The workflow uses the ``lsst-sqre/multiplatform-build-and-push`` reusable workflow to build multi-platform Docker images (linux/amd64, linux/arm64) and push them to ``ghcr.io``.
 
@@ -456,7 +525,9 @@ Size reports appear in two locations:
 The job uses the ``crane`` tool to inspect image manifests and configs from the GitHub Container Registry (ghcr.io).
 Compressed sizes are calculated from the manifest layer sizes, while uncompressed sizes are extracted from the image configuration history.
 
-**Security note**: The workflow uses minimal permissions (``contents: read``) and authenticates to the container registry using the default ``GITHUB_TOKEN`` for read-only access.
+**Permissions:** The workflow declares no permissions at the top level.
+The ``build`` job grants the four permissions that ``multiplatform-build-and-push`` declares (``actions: write``, ``contents: read``, ``packages: write`` and ``statuses: read``), so the job that calls ``build-squareone.yaml`` has to grant the same four.
+The ``report-size`` job only has ``packages: read``, and authenticates to the container registry with the default ``GITHUB_TOKEN``.
 
 run-chromatic.yaml — Storybook visual testing
 ---------------------------------------------
@@ -582,24 +653,21 @@ GitHub Actions secrets
    * - Secret Name
      - Purpose
      - Used By
-   * - ``SQUAREONE_CI_GH_APP_ID``
-     - **Deprecated.** Numeric GitHub App ID for the Squareone CI app. No longer referenced by any workflow (superseded by the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable); kept in place as a rollback path.
-     - None (deprecated)
    * - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY``
-     - Private key for Squareone CI GitHub App (PEM format)
-     - release.yaml, dependabot-changesets.yaml
+     - Private key for Squareone CI GitHub App (PEM format). Belongs in the secrets of the ``release`` environment.
+     - release.yaml
    * - ``SENTRY_AUTH_TOKEN``
      - Sentry authentication token for uploading source maps
      - ci.yaml (via build-squareone.yaml), docker-release.yaml (via build-squareone.yaml)
    * - ``TURBO_TOKEN``
-     - Turborepo remote cache authentication token
-     - ci.yaml, build-squareone.yaml, run-chromatic.yaml
-   * - ``LTD_USERNAME``
-     - LSST the Docs (LTD) username for documentation deployment
+     - Turborepo remote cache authentication token. Not used for release image builds.
+     - ci.yaml (directly and via build-squareone.yaml), run-chromatic.yaml
+   * - ``OOK_TOKEN``
+     - Ook token used by the documentation build and link check (organization secret)
      - ci.yaml (docs job)
-   * - ``LTD_PASSWORD``
-     - LSST the Docs (LTD) password for documentation deployment
-     - ci.yaml (docs job)
+   * - ``SLACK_ALERT_WEBHOOK``
+     - Slack webhook for failure notifications (organization secret)
+     - periodic-ci.yaml
    * - ``SQUAREONE_CHROMATIC_TOKEN``
      - Chromatic project token for squareone Storybook (currently unused, workflows disabled)
      - chromatic-squareone.yaml (disabled)
@@ -632,7 +700,8 @@ Dependabot secrets
 
 .. important::
 
-   The following secrets must be configured as **Dependabot secrets** (in addition to GitHub Actions secrets) for the ``dependabot-changesets.yaml`` workflow to function.
+   The following secret must be configured as a **Dependabot secret** for the ``dependabot-changesets.yaml`` workflow to function.
+   Workflows triggered by Dependabot can't read GitHub Actions secrets or environment secrets.
 
 .. list-table::
    :header-rows: 1
@@ -641,11 +710,8 @@ Dependabot secrets
    * - Secret Name
      - Purpose
      - Used By
-   * - ``SQUAREONE_CI_GH_APP_ID``
-     - **Deprecated.** Numeric GitHub App ID (same value as the deprecated Actions secret). No longer referenced by any workflow; kept in place as a rollback path.
-     - None (deprecated)
    * - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY``
-     - GitHub App private key (same value as Actions secret)
+     - GitHub App private key (same value as the ``release`` environment secret)
      - dependabot-changesets.yaml
 
 The app's client ID is **not** duplicated as a Dependabot secret: it is read from the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` repository variable, and Dependabot's secret isolation does not apply to non-secret variables.
@@ -659,6 +725,14 @@ Configuration notes
 1. Navigate to repository Settings → Security → Secrets and variables → Actions
 2. Click "New repository secret" or use organization-level secrets
 3. Add each secret with its corresponding value
+
+**Configuring environment secrets:**
+
+1. Navigate to repository Settings → Environments and select the environment (``release``)
+2. Under "Environment secrets", click "Add environment secret"
+3. Add the secret with its corresponding value
+
+An environment secret is only available to jobs that run in that environment, and the ``release`` environment only accepts the ``main`` branch.
 
 **Configuring GitHub Actions Variables:**
 
@@ -676,5 +750,5 @@ Configuration notes
 
 .. note::
 
-   When rotating the Squareone CI GitHub App private key, both the GitHub Actions secret AND the Dependabot secret must be updated.
+   When rotating the Squareone CI GitHub App private key, both the ``release`` environment secret AND the Dependabot secret must be updated.
    The client ID (``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable) is stable for the lifetime of the app and does not rotate with the key.
