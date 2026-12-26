@@ -16,11 +16,17 @@ on:
         description: 'Comma-separated additional tags for the image (optional)'
         required: false
         type: string
+      remote-cache:
+        description: 'Use the Turborepo remote cache in the image build. Set to false to build every package from source, as release images do.'
+        required: false
+        type: boolean
+        default: true
     secrets:
       SENTRY_AUTH_TOKEN:
         required: true
       TURBO_TOKEN:
-        required: true
+        description: 'Turborepo remote cache token. Only used when remote-cache is true.'
+        required: false
 
 # Jobs get no token permissions by default. A job that needs any declares
 # them, and the calling job has to grant at least as much.
@@ -90,11 +96,14 @@ jobs:
         SOURCE_COMMIT=${{ needs.resolve-source-commit.outputs.sha }}
         VERSION=${{ needs.resolve-source-commit.outputs.version }}
     secrets:
+      # The Turborepo settings are left out when remote-cache is false. The
+      # Dockerfile mounts them as optional build secrets, and without them
+      # Turborepo builds every package from source.
       IMAGE_SECRETS: |
         SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
-        TURBO_TOKEN=${{ secrets.TURBO_TOKEN }}
-        TURBO_API=${{ vars.TURBO_API }}
-        TURBO_TEAM=${{ vars.TURBO_TEAM }}
+        ${{ inputs.remote-cache && format('TURBO_TOKEN={0}', secrets.TURBO_TOKEN) || '' }}
+        ${{ inputs.remote-cache && format('TURBO_API={0}', vars.TURBO_API) || '' }}
+        ${{ inputs.remote-cache && format('TURBO_TEAM={0}', vars.TURBO_TEAM) || '' }}
 
   report-size:
     name: Report Image Size

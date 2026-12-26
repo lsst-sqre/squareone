@@ -46,6 +46,8 @@ jobs:
       statuses: read
     with:
       tag: ${{ needs.get-squareone-version.outputs.version }}
+      # Release images are built from source, without restoring build
+      # outputs from the Turborepo remote cache.
+      remote-cache: false
     secrets:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
