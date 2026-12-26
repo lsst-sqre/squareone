@@ -17,7 +17,7 @@ Squareone uses a combination of standalone and reusable workflows:
    ci.yaml
    ├─→ build-squareone.yaml (reusable)
    ├─→ Builds Docker images for branches/PRs
-   └─→ Triggers dependabot-auto-merge.yaml (on completion)
+   └─→ Builds the documentation and uploads it to Docverse
 
    release.yaml (on push to main)
    └─→ Creates GitHub Releases
@@ -26,14 +26,6 @@ Squareone uses a combination of standalone and reusable workflows:
 
    dependabot-changesets.yaml
    └─→ Auto-generates changesets for Dependabot PRs
-
-   dependabot-label.yaml
-   └─→ Applies a dependencies-{major,minor,patch} label to Dependabot PRs
-       (via dependabot/fetch-metadata)
-
-   dependabot-auto-merge.yaml (triggered by ci.yaml)
-   └─→ Enables auto-merge for Dependabot PRs after CI passes
-       (reads the dependencies-* label as a fail-closed allowlist)
 
    codeql-analysis.yaml
    └─→ Security scanning (weekly + on main)
@@ -49,6 +41,37 @@ Squareone uses a combination of standalone and reusable workflows:
 
 See individual sections below for detailed documentation of each workflow.
 
+.. _ci-workflow-conventions:
+
+Conventions for workflow files
+==============================
+
+All workflows follow these conventions.
+Keep to them when you add or change a workflow.
+
+Actions are pinned by commit SHA
+    Every ``uses:`` reference to an action or to a reusable workflow in another repository names a full commit SHA, followed by a comment with the release that the SHA corresponds to (for example, ``actions/checkout@<sha> # v7.0.1``).
+    Dependabot's ``github-actions`` updates keep both the SHA and the comment current.
+    When you add an action, resolve the SHA from the upstream release tag.
+
+Token permissions are declared per job
+    The repository's default ``GITHUB_TOKEN`` is read-only.
+    Each workflow sets a minimal top-level ``permissions:`` block, and a job that needs more declares only the permissions it uses.
+
+Checkouts don't keep credentials
+    ``actions/checkout`` runs with ``persist-credentials: false`` unless a later step in the same job pushes with Git, as in ``dependabot-changesets.yaml``.
+
+Expressions are not expanded inside scripts
+    Values such as workflow inputs and event data are bound to an ``env:`` variable on the step and used as a quoted shell variable, rather than written as ``${{ ... }}`` inside ``run:`` scripts.
+
+Building and publishing are separate jobs
+    A job that runs code from the repository or its dependencies doesn't hold publishing credentials.
+    For example, the ``docs`` job builds the documentation and the ``docs-upload`` job, which checks out nothing, uploads it.
+    The ``release`` job in ``release.yaml`` is the exception: the Changesets action builds and publishes the packages in one step, so that job both runs repository code and holds the publishing tokens.
+
+Secrets are passed to the step that uses them
+    A secret is set in the ``env:`` or ``with:`` of the step that needs it, and a reusable workflow receives only the named secrets that it uses.
+
 Testing branches and pull requests — ci.yaml
 ============================================
 
@@ -57,13 +80,13 @@ This CI workflow builds each package and application, and runs tests and linters
 
 **Triggers:**
 
-- ``push``: All branches except ``dependabot/**``, ``renovate/**``, ``tickets/**``, ``u/**``
+- ``push``: All branches except ``dependabot/**``, ``renovate/**``, ``tickets/**``, ``u/**``, and ``changesets-ghcommit-temp/**``
 - ``pull_request``: All pull requests
 
 Workflow jobs
 -------------
 
-The ``ci.yaml`` workflow consists of four main jobs:
+The ``ci.yaml`` workflow consists of five main jobs:
 
 Path filtering (changes job)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -110,18 +133,34 @@ For branches that push images, they are tagged with the branch name.
 For example, the ``tickets/DM-40262`` branch will build and push the ``ghcr.io/lsst-sqre/squareone:tickets-DM-40262`` image.
 You can use these images to test your application in Phalanx development environments without making a full release.
 
+This is the only job in ``ci.yaml`` that can push images.
+It grants the ``actions: write``, ``contents: read``, ``packages: write`` and ``statuses: read`` permissions, which is the set that the ``lsst-sqre/multiplatform-build-and-push`` workflow declares.
+A job that calls a reusable workflow has to grant every permission that the called workflow declares.
+
 .. note::
 
    Each application has its own build job in ``ci.yaml``.
    Remember to add a new job when you add an application to Squareone.
 
-Documentation build and deploy (docs job)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Documentation build (docs job)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Runs conditionally only if the :file:`docs/` directory has changed (based on the ``changes`` job output).
 
-Builds the Sphinx-based documentation site and deploys it to https://squareone.lsst.io using the ``lsst-sqre/ltd-upload`` action.
+Builds the Sphinx-based documentation site with nox, checks its links, and stores the HTML as a workflow artifact for the ``docs-upload`` job.
+Because this job runs the Sphinx build, it only has a read-only token.
+
+Documentation upload (docs-upload job)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Runs after the ``docs`` job, and is skipped when that job is skipped.
+
+Downloads the HTML artifact and uploads it to Docverse with the ``lsst-sqre/docverse-upload`` action, which publishes the site at https://squareone.lsst.io.
 The default branch is deployed to https://squareone.lsst.io/ and other branches are deployed to https://squareone.lsst.io/v/.
+
+This job doesn't check out the repository or run any project code.
+It is the only job in ``ci.yaml`` with the ``id-token: write`` permission, which authenticates the upload to Docverse, and the ``pull-requests: write`` permission, which lets the action comment on the pull request with links to the uploaded edition.
+Because the upload is its own job, you can re-run it without rebuilding the documentation if the upload fails.
 
 Code quality and validation tools
 ==================================
@@ -231,17 +270,30 @@ The ``release.yaml`` workflow includes several important configuration steps:
 GitHub App authentication
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Uses the ``actions/create-github-app-token@v3`` action to generate a GitHub token from the Squareone CI GitHub App credentials (the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable and the ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` secret).
+Uses the ``actions/create-github-app-token`` action to generate a GitHub token from the Squareone CI GitHub App credentials (the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable and the ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` secret).
 This token is used instead of the default ``GITHUB_TOKEN`` because commits made with the default token don't trigger subsequent GitHub Actions workflows.
+
+The token is generated immediately before the changesets step, after the dependencies are installed, and is limited to the ``contents: write`` and ``pull-requests: write`` permissions that the changesets step uses.
 
 The token is passed to the changesets action through its ``github-token`` input.
 As of ``changesets/action`` v2, this input is the only way to supply a custom token: the ``GITHUB_TOKEN`` environment variable and the credentials configured by ``actions/checkout`` are no longer honored.
+The repository is therefore checked out with the default token and ``persist-credentials: false``.
+
+Release environment
+^^^^^^^^^^^^^^^^^^^
+
+The ``release`` job runs in the ``release`` GitHub environment.
+That environment only accepts the ``main`` branch, so the job can't run from any other ref, including a manual ``workflow_dispatch`` run on a branch.
+
+The Actions copy of ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` stays a repository secret rather than a secret of this environment.
+``dependabot-changesets.yaml`` also reads it: when the App pushes the changeset commit to a Dependabot branch, or a maintainer pushes to one, the workflow runs again outside the Dependabot context and reads Actions secrets, in a job that has no environment.
 
 GitHub Packages authentication
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Creates a :file:`~/.npmrc` file to authenticate with GitHub Packages using the workflow's default ``GITHUB_TOKEN``.
 This allows the workflow to publish npm packages to the GitHub Packages registry.
+Publishing packages is the only thing the default token is used for in this job, so it is limited to ``contents: read`` and ``packages: write``.
 ``changesets/action`` v2 no longer writes :file:`.npmrc` itself from an ``NPM_TOKEN`` environment variable, so this step is what makes ``changeset publish`` able to authenticate.
 
 Release commits and tags
@@ -279,6 +331,10 @@ For each package/application, changesets creates a GitHub Release containing the
 For example, if the Squareone application is updated, the tag is ``squareone@1.2.3``.
 If the ``rubin-style-dictionary`` package is updated, the tag is ``@lsst-sqre/rubin-style-dictionary@1.2.3``.
 
+Release tags and GitHub Releases can't be changed once they exist.
+A repository ruleset blocks moving or deleting a release tag, and published GitHub Releases are immutable.
+If a release needs a fix, add a changeset and make a new release.
+
 For public npm packages, changesets publishes the new version to the npm registry.
 Squareone uses GitHub Packages for its npm registry.
 
@@ -304,6 +360,9 @@ The workflow uses a two-job structure:
 1. **get-squareone-version**: Extracts the version number from :file:`apps/squareone/package.json`
 2. **release-squareone**: Calls the :file:`.github/workflows/build-squareone.yaml` reusable workflow to build and push the Docker image with the extracted version as the tag
 
+Release images are built without the Turborepo remote cache.
+The ``release-squareone`` job sets the ``remote-cache: false`` input of ``build-squareone.yaml`` and doesn't pass ``TURBO_TOKEN``, so Turborepo builds every package from source.
+
 This workflow currently only handles the squareone application.
 If additional applications are added to the monorepo, new jobs should be added following the same pattern.
 
@@ -318,6 +377,9 @@ This ensures that Dependabot PRs follow the same versioning and changelog proces
 
 The workflow is triggered by ``pull_request`` events (opened or synchronized) and runs only for PRs created by ``dependabot[bot]``.
 It uses the `StafflinePeoplePlus/dependabot-changesets <https://github.com/StafflinePeoplePlus/dependabot-changesets>`__ action to generate appropriate changeset markdown files based on the dependency changes.
+
+Dependabot pull requests are not merged automatically.
+A maintainer reviews and merges each one once its checks pass.
 
 Security considerations
 -----------------------
@@ -345,6 +407,7 @@ This means:
 - This is by design to prevent secret leakage through malicious dependency updates
 
 The workflow uses a GitHub App (Squareone CI) to generate a token that can trigger other workflows (commits made with the default ``GITHUB_TOKEN`` don't trigger workflows).
+The token is limited to the ``contents: write`` and ``pull-requests: read`` permissions, and the workflow's default ``GITHUB_TOKEN`` has no permissions at all.
 The app's private key must be available as a Dependabot secret.
 The app's client ID (``SQUAREONE_CI_GH_APP_CLIENT_ID``) is a non-secret repository **variable**; Dependabot's secret isolation applies only to secrets, so the variable resolves normally in the Dependabot context.
 
@@ -354,7 +417,7 @@ Configuring Dependabot secrets
 Organization administrators must configure these secrets at the organization or repository level:
 
 1. Navigate to Settings → Security → Secrets and variables → Dependabot
-2. Create a Dependabot secret with the same value as the corresponding GitHub Actions secret:
+2. Create a Dependabot secret with the same value as the secret used by ``release.yaml``:
 
    - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` (PEM-formatted private key)
 
@@ -362,10 +425,11 @@ Organization administrators must configure these secrets at the organization or 
 
 .. note::
 
-   The private key must be duplicated (exist as both an Actions secret and a Dependabot secret) because GitHub isolates Dependabot workflows for security.
+   The private key must be duplicated (exist as both an Actions repository secret and a Dependabot secret) because GitHub isolates Dependabot workflows for security.
+   ``release.yaml`` reads the Actions copy, and so does ``dependabot-changesets.yaml`` on runs that Dependabot itself did not trigger.
    If the credentials are rotated, both copies must be updated.
 
-Without the Dependabot secret configured, the workflow will fail to generate a token even though the GitHub Actions secret is properly configured.
+Without the Dependabot secret configured, the workflow will fail to generate a token even though the secret used by ``release.yaml`` is properly configured.
 
 .. note::
 
@@ -373,233 +437,10 @@ Without the Dependabot secret configured, the workflow will fail to generate a t
 
 For more information, see GitHub's documentation on `Automating Dependabot with GitHub Actions <https://docs.github.com/en/code-security/tutorials/secure-your-dependencies/automate-dependabot-with-actions>`__ and `Managing encrypted secrets for Dependabot <https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/configure-access-to-private-registries>`__.
 
-Labeling Dependabot update types — dependabot-label.yaml
-========================================================
-
-The ``dependabot-label.yaml`` workflow applies a ``dependencies-{major,minor,patch}`` label to each Dependabot pull request, recording the authoritative update type so that ``dependabot-auto-merge.yaml`` can make a safe merge decision.
-
-**Triggers:**
-
-- ``pull_request``: ``opened``, ``synchronize``, ``reopened``
-- Runs only for PRs authored by ``dependabot[bot]``
-
-Why a separate workflow
------------------------
-
-The update type is determined with the `dependabot/fetch-metadata <https://github.com/dependabot/fetch-metadata>`__ action, which is the authoritative source (it reads Dependabot's own metadata rather than parsing the PR title).
-``fetch-metadata`` only works in ``pull_request`` context, where the ``GITHUB_TOKEN`` is scoped to the PR.
-The ``dependabot-auto-merge.yaml`` workflow runs in ``workflow_run`` context for security and therefore cannot run ``fetch-metadata`` itself — instead it reads the label this workflow applies.
-
-Keeping labeling in its own workflow (and job) ensures that a labeling hiccup never fails the required ``dependabot-changesets`` check or blocks the changeset push.
-
-For grouped updates, ``fetch-metadata`` reports the group's **highest** semver change, so a group that contains any major bump is labeled ``dependencies-major``.
-
-Behavior
---------
-
-1. Runs ``dependabot/fetch-metadata`` to obtain the ``update-type`` output (e.g. ``version-update:semver-major``).
-2. Derives the label name (``dependencies-major``, ``dependencies-minor``, or ``dependencies-patch``).
-3. Idempotently creates the label if it doesn't exist yet (``gh label create --force``), then adds it to the PR.
-
-If ``fetch-metadata`` returns no update type, the workflow exits without labeling.
-Because the auto-merge gate is fail-closed, an unlabeled PR is simply not auto-merged (manual merge required) — it can never wrongly auto-merge.
-
-Permissions and authentication
-------------------------------
-
-This workflow uses only the default ``GITHUB_TOKEN`` (no GitHub App token or Dependabot secrets are required).
-The ``permissions:`` block elevates the token for this workflow:
-
-- ``pull-requests: write`` — add the label to the PR
-- ``issues: write`` — create the label if it doesn't exist yet
-
-GitHub supports elevating the default token for Dependabot ``pull_request`` events; this is GitHub's documented auto-label pattern.
-
-Auto-merging Dependabot PRs — dependabot-auto-merge.yaml
-========================================================
-
-The ``dependabot-auto-merge.yaml`` workflow automatically enables auto-merge for Dependabot pull requests that meet specific criteria, streamlining the dependency update process while maintaining safety and quality standards.
-
-This workflow works in conjunction with ``dependabot-changesets.yaml`` to provide a complete automated dependency update pipeline: changesets are automatically created, CI runs, and then auto-merge is enabled for qualifying PRs.
-
-**Triggers:**
-
-- ``workflow_run``: Triggered when the ``ci.yaml`` workflow completes successfully
-- Only processes PRs (not direct pushes)
-
-Workflow behavior
------------------
-
-The workflow follows these steps to safely enable auto-merge:
-
-1. **Extract PR information** from the workflow run event
-2. **Verify PR author** is ``dependabot[bot]`` using secure identity checking
-3. **Read the** ``dependencies-*`` **label** applied by ``dependabot-label.yaml`` to determine the semantic version update type
-4. **Check for changeset file** to ensure the PR has versioning information
-5. **Enable auto-merge** with squash strategy if all conditions are met
-6. **Comment on PR** for visibility and audit trail
-
-Auto-merge conditions
-^^^^^^^^^^^^^^^^^^^^^
-
-Auto-merge is enabled only when ALL of the following conditions are met (a **fail-closed allowlist**):
-
-- ✅ PR is authored by ``dependabot[bot]``
-- ✅ CI workflow completed successfully
-- ✅ A ``dependencies-patch`` or ``dependencies-minor`` label is present (fail-closed: no label or a ``dependencies-major`` label ⇒ skipped)
-- ✅ Changeset file exists in the PR (created by ``dependabot-changesets.yaml``)
-
-**Excluded updates:**
-
-- ❌ Major version updates (``dependencies-major`` label) - These require manual review due to potential breaking changes
-- ❌ Updates with no ``dependencies-*`` label - If ``dependabot-label.yaml`` did not apply a label (e.g. labeling failed or is still pending), auto-merge stays disabled and a manual merge is required
-- ❌ PRs without changesets - The workflow waits for ``dependabot-changesets.yaml`` to complete first
-
-For grouped updates, ``dependabot/fetch-metadata`` reports the group's **highest** semver change, so a group containing any major bump is labeled ``dependencies-major`` and excluded.
-
-Merge strategy
-^^^^^^^^^^^^^^
-
-All auto-merged Dependabot PRs use the **squash merge** strategy, which:
-
-- Combines all commits from the PR into a single commit on the main branch
-- Maintains a clean git history
-- Preserves the Dependabot PR title and changeset information
-
-The PR will merge automatically once all branch protection requirements are satisfied (e.g., required status checks, required reviews if configured).
-
-Security considerations
------------------------
-
-This workflow implements several security best practices aligned with the ``dependabot-changesets.yaml`` workflow:
-
-**Secure trigger pattern:**
-
-- Uses ``workflow_run`` trigger which executes in the context of the default branch, not the PR branch
-- Avoids "pwn request" vulnerabilities where untrusted code could execute with elevated permissions
-- Only processes workflow runs triggered by ``pull_request`` events, not direct pushes
-
-**Safe identity verification:**
-
-- Verifies PR author using ``github.event.workflow_run.pull_requests[0].user.login`` instead of ``github.actor``
-- Prevents "Confused Deputy" attacks where an attacker could impersonate Dependabot
-- Follows GitHub's recommendations for safely automating Dependabot workflows
-
-**Minimal permissions:**
-
-- ``contents: read`` - Only reads repository data
-- ``pull-requests: write`` - Required to enable auto-merge and add comments
-- No additional permissions beyond what's necessary
-
-**Authentication:**
-
-- Generates a Squareone CI GitHub App token with ``actions/create-github-app-token@v3`` (the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable and the ``SQUAREONE_CI_GH_APP_PRIVATE_KEY`` secret)
-- The App token is used for the ``gh`` CLI operations (changeset check, enabling auto-merge, commenting)
-- Because this workflow runs on the ``workflow_run`` trigger (default-branch context), regular GitHub Actions secrets and variables are available — no Dependabot secrets are involved
-
-Timing and workflow coordination
----------------------------------
-
-The ``dependabot-auto-merge.yaml`` workflow is designed to run after both the ``dependabot-changesets.yaml`` and ``ci.yaml`` workflows have completed:
-
-.. code-block:: text
-
-   1. Dependabot opens PR
-      ↓
-   2. dependabot-changesets.yaml runs (pull_request trigger)
-      ├─→ Creates changeset file
-      └─→ Commits to PR
-      ↓
-   2b. dependabot-label.yaml runs (pull_request trigger)
-      ├─→ Reads update type via dependabot/fetch-metadata
-      └─→ Applies dependencies-{major,minor,patch} label to the PR
-      ↓
-   3. ci.yaml runs (pull_request trigger, includes new changeset)
-      ├─→ Runs tests
-      ├─→ Runs linting
-      ├─→ Builds packages
-      └─→ Completes successfully
-      ↓
-   4. dependabot-auto-merge.yaml runs (workflow_run trigger)
-      ├─→ Verifies changeset exists
-      ├─→ Reads the dependencies-* label (fail-closed allowlist)
-      └─→ Enables auto-merge if all conditions met
-      ↓
-   5. GitHub auto-merges when branch protection satisfied
-
-**Race condition handling:**
-
-The workflow explicitly checks for the existence of changeset files to ensure ``dependabot-changesets.yaml`` has completed before enabling auto-merge. If no changeset is found, auto-merge is skipped and logged.
-
-Workflow outputs and visibility
---------------------------------
-
-**On successful auto-merge enablement:**
-
-The workflow adds a comment to the PR with details:
-
-- ✅ Confirmation that auto-merge was enabled
-- 📋 Update type (e.g., ``dependencies-minor``)
-- ℹ️ Explanation of next steps (waiting for branch protection)
-
-**When auto-merge is skipped:**
-
-The workflow logs the skip reason to the GitHub Actions console:
-
-- Major version update requiring manual review (``dependencies-major`` label)
-- No ``dependencies-*`` label found (fail-closed; labeling may have failed or be pending)
-- Changeset not yet created (workflow may retry on next push)
-
-**Example comment:**
-
-.. code-block:: text
-
-   🤖 **Auto-merge enabled**
-
-   This Dependabot PR has been configured for auto-merge with squash strategy:
-   - ✅ CI passed
-   - ✅ Changeset detected
-   - ✅ Update type: `dependencies-patch`
-
-   The PR will automatically merge once all branch protection requirements are satisfied.
-
-Integration with Dependabot configuration
-------------------------------------------
-
-This workflow respects the Dependabot configuration in :file:`.github/dependabot.yml`:
-
-**Major version blocking:**
-
-The Dependabot configuration already blocks major version updates globally with an ``ignore`` rule for ``version-update:semver-major``. The auto-merge workflow adds an independent safety layer: its fail-closed allowlist only merges PRs carrying a ``dependencies-patch`` or ``dependencies-minor`` label, so a major update that somehow bypasses the Dependabot configuration (e.g. a security update) is never auto-merged.
-
-**Grouped updates:**
-
-When Dependabot creates grouped update PRs (e.g., "bump the development group with 22 updates"), ``dependabot/fetch-metadata`` reports the group's highest semver change. ``dependabot-label.yaml`` labels the PR with that single highest type, so the group is auto-merged only when its highest bump is a minor or patch (no major versions in the group).
-
-Since the monthly move, the npm groups are broad catchalls (``security-patch``, ``development``, ``runtime``) rather than per-ecosystem groups, so a single PR can span dozens of packages. A grouped PR that lands green is auto-merged as one unit, which makes the pre-merge validation on that branch the effective gate — see :ref:`dependabot-config-cadence` below.
-
-Disabling auto-merge
----------------------
-
-To disable automatic merging for Dependabot PRs:
-
-**Temporary (single PR):**
-
-Add a comment or label to the PR. GitHub will automatically cancel the auto-merge if:
-
-- A new review is requested
-- The PR is marked as "draft"
-- Labels are added that conflict with branch protection rules
-
-**Permanent:**
-
-1. Remove or disable the :file:`.github/workflows/dependabot-auto-merge.yaml` workflow file
-2. Dependabot PRs will still receive changeset files but will require manual merge
-
 .. _dependabot-config-cadence:
 
 Dependabot cadence and groups
-------------------------------
+=============================
 
 All four ecosystems in :file:`.github/dependabot.yml` update **monthly** at 03:00 America/New_York.
 The npm ecosystem uses broad catchall groups rather than per-package-ecosystem ones:
@@ -659,11 +500,13 @@ build-squareone.yaml — Docker image build
 
 - ``tag`` (optional): Tag for the Docker image. If not provided, derived from the git branch name.
 - ``push`` (optional, default: true): Whether to push the image to the registry. Set to ``false`` for build-only validation.
+- ``additional-tags`` (optional): Comma-separated additional tags for the image.
+- ``remote-cache`` (optional, default: true): Whether the image build uses the Turborepo remote cache. Set to ``false`` to build every package from source, as release builds do.
 
-**Secrets required:**
+**Secrets:**
 
-- ``SENTRY_AUTH_TOKEN``: For uploading source maps to Sentry
-- ``TURBO_TOKEN``: For Turborepo remote caching
+- ``SENTRY_AUTH_TOKEN`` (required): For uploading source maps to Sentry
+- ``TURBO_TOKEN`` (optional): For Turborepo remote caching. Only used when ``remote-cache`` is true.
 
 The workflow uses the ``lsst-sqre/multiplatform-build-and-push`` reusable workflow to build multi-platform Docker images (linux/amd64, linux/arm64) and push them to ``ghcr.io``.
 
@@ -685,7 +528,9 @@ Size reports appear in two locations:
 The job uses the ``crane`` tool to inspect image manifests and configs from the GitHub Container Registry (ghcr.io).
 Compressed sizes are calculated from the manifest layer sizes, while uncompressed sizes are extracted from the image configuration history.
 
-**Security note**: The workflow uses minimal permissions (``contents: read``) and authenticates to the container registry using the default ``GITHUB_TOKEN`` for read-only access.
+**Permissions:** The workflow declares no permissions at the top level.
+The ``build`` job grants the four permissions that ``multiplatform-build-and-push`` declares (``actions: write``, ``contents: read``, ``packages: write`` and ``statuses: read``), so the job that calls ``build-squareone.yaml`` has to grant the same four.
+The ``report-size`` job only has ``packages: read``, and authenticates to the container registry with the default ``GITHUB_TOKEN``.
 
 run-chromatic.yaml — Storybook visual testing
 ---------------------------------------------
@@ -811,24 +656,21 @@ GitHub Actions secrets
    * - Secret Name
      - Purpose
      - Used By
-   * - ``SQUAREONE_CI_GH_APP_ID``
-     - **Deprecated.** Numeric GitHub App ID for the Squareone CI app. No longer referenced by any workflow (superseded by the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable); kept in place as a rollback path.
-     - None (deprecated)
    * - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY``
-     - Private key for Squareone CI GitHub App (PEM format)
-     - release.yaml, dependabot-changesets.yaml, dependabot-auto-merge.yaml
+     - Private key for Squareone CI GitHub App (PEM format). Belongs in the secrets of the ``release`` environment.
+     - release.yaml
    * - ``SENTRY_AUTH_TOKEN``
      - Sentry authentication token for uploading source maps
      - ci.yaml (via build-squareone.yaml), docker-release.yaml (via build-squareone.yaml)
    * - ``TURBO_TOKEN``
-     - Turborepo remote cache authentication token
-     - ci.yaml, build-squareone.yaml, run-chromatic.yaml
-   * - ``LTD_USERNAME``
-     - LSST the Docs (LTD) username for documentation deployment
+     - Turborepo remote cache authentication token. Not used for release image builds.
+     - ci.yaml (directly and via build-squareone.yaml), run-chromatic.yaml
+   * - ``OOK_TOKEN``
+     - Ook token used by the documentation build and link check (organization secret)
      - ci.yaml (docs job)
-   * - ``LTD_PASSWORD``
-     - LSST the Docs (LTD) password for documentation deployment
-     - ci.yaml (docs job)
+   * - ``SLACK_ALERT_WEBHOOK``
+     - Slack webhook for failure notifications (organization secret)
+     - periodic-ci.yaml
    * - ``SQUAREONE_CHROMATIC_TOKEN``
      - Chromatic project token for squareone Storybook (currently unused, workflows disabled)
      - chromatic-squareone.yaml (disabled)
@@ -848,7 +690,7 @@ GitHub Actions variables
      - Used By
    * - ``SQUAREONE_CI_GH_APP_CLIENT_ID``
      - Client ID of the Squareone CI GitHub App (non-sensitive; distinct from the numeric App ID). Used by ``actions/create-github-app-token@v3`` to generate tokens that trigger workflows.
-     - release.yaml, dependabot-changesets.yaml, dependabot-auto-merge.yaml
+     - release.yaml, dependabot-changesets.yaml
    * - ``TURBO_API``
      - Turborepo remote cache API endpoint URL
      - ci.yaml, build-squareone.yaml, run-chromatic.yaml
@@ -861,7 +703,8 @@ Dependabot secrets
 
 .. important::
 
-   The following secrets must be configured as **Dependabot secrets** (in addition to GitHub Actions secrets) for the ``dependabot-changesets.yaml`` workflow to function.
+   The following secret must be configured as a **Dependabot secret** for the ``dependabot-changesets.yaml`` workflow to function.
+   Workflows triggered by Dependabot can't read GitHub Actions secrets or environment secrets.
 
 .. list-table::
    :header-rows: 1
@@ -870,11 +713,8 @@ Dependabot secrets
    * - Secret Name
      - Purpose
      - Used By
-   * - ``SQUAREONE_CI_GH_APP_ID``
-     - **Deprecated.** Numeric GitHub App ID (same value as the deprecated Actions secret). No longer referenced by any workflow; kept in place as a rollback path.
-     - None (deprecated)
    * - ``SQUAREONE_CI_GH_APP_PRIVATE_KEY``
-     - GitHub App private key (same value as Actions secret)
+     - GitHub App private key (same value as the ``release`` environment secret)
      - dependabot-changesets.yaml
 
 The app's client ID is **not** duplicated as a Dependabot secret: it is read from the ``SQUAREONE_CI_GH_APP_CLIENT_ID`` repository variable, and Dependabot's secret isolation does not apply to non-secret variables.
@@ -888,6 +728,14 @@ Configuration notes
 1. Navigate to repository Settings → Security → Secrets and variables → Actions
 2. Click "New repository secret" or use organization-level secrets
 3. Add each secret with its corresponding value
+
+**Configuring environment secrets:**
+
+1. Navigate to repository Settings → Environments and select the environment (``release``)
+2. Under "Environment secrets", click "Add environment secret"
+3. Add the secret with its corresponding value
+
+An environment secret is only available to jobs that run in that environment, and the ``release`` environment only accepts the ``main`` branch.
 
 **Configuring GitHub Actions Variables:**
 
@@ -905,5 +753,5 @@ Configuration notes
 
 .. note::
 
-   When rotating the Squareone CI GitHub App private key, both the GitHub Actions secret AND the Dependabot secret must be updated.
+   When rotating the Squareone CI GitHub App private key, both the ``release`` environment secret AND the Dependabot secret must be updated.
    The client ID (``SQUAREONE_CI_GH_APP_CLIENT_ID`` variable) is stable for the lifetime of the app and does not rotate with the key.

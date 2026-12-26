@@ -24,6 +24,9 @@ When the Changesets_ action in GitHub Actions detects changeset fragments on the
 To trigger the release process, merge this pull request.
 The GitHub Actions workflows take care of updating package versions, updating changelogs, creating GitHub Releases, releasing packages to GitHub Packages, and Docker images to ``ghcr.io``.
 
+A release can't be changed after it is made: release tags can't be moved or deleted, and published GitHub Releases are immutable.
+If a release needs a fix, add a changeset for the fix and make a new release.
+
 .. note::
 
    You don't need to immediately merge this pull request.

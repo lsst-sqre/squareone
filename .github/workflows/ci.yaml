@@ -20,22 +20,25 @@ name: CI
       - 'changesets-ghcommit-temp/**'
   pull_request: {}
 
+# Jobs get a read-only token by default. A job that needs more declares it.
 permissions:
-  actions: write # Required by build-squareone.yaml for multiplatform-build-and-push
-  contents: read # Checkout repository and run tests
-  packages: write # Required by build-squareone.yaml to push images to ghcr.io
-  statuses: read # Required by build-squareone.yaml for multiplatform-build-and-push
+  contents: read
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists the files changed by a pull request
     # Set job outputs to values from filter step
     outputs:
       docs: ${{ steps.filter.outputs.docs }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -50,14 +53,15 @@ jobs:
       options: --user 1001
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # partial depth for Turbo Repo
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           cache: 'pnpm'
           node-version-file: '.nvmrc'
@@ -118,6 +122,13 @@ jobs:
     uses: ./.github/workflows/build-squareone.yaml
     needs:
       - test
+    # multiplatform-build-and-push, which build-squareone.yaml calls, declares
+    # these four permissions, so every caller above it has to grant them all.
+    permissions:
+      actions: write
+      contents: read
+      packages: write # Push images to ghcr.io
+      statuses: read
     with:
       # Build-only (no push) for dependabot, u/, copilot/, and claude/ branches; push with "next" tag for changeset-release/main; push normally for others.
       # The "push-images" PR label overrides this to force pushing for any branch.
@@ -137,25 +148,24 @@ jobs:
     if: >
       github.event_name != 'merge_group' && (startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'tickets/') || startsWith(github.head_ref, 'u/') || startsWith(github.head_ref, 'dependabot/') || startsWith(github.head_ref, 'copilot/') || startsWith(github.head_ref, 'claude/') || github.ref == 'refs/heads/changeset-release/main')
 
+  # Builds the documentation and hands the HTML to the docs-upload job as an
+  # artifact. This job runs the Sphinx build, so it holds only a read-only
+  # token.
   docs:
     needs: [changes]
     if: ${{ needs.changes.outputs.docs == 'true' }}
 
     runs-on: ubuntu-latest
 
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
-
     env:
       HAS_OOK_TOKEN: ${{ secrets.OOK_TOKEN != '' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full depth for sitemap timestamps
-      - uses: astral-sh/setup-uv@v7
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: '3.13'
 
@@ -170,8 +180,35 @@ jobs:
         env:
           OOK_TOKEN: ${{ secrets.OOK_TOKEN }}
 
+      - name: Store the built documentation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs
+          path: docs/_build/html
+          if-no-files-found: error
+          retention-days: 7
+
+  # Uploads the HTML built by the docs job. This job checks out nothing and
+  # runs no project code: it only downloads the artifact and uploads it.
+  docs-upload:
+    name: Upload docs
+    needs: [docs]
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write # Authenticate the upload to Docverse
+      pull-requests: write # Comment on the pull request with edition links
+
+    steps:
+      - name: Download the built documentation
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs
+          path: docs/_build/html
+
       - name: Upload to Docverse
-        uses: lsst-sqre/docverse-upload@v2
+        uses: lsst-sqre/docverse-upload@571dda5f75c48a0c3120be55a62c47e51ba9a987 # v2.0.0
         with:
           org: rubin
           project: 'squareone'

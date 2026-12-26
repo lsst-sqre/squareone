@@ -4,11 +4,9 @@ name: Docker release
   release:
     types: [published]
 
+# Jobs get a read-only token by default. A job that needs more declares it.
 permissions:
-  actions: write # Required by build-squareone.yaml for multiplatform-build-and-push
-  contents: read # Read repository code and package.json
-  packages: write # Required by build-squareone.yaml to push images to ghcr.io
-  statuses: read # Required by build-squareone.yaml for multiplatform-build-and-push
+  contents: read
 
 jobs:
   get-squareone-version:
@@ -18,15 +16,17 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          cache: 'pnpm'
+          persist-credentials: false
+
+      # This job installs nothing, so it needs neither pnpm nor a dependency
+      # cache: it only reads the version from package.json.
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
           node-version-file: '.nvmrc'
+          package-manager-cache: false
 
       - name: Get version
         id: version
@@ -37,8 +37,17 @@ jobs:
     uses: ./.github/workflows/build-squareone.yaml
     needs: [get-squareone-version]
     if: startsWith(github.ref, 'refs/tags/squareone')
+    # multiplatform-build-and-push, which build-squareone.yaml calls, declares
+    # these four permissions, so every caller above it has to grant them all.
+    permissions:
+      actions: write
+      contents: read
+      packages: write # Push images to ghcr.io
+      statuses: read
     with:
       tag: ${{ needs.get-squareone-version.outputs.version }}
+      # Release images are built from source, without restoring build
+      # outputs from the Turborepo remote cache.
+      remote-cache: false
     secrets:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}

@@ -20,9 +20,9 @@ name: Add Changesets to Dependabot PRs
 #   variables, so it resolves normally in this context
 # - See docs/dev/github-actions-architecture.rst for configuration instructions
 
-permissions:
-  contents: write
-  pull-requests: write
+# The job authenticates with a squareone-ci App token for everything it
+# does, so the workflow token needs no permissions.
+permissions: {}
 
 on:
   pull_request:
@@ -36,10 +36,12 @@ jobs:
       - name: Generate GitHub App Token
         # Associated app: https://github.com/organizations/lsst-sqre/settings/apps/squareone-ci
         id: generate_token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SQUAREONE_CI_GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.SQUAREONE_CI_GH_APP_PRIVATE_KEY }}
+          permission-contents: write # Push the changeset commit
+          permission-pull-requests: read # Read the pull request's updates
 
       - name: Get GitHub App User ID
         id: get_user_id
@@ -49,15 +51,17 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.generate_token.outputs.token }}
 
+      # The changeset action pushes its commit with `git push`, so this
+      # checkout has to keep the App token in the Git config.
       - name: Checkout PR branch
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ steps.generate_token.outputs.token }}
 
       - name: Generate changeset
-        uses: StafflinePeoplePlus/dependabot-changesets@v0.1.5
+        uses: StafflinePeoplePlus/dependabot-changesets@4844c33bad364143ee39ef4150c60409f306ed21 # v0.1.5
         with:
           owner: lsst-sqre
           repo: squareone
