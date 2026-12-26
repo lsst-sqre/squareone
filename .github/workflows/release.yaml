@@ -16,6 +16,11 @@ jobs:
   release:
     name: Release packages
     runs-on: ubuntu-latest
+    # The release environment only accepts the main branch, so this job
+    # cannot run from another ref (for example a manual dispatch on a
+    # branch). The squareone-ci App key is meant to be a secret of this
+    # environment.
+    environment: release
     # The workflow token only publishes the npm packages. The release commit,
     # the release pull request, the tags and the GitHub releases are all made
     # with the squareone-ci App token generated below.
