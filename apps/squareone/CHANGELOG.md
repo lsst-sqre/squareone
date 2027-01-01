@@ -1,5 +1,11 @@
 # squareone
 
+## 0.44.2
+
+### Patch Changes
+
+- [#901](https://github.com/lsst-sqre/squareone/pull/901) [`54129c1`](https://github.com/lsst-sqre/squareone/commit/54129c1f5162f8ec302f367bd7151fbc36e2a221) Thanks [@dependabot](https://github.com/apps/dependabot)! - Bump github/codeql-action from 4.39.5 to 4.39.7 in the actions group
+
 ## 0.44.1
 
 ### Patch Changes
