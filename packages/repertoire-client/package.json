@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@lsst-sqre/api-client-core": "workspace:*",
-    "zod": "^4.6.6"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5",
@@ -40,12 +40,12 @@
     "@faker-js/faker": "^10.5.0",
     "@lsst-sqre/eslint-config": "workspace:*",
     "@lsst-sqre/tsconfig": "workspace:*",
-    "@tanstack/react-query": "^5.90.20",
+    "@tanstack/react-query": "^5.108.11",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.2.18",
+    "@types/react": "^19.3.4",
     "jsdom": "^30.1.3",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }

@@ -23,7 +23,7 @@
     "clean": "rm -rf node_modules"
   },
   "dependencies": {
-    "zod": "^4.6.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@lsst-sqre/eslint-config": "workspace:*",
