@@ -8,8 +8,8 @@
     "access": "public"
   },
   "dependencies": {
-    "eslint-config-next": "^16.2.12",
-    "eslint-config-turbo": "^2.10.7",
+    "eslint-config-next": "^16.5.3",
+    "eslint-config-turbo": "^2.11.17",
     "eslint-plugin-react": "^7.33.1"
   }
 }
